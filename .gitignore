@@ -1,0 +1,43 @@
+# 大制品不进 Git：模型权重、镜像、离线包（以 catalog/ 清单记录来源/版本/SHA256）
+*.gguf
+*.safetensors
+*.onnx
+*.bin
+*.iso
+*.img
+*.qcow2
+*.vmdk
+*.vdi
+*.rpm
+*.tar
+*.tar.gz
+*.zip
+models/
+artifacts/
+dist/
+build/
+
+# 本地环境与密钥（严禁提交凭据）
+.env
+*.key
+*.pem
+secrets/
+credentials*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# IDE / 系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 个人草稿
+tutor.md
+NEXT_STEPS.md

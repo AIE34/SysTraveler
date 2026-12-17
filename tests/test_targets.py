@@ -56,12 +56,45 @@ class TestTargets(unittest.TestCase):
         text = '.encoding = "GBK"\n' + 'displayName = "实验机"'
         self.assertEqual(vm_text(text.encode("gbk")), text)
 
+    def test_disk_summary_multiple_os(self):
+        def node(path, mount=None, fs="ext4"):
+            return {"path": path, "maj:min": path, "type": "part", "size": 2**30,
+                    "mountpoints": [mount], "fstype": fs, "uuid": path}
+        tree = [dict(node("/dev/a"), type="disk", children=[node("/dev/a1", "/")]),
+                dict(node("/dev/b"), type="disk", children=[
+                    node("/dev/b1"), node("/dev/b2", fs="ntfs"), node("/dev/b3", fs="vfat")]),
+                dict(node("/dev/c", "/boot"), type="disk")]
+        with patch("storage.system_release", return_value={"name": "openEuler"}):
+            rows = discover(tree, lambda r: {"id": "windows", "name": "Windows"}
+                            if r["fs"] == "ntfs" else {"id": "ubuntu", "name": "Ubuntu"})
+        self.assertEqual(rows[0]["disk_role"], "current")
+        self.assertEqual(rows[2]["disk_role"], "target")
+        self.assertEqual(rows[-1]["disk_role"], "protected")
+        self.assertFalse(rows[2]["selectable"])
+        self.assertEqual([s["root"] for s in rows[2]["systems"]], ["/dev/b1", "/dev/b2"])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli["show_disks"]({"devices": [dict(r, number=i) for i, r in enumerate(rows, 1)],
+                               "locations": [], "notes": []})
+        self.assertIn("Ubuntu / Windows", out.getvalue())
+        self.assertIn("openEuler", out.getvalue())
+
+    def test_missing_os_and_unknown_disk(self):
+        tree = [{"path": "/dev/a", "maj:min": "8:0", "type": "disk", "size": 1024,
+                 "mountpoints": ["/"]},
+                {"path": "/dev/b", "maj:min": "8:16", "type": "disk", "size": 1024}]
+        with patch("storage.system_release", return_value=None):
+            current, blank = discover(tree)
+        self.assertEqual(cli["system_label"](current["systems"][0]), "OS 未知")
+        self.assertFalse(current["selectable"])
+        self.assertEqual(blank["disk_role"], "unknown")
+        self.assertFalse(blank["systems"])
+
     def test_manual_and_change(self):
         path = self.root / "test vm.vmx"
         path.write_text('config.version = "8"')
         report = {"devices": [], "locations": [], "notes": []}
         row = cli["choose"](str(path), report)
-        with patch.dict(cli["confirm"].__globals__, {"inventory": lambda: []}):
+        with patch.dict(cli["confirm"].__globals__, {"client_devices": lambda: []}):
             self.assertEqual(cli["confirm"](row)["type"], "vm")
             path.write_text('config.version = "12"')
             with self.assertRaises(ValueError):

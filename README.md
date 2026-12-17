@@ -1,19 +1,29 @@
 # SysTraveler · 系统旅人
 
-**v1.0.2 · 只读 CLI** 查看主机环境，定位 Linux、Windows 系统目录、虚拟机配置和磁盘文件。不挂载、修改或修复磁盘。
+**v1.1.0 · 只读监测服务与 CLI** 查看主机环境，定位 Linux、Windows 系统目录、虚拟机配置和磁盘文件。不挂载、修改或修复目标盘。
+
+[更新日志](CHANGELOG.md)
 
 ## 快速开始
 
 [构建并安装 syst](src/README.md)。依赖 Python 3.11 和 util-linux。扫描未挂载的 ext 分区还需要 e2fsprogs 的 `debugfs` 及设备读取权限。
 
 ```sh
+syst start         # 启动后台监测
+syst               # 交互选择，Q 只退出界面
 syst host          # 主机详情
-sudo syst scan     # 设备与候选系统
-sudo syst          # 交互选择
-sudo syst --json   # 结构化结果
+syst scan          # 即时扫描
+syst --json        # 结构化结果
+syst status        # 服务状态
+syst restart       # 重启
+syst stop          # 停止后台监测
 ```
 
-每项都有编号。输入编号查看详情，M 手选路径，S 指定搜索目录，R 刷新，Q 退出。只有可定位的目标才会提示确认。默认不联网，`syst host --check-tls 主机名` 可测试指定主机的 TLS 443 握手。
+openEuler 上，普通用户交互启停时按提示授权，无需手写 sudo。服务每 60 秒检查一次设备，手动刷新立即重扫。启动基线及变化写入 `/var/log/syst/events.log`，单文件 1 MiB，保留 3 份轮转备份。默认不开机自启。服务未运行或无连接权限时，只按当前用户权限扫描。
+
+黄色文字标出当前系统盘，绿色文字标出目标系统盘。整盘行汇总识别到的 OS，输入根分区编号确认目标。系统标识不代表可启动。
+
+输入编号查看详情，M 手选路径，S 指定搜索目录，R 刷新，Q 退出。默认不联网，`syst host --check-tls 主机名` 可测试指定主机的 TLS 443 握手。
 
 ```sh
 syst scan --search /mnt/vms

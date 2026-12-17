@@ -94,6 +94,10 @@ def graphics():
     return devices
 
 
+def system_release():
+    return release(read("/etc/os-release")) or release(read("/usr/lib/os-release"))
+
+
 def sense():
     cpu = read("/proc/cpuinfo").split("\n\n")[0]
     info = {k.strip(): v.strip() for k, _, v in (s.partition(":") for s in cpu.splitlines())}
@@ -102,7 +106,7 @@ def sense():
     dmi = Path("/sys/class/dmi/id")
     flags = info.get("flags", "").split()
     return {
-        "os": release(read("/etc/os-release") or read("/usr/lib/os-release")),
+        "os": system_release(),
         "kernel": platform.release(), "architecture": platform.machine(),
         "board": " ".join(filter(None, [read(dmi / "board_vendor") or read(dmi / "sys_vendor"),
                                          read(dmi / "board_name") or read(dmi / "product_name")])),

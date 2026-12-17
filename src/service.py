@@ -1,0 +1,108 @@
+"""Local systemd controller and a fixed-operation read-only disk monitor."""
+import json
+import logging
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+from storage import discover, inventory
+
+SOCKET = "/run/syst/scan.sock"
+ACTIONS = ("start", "stop", "restart", "status")
+UNIT = "syst.service"
+CTL = "/usr/bin/systemctl"
+
+
+def control(action):
+    if not sys.platform.startswith("linux") or not Path("/run/systemd/system").is_dir():
+        print("服务管理需要 Linux 和 systemd。", file=sys.stderr)
+        return 1
+    if action == "status":
+        return subprocess.call([CTL, "--no-pager", "status", UNIT])
+    command = [CTL, action, UNIT]
+    if os.geteuid() != 0:
+        if sys.stdin.isatty():
+            verb = {"start": "启动", "stop": "停止", "restart": "重启"}[action]
+            answer = input(f"允许使用管理员权限{verb}只读监测服务？[y/N] ")
+            if answer.strip().lower() not in ("y", "yes"):
+                print("已取消，服务状态未改变。")
+                return 1
+            command = ["/usr/bin/sudo", "--"] + command
+        else:
+            command = ["/usr/bin/sudo", "-n", "--"] + command
+    code = subprocess.call(command)
+    if code:
+        print("服务操作失败，请检查安装和管理员授权。", file=sys.stderr)
+    else:
+        print("监测服务已停止。" if action == "stop" else "只读监测服务已运行。输入 syst 进入交互页面。")
+    return code
+
+
+def client_devices():
+    if os.name == "nt":
+        return []
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(60)
+        try:
+            conn.connect(SOCKET)
+        except (FileNotFoundError, ConnectionRefusedError, PermissionError):
+            return discover(inventory())
+        with conn.makefile("rb") as stream:
+            return json.load(stream)
+
+
+def serve():
+    # The client sends no arguments. User files and manual paths stay in the CLI.
+    if os.environ.get("RUNTIME_DIRECTORY") != "/run/syst" or os.geteuid() != 0:
+        raise RuntimeError("请用 syst start 启动服务")
+    from logging.handlers import RotatingFileHandler
+    handler = RotatingFileHandler("/var/log/syst/events.log", maxBytes=1048576,
+                                  backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    events = logging.getLogger("syst")
+    events.setLevel(logging.INFO)
+    events.addHandler(handler)
+    with socket.socket(socket.AF_UNIX) as listener:
+        Path(SOCKET).unlink(missing_ok=True)
+        listener.bind(SOCKET)
+        os.chmod(SOCKET, 0o660)
+        listener.listen(8)
+        listener.settimeout(60)
+        previous = None
+        conn = None
+        while True:
+            rows = discover(inventory())
+            signature = {r["path"]: (r["device"], r["size"], r["fs"], r["uuid"],
+                                     r["partuuid"], r["mounts"], r["status"], r["os"]) for r in rows}
+            if signature != previous:
+                before = previous or {}
+                if previous is None:
+                    events.info("baseline %s", json.dumps(sorted(signature)))
+                else:
+                    changes = {
+                        "added": sorted(signature.keys() - before.keys()),
+                        "removed": sorted(before.keys() - signature.keys()),
+                        "updated": sorted(k for k in before.keys() & signature.keys()
+                                          if before[k] != signature[k]),
+                    }
+                    events.info("changed %s", json.dumps(changes))
+                print(f"设备清单更新，{len(rows)} 个设备，{sum(r['selectable'] for r in rows)} 个系统候选",
+                      flush=True)
+                previous = signature
+            if conn is not None:
+                with conn:
+                    conn.settimeout(3)
+                    try:
+                        conn.sendall(json.dumps(rows).encode())
+                    except (ConnectionError, TimeoutError):
+                        pass
+            elif "NOTIFY_SOCKET" in os.environ:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+                    address = os.environ.pop("NOTIFY_SOCKET")
+                    notify.sendto(b"READY=1", address.replace("@", "\0", 1) if address.startswith("@") else address)
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                conn = None

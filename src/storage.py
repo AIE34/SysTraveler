@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from host import release
+from host import release, system_release
 
 EXT = {"ext2", "ext3", "ext4"}
 SYSTEM = {"/", "/usr", "/var", "/home", "/boot", "/boot/efi", "/efi", "[SWAP]"}
@@ -161,7 +161,7 @@ def discover(tree, reader=probe):
     for r in rows:
         r["protected"] = r["disk"] in protected
         if r["protected"]:
-            status = "保护 · 当前系统所在盘"
+            status = "保护 · 当前系统使用中"
         elif not root_known:
             status = "暂停 · 无法定位当前根设备"
         elif r["type"] not in ("disk", "part", "loop") or not r["leaf"]:
@@ -184,11 +184,35 @@ def discover(tree, reader=probe):
                 if r["os"]:
                     status = "Windows 系统候选" if r["os"]["id"] == "windows" else "Linux 系统候选"
             except PermissionError:
-                status = "权限不足 · 可用 sudo 重新扫描"
+                status = "权限不足 · 请运行 syst start 或检查服务组权限"
             except OSError as exc:
                 status = "跳过 · " + str(exc)
         r["status"] = status
+    summarize_disks(rows, system_release())
     return rows
+
+
+def summarize_disks(rows, running_os):
+    """Group roots under their backing disks without changing selection permissions."""
+    disks = {r["path"]: r for r in rows if r["depth"] == 0}
+    for disk in disks.values():
+        disk["systems"] = []
+        disk["disk_role"] = "protected" if disk["protected"] else "unknown"
+    for row in rows:
+        current = "/" in row["mounts"]
+        if not current and not row["selectable"]:
+            continue
+        disk = disks[row["disk"]]
+        if current:
+            row["os"] = running_os
+            row["status"] = "当前根分区 · 保护"
+        disk["disk_role"] = "current" if current else "target"
+        disk["systems"].append({"root": row["path"], "os": row["os"]})
+    for disk in disks.values():
+        if disk["disk_role"] == "current":
+            disk["status"] = "当前系统盘 · 保护"
+        elif disk["disk_role"] == "target":
+            disk["status"] = "目标系统盘"
 
 
 def recheck(selected, rows):

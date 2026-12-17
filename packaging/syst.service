@@ -1,0 +1,28 @@
+[Unit]
+Description=SysTraveler read-only disk monitor
+After=local-fs.target
+
+[Service]
+Type=notify
+ExecStart=/usr/local/bin/syst --serve
+Group=wheel
+RuntimeDirectory=syst
+RuntimeDirectoryMode=0750
+LogsDirectory=syst
+LogsDirectoryMode=0750
+UMask=0027
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+DevicePolicy=closed
+DeviceAllow=block-* r
+
+[Install]
+WantedBy=multi-user.target

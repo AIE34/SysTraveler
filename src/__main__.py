@@ -9,10 +9,11 @@ import sys
 import unicodedata
 
 from host import sense, windows_graphics
-from storage import discover, inventory, recheck
+from storage import recheck
+from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -35,7 +36,7 @@ def gib(value):
 
 
 def heading(title):
-    print("\n" + paint("  SYS / TRAVELER  ", "30;46"), paint("  系统旅人   v" + VERSION),
+    print("\n" + paint("  SYS / TRAVELER  ", "36"), paint("  系统旅人   v" + VERSION),
           paint("   READ ONLY", "32"))
     print(paint("  ──  " + title + "  " + "─" * 37, "34"))
 
@@ -71,11 +72,15 @@ def show_host(host):
 
 
 def scan(search=None):
-    devices = discover(inventory()) if os.name != "nt" else []
+    devices = client_devices()
     files, notes = extras(devices, search)
     for n, row in enumerate(devices + files, 1):
         row["number"] = n
     return {"devices": devices, "locations": files, "notes": notes}
+
+
+def system_label(system):
+    return (system["os"] or {}).get("name") or "OS 未知"
 
 
 def show_disks(report):
@@ -90,6 +95,26 @@ def show_disks(report):
             print("\n  " + paint(group))
             previous = group
         color = "32" if row["selectable"] else ("33" if row["protected"] else "37")
+        if row.get("systems"):
+            current = row["disk_role"] == "current"
+            badge = paint("[" + row["status"] + "]", "33" if current else "32")
+            names = " / ".join(system_label(s) for s in row["systems"])
+            print(f"\n  [{row['number']}]", badge, paint(names, "33" if current else "32"),
+                  clean(row["path"]), gib(row["size"]))
+            continue
+        if row.get("type") == "root":
+            badge = paint("[当前系统卷 · 保护]" if row["protected"] else "[系统目录]",
+                          "33" if row["protected"] else "32")
+            print(f"  [{row['number']}]", badge, paint(row["name"], color), clean(row["path"]))
+            continue
+        if "device" in row:
+            indent = "  " * row["depth"]
+            branch = "↳ " if row["depth"] else ""
+            print("  " + indent + paint(f"[{row['number']}]", color),
+                  branch + clean(row["path"]), gib(row["size"]), clean(row["fs"]),
+                  clean(" ".join(row["mounts"])), paint(row["status"], color),
+                  clean((row["os"] or {}).get("name", "")))
+            continue
         branch = "  " * row.get("depth", 0) + ("↳ " if row.get("depth") else "")
         label = row.get("fs") or row.get("model") or ""
         print("  " + paint(f"[{row['number']}]", color), branch + paint(row["path"], color),
@@ -116,8 +141,12 @@ def show_target(row):
         field("设备", row["disk"] + "  /  " + row["type"] + "  /  " + gib(row["size"]))
         field("挂载", ", ".join(row["mounts"]) or "未挂载")
         field("标识", "UUID=" + (row["uuid"] or "—") + "  PARTUUID=" + (row["partuuid"] or "—"))
-        if row["os"]:
+        for system in row.get("systems", []):
+            field("系统", system_label(system) + "  ·  " + system["root"])
+        if row["os"] and not row.get("systems"):
             field("系统", row["os"]["name"])
+        if row.get("disk_role") == "target" and not row["selectable"]:
+            field("选择", "请输入对应根分区的编号或路径")
     if row["selectable"]:
         field("启动", "未知 · 仅定位，不执行修复")
 
@@ -144,7 +173,7 @@ def choose(value, report):
 def confirm(row):
     if not row["selectable"]:
         raise ValueError(row["status"])
-    devices = discover(inventory()) if os.name != "nt" else []
+    devices = client_devices()
     if "device" in row:
         return recheck(row, devices)
     current = path_row(row["path"], devices)
@@ -186,7 +215,7 @@ def interactive(search):
         show_disks(report)
         while True:
             print("\n  [编号] 详情 / 选择   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
-            key = input("  旅人 › ").strip()
+            key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0
             if key.lower() == "r":
@@ -196,7 +225,7 @@ def interactive(search):
                 search = [directory] if directory else None
                 break
             if key.lower() == "m":
-                key = input("  设备 / 系统根目录 / 虚拟机配置 / 镜像文件 › ").strip()
+                key = input("  设备 / 系统根目录 / 虚拟机配置 / 镜像文件 > ").strip()
                 if not key:
                     continue
             try:
@@ -217,12 +246,19 @@ def interactive(search):
 def main():
     parser = argparse.ArgumentParser(prog="syst", description="只读主机感知与系统定位")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
-    parser.add_argument("page", nargs="?", choices=["host", "scan", "all"], help="主机 / 目标 / 全部")
+    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", *ACTIONS], help="主机 / 目标 / 全部 / 服务管理")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
     parser.add_argument("--check-tls", metavar="HOST", help="显式测试指定主机的 TLS 443 连通性")
     parser.add_argument("--search", metavar="DIR", action="append", help="指定虚拟机搜索目录，可重复")
     parser.add_argument("--target", metavar="PATH", help="直接定位系统根目录、设备或虚拟机文件")
+    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.serve:
+        return serve()
+    if args.page in ACTIONS:
+        if args.search or args.target or args.json or args.check_tls:
+            parser.error("服务管理命令不接受扫描选项")
+        return control(args.page)
     if args.check_tls and (args.page != "host" or os.name == "nt"):
         parser.error("--check-tls 仅用于 Linux host 页面")
     if args.page == "host" and (args.target or args.search):
@@ -262,5 +298,5 @@ if __name__ == "__main__":
         print("\n已退出。")
         sys.exit(130)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        print("读取环境失败：" + clean(error), file=sys.stderr)
+        print("操作失败：" + clean(error), file=sys.stderr)
         sys.exit(1)

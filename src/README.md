@@ -1,5 +1,12 @@
 # 核心引擎
 
-先按[项目方案](../doc/plan.md)实现只读命令行入口和目标识别。核心引擎负责保护目标、筛选技能和检查权限，具体探针放在 [skills/](../skills/README.md)。
+`__main__.py` 负责终端与 JSON，`host.py` 读取主机信息，`storage.py` 识别设备、保护系统盘并复核候选。
 
-[模块接口](../doc/architecture.md#contracts)
+在 Linux 仓库根目录打包单文件命令。仅打包干净的源码目录，安装前先检查内容。
+
+```sh
+mkdir -p dist
+python3 -m zipapp src -p '/usr/bin/python3 -I' -o dist/syst
+sudo install -m 0755 dist/syst /usr/local/bin/syst
+sudo syst
+```

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "required_downloads": [],
+  "optional": [
+    {
+      "id": "openeuler-lab-x86_64",
+      "purpose": "VMware 实验机基础镜像，需另行转换",
+      "version": "24.03-LTS-SP3",
+      "architecture": "x86_64",
+      "url": "https://repo.openeuler.org/openEuler-24.03-LTS-SP3/virtual_machine_img/x86_64/openEuler-24.03-LTS-SP3-x86_64.qcow2.xz",
+      "sha256": "fff27c52fd7b9921d46c11215488737162a86e91819de2bf5a75743fabd1291f",
+      "license": "各组件适用各自许可，未随项目分发"
+    }
+  ]
+}

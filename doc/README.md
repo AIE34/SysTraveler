@@ -1,3 +1,5 @@
-# doc
+# 项目文档
 
-此目录用于存放架构设计和故障实验说明。初始版本仅建立目录，架构、诊断降级与实验流程仍在规划中。
+[项目方案](plan.md)介绍从哪里开始、怎样验收。[架构设计](architecture.md)说明各模块如何协作。
+
+[系统总图](architecture.svg) · [Agent 与 RAG 详图](agent-rag.svg)

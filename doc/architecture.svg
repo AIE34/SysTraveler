@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1840" viewBox="0 0 1440 1840" role="img" aria-labelledby="title desc">
+<title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">并行感知环境和发现目标，按运行方式分流，经统一审批和备份后修复并验证。</desc>
+<defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#50677d"/></marker></defs>
+<g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1440" height="1840" rx="0" fill="#f8fafc"/>
+<rect x="0" y="0" width="1440" height="104" rx="0" fill="#122b43"/>
+<text x="42" y="45" text-anchor="start" font-size="31" font-weight="700" fill="white">SysTraveler   /   系统架构与救援路径</text>
+<text x="42" y="81" text-anchor="start" font-size="21" font-weight="400" fill="#d3e5fa">从 BIOS / UEFI 启动外置盘中的 openEuler，进入 CLI。首版在 VMware 双盘环境验证。</text>
+<text x="1270" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#79e5d4">01   /   02</text>
+<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v0.1    设计草案</text>
+<rect x="385" y="128" width="670" height="60" rx="14" fill="#204661"/>
+<text x="720" y="166" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">启动任务   ·   默认只读，建立审计记录</text>
+<path d="M720 188V209" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M366 209H1074" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M366 209V227" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1074 209V227" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="41" y="230" width="650" height="84" rx="14" fill="#dceafa"/>
+<text x="366" y="266" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">主机感知   HostContext</text>
+<text x="366" y="296" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">架构与固件 / CPU、内存、GPU 驱动 / 网络策略与工具库存</text>
+<rect x="749" y="230" width="650" height="84" rx="14" fill="#dceafa"/>
+<text x="1074" y="266" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">目标发现   TargetContext</text>
+<text x="1074" y="296" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">保护救援盘及底层设备，枚举分区、文件系统和系统根</text>
+<path d="M366 314V334" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M192 334H540" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M192 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M540 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1074 314V334" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M900 334H1248" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M900 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1248 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="37" y="354" width="310" height="84" rx="14" fill="#eae3fc"/>
+<text x="192" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">推理调度</text>
+<text x="192" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">在线 API / 本地 Qwen / 无</text>
+<rect x="385" y="354" width="310" height="84" rx="14" fill="#eae3fc"/>
+<text x="540" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">检索调度</text>
+<text x="540" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">云端向量 / 本地向量 / 全文</text>
+<rect x="745" y="354" width="310" height="84" rx="14" fill="#dceafa"/>
+<text x="900" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">自动发现</text>
+<text x="900" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">块设备 / 分区 / Linux 根</text>
+<rect x="1093" y="354" width="310" height="84" rx="14" fill="#dceafa"/>
+<text x="1248" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">手动选择</text>
+<text x="1248" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">指定目录 / 镜像文件（扩展）</text>
+<path d="M192 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M540 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M192 458H540" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M366 458V475" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M900 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M1248 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M900 458H1248" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M1074 458V475" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="41" y="478" width="650" height="84" rx="14" fill="#eae3fc"/>
+<text x="366" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">可用能力清单   →   详见图 02</text>
+<text x="366" y="544" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">断网仍保留规则与菜单，推理服务按需启动</text>
+<rect x="749" y="478" width="650" height="84" rx="14" fill="#ffebc9"/>
+<text x="1074" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">用户确认目标   ·   身份与访问方式是否明确？</text>
+<text x="1074" y="544" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">核对 UUID、设备拓扑、挂载点与占用状态</text>
+<path d="M366 562V584H22V1038H157" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" stroke-dasharray="7 5"/>
+<path d="M1074 562V600H530V635" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<text x="725" y="588" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">已确认，按实际访问方式分流</text>
+<path d="M1310 562V635" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<text x="1334" y="603" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">否</text>
+<rect x="50" y="638" width="960" height="84" rx="14" fill="#dceafa"/>
+<text x="530" y="674" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">运行状态与启动健康度分别判断</text>
+<text x="530" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">原系统未运行时，启动能力仍可能未知。只读检查配置、日志和依赖。</text>
+<rect x="1067" y="638" width="330" height="84" rx="14" fill="#fbe0df"/>
+<text x="1232" y="674" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">身份冲突或设备占用</text>
+<text x="1232" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">停止写入，提示重新选择</text>
+<path d="M530 722V745" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M200 745H880" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M200 745V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M540 745V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M880 745V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="46" y="768" width="308" height="84" rx="14" fill="#d2f1e9"/>
+<text x="200" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">离线救援   ·   首版</text>
+<text x="200" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">只读块设备或模拟根目录</text>
+<rect x="386" y="768" width="308" height="84" rx="14" fill="#e6ecf2"/>
+<text x="540" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">运行态诊断   ·   扩展</text>
+<text x="540" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">本机进程 / 已授权 SSH</text>
+<rect x="726" y="768" width="308" height="84" rx="14" fill="#e6ecf2"/>
+<text x="880" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">虚拟机访问   ·   扩展</text>
+<text x="880" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">镜像链检查 / 隔离副本</text>
+<path d="M1232 722V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="1067" y="768" width="330" height="84" rx="14" fill="#fbe0df"/>
+<text x="1232" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">保留证据并退出本次任务</text>
+<text x="1232" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">禁止猜测设备或继续写入</text>
+<path d="M200 852V872" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M540 852V872" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M880 852V872" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M200 872H880" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M540 872V889" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="70" y="892" width="940" height="60" rx="14" fill="#204661"/>
+<text x="540" y="930" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">过滤 Skill   ·   架构、发行版、访问方式、依赖与权限</text>
+<path d="M540 952V966H390V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M540 966H1050V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="160" y="996" width="460" height="84" rx="14" fill="#eae3fc"/>
+<text x="390" y="1032" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">Agent + RAG   ·   可选</text>
+<text x="390" y="1062" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">采集证据、检索案例、提出下一步</text>
+<rect x="780" y="996" width="540" height="84" rx="14" fill="#d2f1e9"/>
+<text x="1050" y="1032" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">确定性路由   ·   始终保留</text>
+<text x="1050" y="1062" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">规则匹配 / 关键词检索 / 交互菜单</text>
+<path d="M390 1080V1100" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M1050 1080V1100" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M390 1100H1050" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M720 1100V1117" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="365" y="1120" width="710" height="84" rx="14" fill="#204661"/>
+<text x="720" y="1156" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">统一决策   ·   证据是否足够，是否需要写入？</text>
+<text x="720" y="1186" text-anchor="middle" font-size="19" font-weight="400" fill="#e2f4ff">只接受已注册的 Skill ID、受限参数和可追溯证据</text>
+<path d="M720 1204V1227" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M240 1227H1200" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M240 1227V1247" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M720 1227V1247" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1200 1227V1247" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="45" y="1250" width="390" height="84" rx="14" fill="#dceafa"/>
+<text x="240" y="1286" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">证据不足</text>
+<text x="240" y="1316" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">限次补采或询问，超限转人工</text>
+<path d="M45 1292H35V922H67" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" stroke-dasharray="7 5"/>
+<rect x="480" y="1250" width="480" height="84" rx="14" fill="#ffebc9"/>
+<text x="720" y="1286" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">写操作   ·   策略校验与用户审批</text>
+<text x="720" y="1316" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">展示目标、差异、风险和验证计划</text>
+<rect x="1005" y="1250" width="390" height="84" rx="14" fill="#e6ecf2"/>
+<text x="1200" y="1286" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">仅诊断 / 不支持</text>
+<text x="1200" y="1316" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">输出证据、限制和建议后结束</text>
+<path d="M720 1334V1377" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<text x="756" y="1364" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">批准</text>
+<path d="M960 1292H1002" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<text x="981" y="1276" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">拒绝</text>
+<rect x="410" y="1380" width="620" height="84" rx="14" fill="#ffebc9"/>
+<text x="720" y="1416" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">写前复核与备份   →   调用固定脚本</text>
+<text x="720" y="1446" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">目标、版本、文件摘要有变化或备份失败则中止</text>
+<path d="M720 1464V1501" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="410" y="1504" width="620" height="84" rx="14" fill="#d2f1e9"/>
+<text x="720" y="1540" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">独立验证   ·   静态检查与启动实测分开</text>
+<text x="720" y="1570" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">首例检查 fstab 和实际挂载，再移除救援盘启动</text>
+<path d="M720 1588V1610" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M240 1610H1200" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M240 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M720 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1200 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="43" y="1632" width="394" height="84" rx="14" fill="#d2f1e9"/>
+<text x="240" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">验证通过</text>
+<text x="240" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">记录启动和业务挂载证据</text>
+<rect x="523" y="1632" width="394" height="84" rx="14" fill="#ffebc9"/>
+<text x="720" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">尚未重启</text>
+<text x="720" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">标记待验证，不宣称已恢复</text>
+<rect x="1003" y="1632" width="394" height="84" rx="14" fill="#fbe0df"/>
+<text x="1200" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">验证失败</text>
+<text x="1200" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">停止，按已批准预案恢复或转人工</text>
+<rect x="38" y="1772" width="1364" height="48" rx="14" fill="#e3eaf2"/>
+<text x="720" y="1803" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">所有出口写入审计报告   ·   不自动重放写操作   ·   灰色含扩展路径   ·   虚线表示能力输入或补采循环</text>
+</g>
+</svg>

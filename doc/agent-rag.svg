@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1530" viewBox="0 0 1440 1530" role="img" aria-labelledby="title desc">
+<title id="title">SysTraveler · Agent 与知识检索</title><desc id="desc">推理和检索分别调度，融合候选后补采证据，输出结构化建议。</desc>
+<defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#50677d"/></marker></defs>
+<g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1440" height="1530" rx="0" fill="#f8fafc"/>
+<rect x="0" y="0" width="1440" height="104" rx="0" fill="#122b43"/>
+<text x="42" y="45" text-anchor="start" font-size="31" font-weight="700" fill="white">SysTraveler   /   Agent 与 RAG 决策路径</text>
+<text x="42" y="81" text-anchor="start" font-size="21" font-weight="400" fill="#d3e5fa">同一份知识源，独立选择推理与检索后端。模型仅提出建议，权限由执行层判定。</text>
+<text x="1270" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#79e5d4">02   /   02</text>
+<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v0.1    设计草案</text>
+<rect x="160" y="130" width="1120" height="60" rx="14" fill="#204661"/>
+<text x="720" y="168" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">任务上下文   ·   用户描述 + 已确认的目标 + 脱敏证据 + 可用 Skill</text>
+<path d="M720 190V212" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M360 212H1080" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M360 212V231" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1080 212V231" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="34" y="234" width="652" height="84" rx="14" fill="#eae3fc"/>
+<text x="360" y="270" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">推理   /   用户授权、API 可达性与资源预算</text>
+<text x="360" y="300" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">不允许外发时跳过在线服务，离线模式不探测外网</text>
+<rect x="754" y="234" width="652" height="84" rx="14" fill="#dceafa"/>
+<text x="1080" y="270" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">检索   /   文档、故障案例、Skill 描述、兼容性</text>
+<text x="1080" y="300" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">按系统和版本过滤，知识块以稳定 ID 关联来源</text>
+<path d="M360 318V339" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M188 339H534" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M188 339V357" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M534 339V357" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1080 318V339" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M906 339H1252" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M906 339V357" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1252 339V357" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="35" y="360" width="306" height="84" rx="14" fill="#eae3fc"/>
+<text x="188" y="396" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">在线推理</text>
+<text x="188" y="426" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">仅发送获准的脱敏字段</text>
+<rect x="381" y="360" width="306" height="84" rx="14" fill="#eae3fc"/>
+<text x="534" y="396" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">本地推理</text>
+<text x="534" y="426" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">检查驱动与可用内存</text>
+<rect x="753" y="360" width="306" height="84" rx="14" fill="#dceafa"/>
+<text x="906" y="396" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">词法与规则</text>
+<text x="906" y="426" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">BM25 / 日志精确匹配</text>
+<rect x="1099" y="360" width="306" height="84" rx="14" fill="#dceafa"/>
+<text x="1252" y="396" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">语义向量</text>
+<text x="1252" y="426" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">按模型版本选择索引</text>
+<path d="M188 444V483" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M534 444V483" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M906 444V483" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1252 444V483" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="35" y="486" width="306" height="84" rx="14" fill="#eae3fc"/>
+<text x="188" y="522" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">外部模型接口</text>
+<text x="188" y="552" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">失败后重选可用后端</text>
+<rect x="381" y="486" width="306" height="84" rx="14" fill="#eae3fc"/>
+<text x="534" y="522" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">Qwen   ·   CPU 或 GPU</text>
+<text x="534" y="552" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">原生服务 / 容器按需启动</text>
+<rect x="753" y="486" width="306" height="84" rx="14" fill="#d2f1e9"/>
+<text x="906" y="522" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">无模型仍可用</text>
+<text x="906" y="552" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">保留菜单与规则</text>
+<rect x="1099" y="486" width="306" height="84" rx="14" fill="#dceafa"/>
+<text x="1252" y="522" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">本地 Qwen / 在线 API</text>
+<text x="1252" y="552" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">同维度也要核对索引清单</text>
+<path d="M188 570V593" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M534 570V593" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M188 593H534" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M360 593V613" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M906 570V593" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M1252 570V593" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M906 593H1252" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M1080 593V613" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="34" y="616" width="652" height="84" rx="14" fill="#eae3fc"/>
+<text x="360" y="652" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">统一推理接口   ·   候选解释与建议</text>
+<text x="360" y="682" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">全部不可用时由规则或用户选择下一步</text>
+<rect x="754" y="616" width="652" height="84" rx="14" fill="#dceafa"/>
+<text x="1080" y="652" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">合并候选   ·   RRF 排名融合与可选重排</text>
+<text x="1080" y="682" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">索引失配或离线时，跳过不可用的检索通道</text>
+<path d="M360 700V723" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M1080 700V723" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M360 723H1080" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M720 723V743" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="255" y="746" width="930" height="84" rx="14" fill="#204661"/>
+<text x="720" y="782" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">轻量 Agent / 确定性编排器</text>
+<text x="720" y="812" text-anchor="middle" font-size="19" font-weight="400" fill="#e2f4ff">在可用 Skill 内选择下一步，限制补采次数、耗时与重复操作</text>
+<path d="M720 830V869" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="300" y="872" width="840" height="84" rx="14" fill="#ffebc9"/>
+<text x="720" y="908" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">证据是否足以解释故障？</text>
+<text x="720" y="938" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">检索分数和模型置信度不能替代目标系统的实际证据</text>
+<path d="M720 956V979" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M250 979H1190" stroke="#50677d" stroke-width="2.3" fill="none"  />
+<path d="M250 979V999" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M720 979V999" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<path d="M1190 979V999" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="52" y="1002" width="396" height="84" rx="14" fill="#dceafa"/>
+<text x="250" y="1038" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">可补充</text>
+<text x="250" y="1068" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">只读探针 / 请求用户确认</text>
+<rect x="520" y="1002" width="400" height="84" rx="14" fill="#d2f1e9"/>
+<text x="720" y="1038" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">足够</text>
+<text x="720" y="1068" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">生成结构化决策</text>
+<rect x="992" y="1002" width="396" height="84" rx="14" fill="#fbe0df"/>
+<text x="1190" y="1038" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">不支持 / 超限 / 冲突</text>
+<text x="1190" y="1068" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">列出未知项，转人工或结束</text>
+<path d="M52 1044H24V788H252" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" stroke-dasharray="7 5"/>
+<path d="M720 1086V1129" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="245" y="1132" width="950" height="84" rx="14" fill="#204661"/>
+<text x="720" y="1168" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">只传递决策对象，不传递 Shell 命令</text>
+<text x="720" y="1198" text-anchor="middle" font-size="19" font-weight="400" fill="#e2f4ff">decision   /   skill_id   /   arguments   /   evidence_ids   /   missing_evidence</text>
+<path d="M720 1216V1261" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
+<rect x="225" y="1264" width="990" height="84" rx="14" fill="#ffebc9"/>
+<text x="720" y="1300" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">返回图 01   ·   策略层独立校验目标、权限和参数</text>
+<text x="720" y="1330" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">拒绝未注册操作，任何后端切换都不撤销审批要求，也不重放写操作</text>
+<text x="720" y="1412" text-anchor="middle" font-size="21" font-weight="700" fill="#38516a">候选技术   ·   自研 Python 状态机或 DSH 适配   /   Qwen3-4B-Instruct   /   Qwen3-Embedding-0.6B</text>
+<rect x="38" y="1462" width="1364" height="48" rx="14" fill="#e3eaf2"/>
+<text x="720" y="1493" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">推理与检索独立选择   ·   在线调用分别授权   ·   模型无目标盘写权限   ·   所有选型待实测</text>
+</g>
+</svg>

@@ -14,7 +14,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -319,13 +319,14 @@ def show_window(result):
 
 
 def modes(row):
+    from simulation import reason
     recommended = mode_for(row)
     live = recommended == "live"
     static = recommended == "offline" or (live and "/" in row.get("mounts", []))
     return {
         "1": ("实时采样", live, "" if live else "仅限当前运行系统"),
         "2": ("离线评估", recommended == "offline", "" if static else "需要可读取的 Linux 根目录或未挂载 ext 分区"),
-        "3": ("虚拟化采样", False, "暂未开放"),
+        "3": ("虚拟化采样", False, reason(row)),
     }
 
 
@@ -338,6 +339,9 @@ def latest_static(row):
 
 
 def results(row, mode):
+    if mode == "3":
+        from simulation import simulate
+        return simulate(confirm(row))
     local = None
     first = True
     try:
@@ -436,7 +440,11 @@ def main():
     parser.add_argument("--search", metavar="DIR", action="append", help="指定虚拟机搜索目录，可重复")
     parser.add_argument("--target", metavar="PATH", help="直接定位系统根目录、设备或虚拟机文件")
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--virtual-session", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.virtual_session is not None:
+        from simulation import launch
+        return launch(args.virtual_session)
     if args.page != "observe" and (args.duration is not None or args.interval is not None):
         parser.error("采样参数仅用于 observe")
     if args.page in ("observe", "assess"):

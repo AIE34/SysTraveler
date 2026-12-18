@@ -2,7 +2,9 @@
 
 `__main__.py` 负责终端与 JSON，`host.py` 读取主机信息，`storage.py` 识别设备、保护系统盘并复核候选。
 
-`observe.py` 采样本机资源，`offline.py` 分析目标证据。`service.py` 负责本地扫盘、经清单复核的设备评估和本机滚动采样，手选目录由客户端读取。以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级后运行 `syst restart`。
+`observe.py` 采样本机资源，`offline.py` 分析目标证据。`service.py` 负责本地扫盘、经清单复核的设备评估和本机滚动采样，手选目录由客户端读取。`simulation.py` 负责可选的隔离启动。openEuler 24.03 LTS SP3 使用发行版的 qemu、qemu-img 和 util-linux。普通用户确认后通过 sudo 调用固定路径 `/usr/local/bin/syst`，升级时需同步替换该文件。
+
+以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级后运行 `syst restart`。
 
 ```sh
 mkdir -p dist

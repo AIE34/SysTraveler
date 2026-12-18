@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1840" viewBox="0 0 1440 1840" role="img" aria-labelledby="title desc">
-<title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">先锁定系统盘，再选择本机采样或离线评估。虚拟化采样和修复为规划。</desc>
+<title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">先锁定系统盘，再选择本机采样或离线评估。支持隔离虚拟启动，修复为规划。</desc>
 <defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#50677d"/></marker></defs>
 <g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
 <rect x="0" y="0" width="1440" height="1840" rx="0" fill="#f8fafc"/>
@@ -77,8 +77,8 @@
 <text x="540" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">2   离线评估</text>
 <text x="540" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">其他系统推荐 · 本机可选</text>
 <rect x="726" y="768" width="308" height="84" rx="14" fill="#e6ecf2"/>
-<text x="880" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">3   虚拟化采样 · 锁定</text>
-<text x="880" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">规划 · 写时复制 / 隔离启动</text>
+<text x="880" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">3   虚拟化采样</text>
+<text x="880" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">只读整盘 / QCOW2 / QMP</text>
 <path d="M1232 722V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="1067" y="768" width="330" height="84" rx="14" fill="#fbe0df"/>
 <text x="1232" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">保留证据并退出本次任务</text>

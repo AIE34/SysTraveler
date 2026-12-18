@@ -120,6 +120,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_offline_rechecks_on_every_view(self):
         with (
+            patch("simulation.reason", return_value="locked"),
             patch.object(cli, "confirm", return_value=self.other),
             patch.object(cli, "read_offline") as read,
             patch.object(cli, "offline_report") as show,

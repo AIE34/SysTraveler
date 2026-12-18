@@ -19,6 +19,24 @@
       "url": "https://cloud-images.ubuntu.com/noble/20261215/noble-server-cloudimg-amd64.ova",
       "sha256": "e2e1e8fbd643499f3825a75a7626071cfe935c94ee2c695ca9949ec28a71cf12",
       "license": "各组件适用各自许可，未随项目分发"
+    },
+    {
+      "id": "openeuler-qemu",
+      "purpose": "x86_64 虚拟启动，依赖由发行版包管理器解析并验签",
+      "version": "8.2.0-58.oe2403sp3",
+      "architecture": "x86_64",
+      "url": "https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/x86_64/Packages/qemu-8.2.0-58.oe2403sp3.x86_64.rpm",
+      "sha256": "f5e6bc0297aee6c3e10866252185697a54462fbaf897fcf333214c42e17a4e3e",
+      "license": "按发行版包内许可，未随项目分发"
+    },
+    {
+      "id": "openeuler-qemu-img",
+      "purpose": "x86_64 虚拟启动，依赖由发行版包管理器解析并验签",
+      "version": "8.2.0-58.oe2403sp3",
+      "architecture": "x86_64",
+      "url": "https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/x86_64/Packages/qemu-img-8.2.0-58.oe2403sp3.x86_64.rpm",
+      "sha256": "553a539736238b4723d588ec4f8fcd89649913146c0a10c7e5d4f5d7154d415f",
+      "license": "按发行版包内许可，未随项目分发"
     }
   ]
 }

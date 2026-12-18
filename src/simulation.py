@@ -1,0 +1,282 @@
+"""Single-session x86 BIOS boot. No raw write handles, guest network or merge."""
+import base64
+from collections import deque
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import select
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from observe import INTERVAL, WINDOW
+from storage import discover, inventory, recheck, EXT
+
+QEMU = next((p for p in ("/usr/bin/qemu-system-x86_64", "/usr/bin/qemu-kvm")
+             if Path(p).is_file()), None)
+IMAGE = "/usr/bin/qemu-img"
+LIMIT = 2 * 1024**3
+
+
+def reason(row):
+    if not row.get("selectable") or "device" not in row or not row.get("os"):
+        return "需要独立的离线系统盘"
+    if (row.get("type") != "part" or row.get("fs") not in EXT or row["mounts"]
+            or row["protected"] or not row.get("uuid")):
+        return "需要未挂载的 Linux 根分区"
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        return "需要 x86_64 Linux"
+    if not Path("/usr/bin/setpriv").is_file():
+        return "缺少 setpriv"
+    if not QEMU or not Path(IMAGE).is_file():
+        return "缺少 QEMU 或 qemu-img"
+    return ""
+
+
+def identity(row):
+    keys = ("path", "disk", "device", "size", "uuid", "partuuid", "fs", "os")
+    return hashlib.sha256(json.dumps([row[k] for k in keys], sort_keys=True).encode()).hexdigest()
+
+
+def target_disk(row, rows):
+    root = recheck(row, rows)
+    if reason(root):
+        raise ValueError(reason(root))
+    group = [r for r in rows if r["disk"] == root["disk"]]
+    disks = [r for r in group if r["type"] == "disk" and r["path"] == root["disk"]]
+    if (len(disks) != 1 or len(disks[0].get("systems", [])) != 1
+            or any(r["protected"] or r["mounts"] or r.get("conflict")
+                   or r["type"] not in ("disk", "part") for r in group)):
+        raise ValueError("整盘存在占用、分层设备、标识冲突或多个系统")
+    return disks[0]
+
+
+def accelerator():
+    result = subprocess.run([QEMU, "-accel", "help"], check=True, capture_output=True,
+                            text=True, timeout=5).stdout.split()
+    if "kvm" in result and os.access("/dev/kvm", os.R_OK | os.W_OK):
+        return "kvm"
+    if "tcg" in result:
+        return "tcg"
+    raise ValueError("KVM 不可用且 QEMU 缺少 TCG")
+
+
+def command(base, overlay, accel, block=True):
+    driver = "host_device" if block else "file"
+    return [QEMU, "-machine", "pc", "-accel", accel, "-m", "1024", "-smp", "1",
+            "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
+            "-nodefaults", "-no-user-config", "-no-reboot", "-display", "none",
+            "-nic", "none", "-monitor", "none", "-qmp", "stdio",
+            "-chardev", "ringbuf,id=boot,size=65536", "-serial", "chardev:boot",
+            "-add-fd", f"fd={base},set=1", "-add-fd", f"fd={overlay},set=2",
+            "-blockdev", f"driver={driver},filename=/dev/fdset/1,node-name=source,read-only=on",
+            "-blockdev", "driver=raw,file=source,node-name=base,read-only=on",
+            "-blockdev", "driver=file,filename=/dev/fdset/2,node-name=delta",
+            "-blockdev", "driver=qcow2,file=delta,backing=base,node-name=trial",
+            "-device", "virtio-blk-pci,drive=trial,id=system,bootindex=1"]
+
+
+@contextmanager
+def layer(size):
+    if os.stat("/var/tmp").st_dev != os.stat("/").st_dev:
+        raise ValueError("暂存区需位于救援根分区")
+    if shutil.disk_usage("/var/tmp").free < LIMIT + 1024**3:
+        raise ValueError("暂存区至少需 3 GiB 空闲")
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="syst-") as directory:
+        path = Path(directory) / "trial.qcow2"
+        subprocess.run([IMAGE, "create", "-q", "-f", "qcow2", str(path), str(size)],
+                       timeout=10, check=True)
+        with path.open("r+b") as stream:
+            path.unlink()
+            yield stream.fileno()
+
+
+@contextmanager
+def machine(base, overlay, accel, block=True):
+    import resource
+    from pwd import getpwnam
+    account = getpwnam("nobody")
+    groups = []
+    if accel == "kvm":
+        from grp import getgrnam
+        groups.append(getgrnam("kvm").gr_gid)
+    args = ["/usr/bin/setpriv", "--no-new-privs", "--pdeathsig", "KILL",
+            *command(base, overlay, accel, block)]
+    with tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(args, pass_fds=(base, overlay), user=account.pw_uid,
+                              group=account.pw_gid, extra_groups=groups, cwd="/",
+                              env={"LANG": "C", "PATH": "/usr/bin:/bin"},
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                              bufsize=0) as proc:
+            try:
+                resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
+                yield proc
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                errors.seek(0)
+                if proc.returncode and errors.read(1):
+                    errors.seek(0)
+                    print("QEMU", ascii(errors.read(512).decode(errors="replace")), flush=True)
+
+
+class Monitor:
+    def __init__(self, proc):
+        self.proc = proc
+        self.buffer = b""
+        if "QMP" not in self.message(time.monotonic() + 12):
+            raise RuntimeError("QMP 握手失败")
+        self.query("qmp_capabilities")
+
+    def message(self, deadline):
+        while b"\n" not in self.buffer:
+            if not select.select([self.proc.stdout], [], [], max(0, deadline-time.monotonic()))[0]:
+                raise RuntimeError("QMP 响应超时")
+            data = os.read(self.proc.stdout.fileno(), 65536)
+            if not data:
+                raise RuntimeError("虚拟机已退出，启动结果需核实")
+            self.buffer += data
+            if len(self.buffer) > 1024**2:
+                raise RuntimeError("QMP 消息超限")
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        return json.loads(line)
+
+    def query(self, name, **args):
+        payload = json.dumps({"execute": name, "arguments": args}).encode() + b"\n"
+        self.proc.stdin.write(payload)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            reply = self.message(deadline)
+            if "return" in reply:
+                return reply["return"]
+            if "error" in reply:
+                raise RuntimeError("QMP 查询失败 " + name)
+        raise RuntimeError("QMP 查询超时")
+
+@contextmanager
+def open_target(row):
+    disk = target_disk(row, discover(inventory()))
+    fd = os.open(disk["path"], os.O_RDONLY | os.O_EXCL | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        number = f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
+        if (not stat.S_ISBLK(info.st_mode) or number != disk["device"]
+                or os.lseek(fd, 0, os.SEEK_END) != disk["size"]):
+            raise ValueError("整盘设备已变化")
+        os.lseek(fd, 0, os.SEEK_SET)
+        again = target_disk(row, discover(inventory()))
+        if again["device"] != number or again["size"] != disk["size"]:
+            raise ValueError("整盘身份复核失败")
+        yield fd, disk["size"]
+    finally:
+        os.close(fd)
+
+STAGES = ((b"Linux version ", "内核已加载"), (b"systemd[1]", "已进入 systemd"),
+          (b" login:", "已出现串口登录提示"), (b"emergency mode", "进入紧急模式"),
+          (b"Kernel panic", "内核崩溃"))
+
+
+def evidence(data):
+    return next((i for i in range(len(STAGES), 0, -1) if STAGES[i-1][0] in data), 0)
+
+
+def resources(pid):
+    stat_fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    cpu = (int(stat_fields[11]) + int(stat_fields[12])) / os.sysconf("SC_CLK_TCK")
+    rss = int(stat_fields[21]) * os.sysconf("SC_PAGE_SIZE") / 1024**2
+    return time.monotonic(), cpu, rss
+
+
+def session(proc, overlay):
+    monitor = Monitor(proc)
+    last, cpu, _ = resources(proc.pid)
+    deadline = last + WINDOW
+    samples = deque(maxlen=WINDOW // INTERVAL)
+    serial = b""
+    stage = 0
+    print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 返回即停止并丢弃写入")
+    print("  指标为救援机上 QEMU 进程的开销，不能推断原机负载。")
+    refresh = True
+    while True:
+        now, used, rss = resources(proc.pid)
+        if now >= deadline:
+            print("  30 分钟无操作，结束虚拟启动。")
+            return "0"
+        if now - last >= INTERVAL:
+            samples.append((now, 100 * (used - cpu) / (now - last), rss))
+            last, cpu = now, used
+        while samples and samples[0][0] <= now - WINDOW:
+            samples.popleft()
+        state = monitor.query("query-status")["status"]
+        if state != "running":
+            raise RuntimeError("虚拟机状态异常 " + ascii(state))
+        data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
+        serial = (serial[-64:] + base64.b64decode(data))[-65600:]
+        stage = max(stage, evidence(serial))
+        if refresh:
+            stats = monitor.query("query-blockstats")[0]["stats"]
+            print("  启动证据  " + (STAGES[stage-1][1] if stage else "等待串口启动证据"))
+            print(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
+                  f"  覆盖层 {os.fstat(overlay).st_blocks/2048:.1f} MiB")
+            if samples:
+                print(f"  QEMU CPU {samples[-1][1]:.1f}%（单核基准）  驻留内存 {samples[-1][2]:.1f} MiB"
+                      f"  {len(samples)} 个样本  CPU 峰值 {max(x[1] for x in samples):.1f}%")
+            else:
+                print(f"  等待首个 {INTERVAL} 秒样本")
+            print("  [1] 查看实时结果   [0] 停止并返回   [Q] 停止并退出\n  traveler > ", end="", flush=True)
+        refresh = False
+        wait = max(0, min(last + INTERVAL, deadline) - time.monotonic())
+        if select.select([sys.stdin], [], [], wait)[0]:
+            line = sys.stdin.readline()
+            if not line or line.strip().lower() == "q":
+                return "q"
+            if line.strip() == "0":
+                return "0"
+            deadline = time.monotonic() + WINDOW
+            refresh = True
+
+
+def launch(token):
+    if not sys.platform.startswith("linux") or os.geteuid() != 0 or not sys.stdin.isatty():
+        raise ValueError("虚拟启动需要本地交互授权")
+    matches = [r for r in discover(inventory()) if identity(r) == token]
+    if len(matches) != 1:
+        raise ValueError("目标身份不唯一或已变化")
+    row = matches[0]
+    if reason(row):
+        raise ValueError(reason(row))
+    if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 1536*1024:
+        raise ValueError("可用内存不足 1.5 GiB")
+    accel = accelerator()
+    print(f"  BIOS · {accel.upper()} · 仅验证模拟环境中的启动表现")
+    with open_target(row) as (base, size), layer(size) as overlay:
+        with machine(base, overlay, accel) as proc:
+            result = session(proc, overlay)
+    print("  已停止虚拟机并释放临时覆盖层。")
+    return 10 if result == "q" else 0
+
+
+def simulate(row):
+    print("  将只读打开整盘", ascii(row["disk"]), "并在隔离环境启动，所有写入随退出丢弃。")
+    if input("  授权读取整盘并启动虚拟机？[y/N] ").strip().lower() != "y":
+        return "0"
+    token = identity(row)
+    if os.geteuid() == 0:
+        code = launch(token)
+    else:
+        code = subprocess.call(["/usr/bin/sudo", "--", "/usr/local/bin/syst",
+                                "--virtual-session", token])
+    if code not in (0, 10):
+        print("  虚拟启动未完成，请检查授权、设备占用和已安装的 syst 版本。")
+    return "q" if code == 10 else "0"

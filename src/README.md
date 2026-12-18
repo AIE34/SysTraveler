@@ -2,7 +2,7 @@
 
 `__main__.py` 负责终端与 JSON，`host.py` 读取主机信息，`storage.py` 识别设备、保护系统盘并复核候选。
 
-`service.py` 管理 systemd 服务。后台仅接受本地固定扫盘请求，手选路径留在客户端。以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。
+`observe.py` 采样本机资源，`offline.py` 分析目标证据。`service.py` 负责本地扫盘、经清单复核的设备评估和本机滚动采样，手选目录由客户端读取。以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级后运行 `syst restart`。
 
 ```sh
 mkdir -p dist

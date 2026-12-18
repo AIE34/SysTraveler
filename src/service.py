@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from storage import discover, inventory
@@ -40,23 +41,53 @@ def control(action):
     return code
 
 
-def client_devices():
+def client_devices(target=None, *, live=None):
+    from offline import assess
     if os.name == "nt":
-        return []
+        return None if live else []
     with socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(60)
         try:
             conn.connect(SOCKET)
         except (FileNotFoundError, ConnectionRefusedError, PermissionError):
-            return discover(inventory())
+            if live:
+                return None
+            rows = discover(inventory())
+            return assess(target, rows) if target else rows
+        if live:
+            conn.sendall(live)
+        elif target:
+            conn.sendall(json.dumps(target).encode())
+        conn.shutdown(socket.SHUT_WR)
         with conn.makefile("rb") as stream:
-            return json.load(stream)
+            data = json.load(stream)
+        if isinstance(data, dict) and "error" in data:
+            raise ValueError(data["error"])
+        if (target or live) and not isinstance(data, dict):
+            raise ValueError("请用 syst restart 载入新版服务")
+        return data
+
+
+def response(request, rows):
+    if not request:
+        return rows
+    from offline import assess
+    try:
+        target = json.loads(request)
+        if not isinstance(target, dict) or "device" not in target:
+            raise ValueError
+        from storage import recheck
+        return assess(recheck(target, rows), rows)
+    except (ValueError, TypeError, KeyError, RecursionError, OSError):
+        return {"error": "请确认目标身份、未挂载状态和 ext 读取权限"}
 
 
 def serve():
-    # The client sends no arguments. User files and manual paths stay in the CLI.
+    # Only a freshly matched inventory entry can reach the device reader.
     if os.environ.get("RUNTIME_DIRECTORY") != "/run/syst" or os.geteuid() != 0:
         raise RuntimeError("请用 syst start 启动服务")
+    from observe import RollingSampler
+    sampler = RollingSampler()
     from logging.handlers import RotatingFileHandler
     handler = RotatingFileHandler("/var/log/syst/events.log", maxBytes=1048576,
                                   backupCount=3, encoding="utf-8")
@@ -69,33 +100,49 @@ def serve():
         listener.bind(SOCKET)
         os.chmod(SOCKET, 0o660)
         listener.listen(8)
-        listener.settimeout(60)
+        deadline = 0
         previous = None
         conn = None
         while True:
-            rows = discover(inventory())
-            signature = {r["path"]: (r["device"], r["size"], r["fs"], r["uuid"],
-                                     r["partuuid"], r["mounts"], r["status"], r["os"]) for r in rows}
-            if signature != previous:
-                before = previous or {}
-                if previous is None:
-                    events.info("baseline %s", json.dumps(sorted(signature)))
-                else:
-                    changes = {
-                        "added": sorted(signature.keys() - before.keys()),
-                        "removed": sorted(before.keys() - signature.keys()),
-                        "updated": sorted(k for k in before.keys() & signature.keys()
-                                          if before[k] != signature[k]),
-                    }
-                    events.info("changed %s", json.dumps(changes))
-                print(f"设备清单更新，{len(rows)} 个设备，{sum(r['selectable'] for r in rows)} 个系统候选",
-                      flush=True)
-                previous = signature
+            request = b""
+            if conn is not None:
+                conn.settimeout(3)
+                try:
+                    with conn.makefile("rb") as stream:
+                        request = stream.read(8193)
+                except (ConnectionError, TimeoutError):
+                    conn.close()
+                    conn = None
+            live = request in (b"live.start", b"live.read")
+            if not live or time.monotonic() >= deadline:
+                deadline = time.monotonic() + 60
+                rows = discover(inventory())
+                signature = {r["path"]: (r["device"], r["size"], r["fs"], r["uuid"],
+                                         r["partuuid"], r["mounts"], r["status"], r["os"]) for r in rows}
+                if signature != previous:
+                    before = previous or {}
+                    if previous is None:
+                        events.info("baseline %s", json.dumps(sorted(signature)))
+                    else:
+                        changes = {
+                            "added": sorted(signature.keys() - before.keys()),
+                            "removed": sorted(before.keys() - signature.keys()),
+                            "updated": sorted(k for k in before.keys() & signature.keys()
+                                              if before[k] != signature[k]),
+                        }
+                        events.info("changed %s", json.dumps(changes))
+                    print(f"设备清单更新，{len(rows)} 个设备，{sum(r['selectable'] for r in rows)} 个系统候选",
+                          flush=True)
+                    previous = signature
+            if live:
+                sampler.start()
+                result = sampler.read()
+            else:
+                result = response(request, rows) if len(request) <= 8192 else {"error": "请求过长"}
             if conn is not None:
                 with conn:
-                    conn.settimeout(3)
                     try:
-                        conn.sendall(json.dumps(rows).encode())
+                        conn.sendall(json.dumps(result).encode())
                     except (ConnectionError, TimeoutError):
                         pass
             elif "NOTIFY_SOCKET" in os.environ:
@@ -103,6 +150,7 @@ def serve():
                     address = os.environ.pop("NOTIFY_SOCKET")
                     notify.sendto(b"READY=1", address.replace("@", "\0", 1) if address.startswith("@") else address)
             try:
+                listener.settimeout(max(0.1, deadline - time.monotonic()))
                 conn, _ = listener.accept()
             except TimeoutError:
                 conn = None

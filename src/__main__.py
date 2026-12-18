@@ -9,11 +9,12 @@ import sys
 import unicodedata
 
 from host import sense, windows_graphics
-from storage import recheck
+from observe import INTERVAL, WINDOW, RollingSampler
+from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -123,7 +124,7 @@ def show_disks(report):
               clean(row.get("name") or (row["os"] or {}).get("name", "")))
     for note in report["notes"]:
         print(paint("  " + note, "33"))
-    if not any(r["selectable"] for r in rows):
+    if not any(r["selectable"] or is_current(r) for r in rows):
         print("\n  暂无可确认的系统或虚拟机。编号仍可查看详情。")
     if os.name != "nt":
         print("  只扫描本机可见设备和目录。虚拟机内看不到未映射的宿主盘。")
@@ -145,7 +146,7 @@ def show_target(row):
             field("系统", system_label(system) + "  ·  " + system["root"])
         if row["os"] and not row.get("systems"):
             field("系统", row["os"]["name"])
-        if row.get("disk_role") == "target" and not row["selectable"]:
+        if len(row.get("systems", [])) > 1:
             field("选择", "请输入对应根分区的编号或路径")
     if row["selectable"]:
         field("启动", "未知 · 仅定位，不执行修复")
@@ -208,13 +209,194 @@ def local_host():
     return sense()
 
 
+def live(duration, interval, machine=False):
+    from observe import observe
+    if not machine:
+        heading("当前运行系统 · " + platform.node())
+        print(f"  观察 {duration} 秒，每 {interval} 秒采样，不代表离线目标。", flush=True)
+
+    def progress(r):
+        print(f"  {r['time'][11:19]}   CPU {r['cpu_pct']:5.1f}%   内存 {r['memory_pct']:5.1f}%"
+              f"   可用 {r['available_mib']:.0f} MiB", flush=True)
+
+    result = observe(duration, interval, None if machine else progress)
+    if machine:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        show_summary(result)
+
+
+def show_summary(result):
+    print("  指标                 最低      平均      最高    首末差")
+    for name, stats in result["summary"].items():
+        print(f"  {name:<17} {stats['min']:9.2f} {stats['mean']:9.2f}"
+              f" {stats['max']:9.2f} {stats['delta']:+9.2f}")
+    for signal in result["signals"]:
+        field(signal["kind"], f"{signal['metric']} ≥ {signal['threshold_pct']}% · 最长约 {signal['longest_s']} 秒")
+    if not result["signals"]:
+        print("  观察窗口内未触发资源高值提示。")
+
+
+def read_offline(row):
+    from offline import assess
+    return client_devices(row) if "device" in row else assess(row, [])
+
+
+def offline_report(result, machine=False):
+    if machine:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    current = result["mode"] == "local_static"
+    heading(("当前系统 · 静态证据 · " if current else "离线证据 · ") + result["os"])
+    field("目标", result["target"])
+    field("检查时间", result["checked"])
+    field("判断", result["assessment"])
+    field("范围", "只读当前系统配置和日志，不读取裸设备" if current else
+          "启动能力未知，无法读取离线系统的实时 CPU 和内存")
+    for key, value in result["filesystem"].items():
+        field(key, str(value))
+    for check in result["mount_checks"]:
+        field("挂载引用", check["mount"] + " → " + (", ".join(check["matches"]) or "未匹配"))
+    field("已读", ", ".join(result["sources"]) or "无可读文本")
+    for risk in result["risks"]:
+        field("风险", risk)
+    for item in result["history"]:
+        field("历史", f"{item['signal']} {item['device']} · {item['source']} ×{item['count']} · {item['last']}")
+    for gap in result["gaps"]:
+        field("缺口", gap)
+
+
+def is_current(row):
+    return "/" in row.get("mounts", []) or (
+        os.name == "nt" and row["type"] == "root" and row["protected"])
+
+
+def system_root(row, report):
+    systems = row.get("systems", [])
+    if len(systems) == 1:
+        root = choose(systems[0]["root"], report)
+        if root["disk"] != row["path"]:
+            raise ValueError("根分区归属不明确，请刷新")
+        return root
+    return row
+
+
+def lock_target(row, devices=None):
+    if not is_current(row):
+        return confirm(row)
+    # A protected live root can be observed, never promoted to an offline candidate.
+    if "device" not in row:
+        current = path_row(row["path"], [])
+        if is_current(current) and current["identity"][:2] == row["identity"][:2]:
+            return current
+    else:
+        keys = ("path", "disk", "device", "uuid", "partuuid", "mounts")
+        for current in devices if devices is not None else client_devices():
+            if is_current(current) and all(current[k] == row[k] for k in keys):
+                return current
+    raise ValueError("当前系统已变化，请重新选择")
+
+
+def mode_for(row):
+    if is_current(row):
+        return "live"
+    if row["selectable"] and row["os"] and row["os"]["id"] != "windows":
+        if "device" not in row or (not row["mounts"] and row["fs"] in EXT):
+            return "offline"
+    return None
+
+
+def show_window(result):
+    if result["warning"]:
+        field("采样中断，正在重试", result["warning"])
+    elif not result["samples"]:
+        print(f"  正在建立基线，约 {INTERVAL} 秒后可查看首个样本。")
+    else:
+        last = result["samples"][-1]
+        field("最新样本", f"{last['time']}  CPU {last['cpu_pct']:.1f}%  内存 {last['memory_pct']:.1f}%")
+        field("滚动窗口", f"{len(result['samples'])} 个样本 · {last['elapsed_s']:.0f} 秒")
+        show_summary(result)
+
+
+def modes(row):
+    recommended = mode_for(row)
+    live = recommended == "live"
+    static = recommended == "offline" or (live and "/" in row.get("mounts", []))
+    return {
+        "1": ("实时采样", live, "" if live else "仅限当前运行系统"),
+        "2": ("离线评估", recommended == "offline", "" if static else "需要可读取的 Linux 根目录或未挂载 ext 分区"),
+        "3": ("虚拟化采样", False, "暂未开放"),
+    }
+
+
+def latest_static(row):
+    if is_current(row):
+        from offline import local_static
+        devices = client_devices()
+        return local_static(lock_target(row, devices), devices)
+    return read_offline(confirm(row))
+
+
+def results(row, mode):
+    local = None
+    first = True
+    try:
+        while True:
+            if mode == "2":
+                offline_report(latest_static(row))
+            else:
+                if first:
+                    result = client_devices(live=b"live.start")
+                    if result is None:
+                        local = RollingSampler()
+                        local.start()
+                        result = local.read()
+                        print("  服务未连接，仅在此页面持续采样。")
+                    else:
+                        print(f"  服务每 {INTERVAL} 秒采样，保留最近 {WINDOW // 60} 分钟。退出仍继续，syst stop 停止服务。")
+                else:
+                    result = local.read() if local else client_devices(live=b"live.read")
+                    if result is None:
+                        raise ValueError("采样服务已断开，请重新选择")
+                show_window(result)
+            first = False
+            print("  [1] 查看实时结果   [0] 返回检测模式   [Q] 退出")
+            while True:
+                key = input("  traveler > ").strip().lower()
+                if key in ("0", "q"):
+                    return key
+                if key in ("1", ""):
+                    break
+    finally:
+        if local:
+            local.stop()
+
+
+def detection(row):
+    choices = modes(row)
+    while True:
+        heading("04  已锁定 " + row["path"])
+        for number, (name, recommended, reason) in choices.items():
+            label = paint("推荐", "32") if recommended else ""
+            if reason:
+                label = paint("锁定 · " + reason, "33")
+            print(f"  [{number}] {name}  {label}")
+        print("  [0] 重选系统   [Q] 退出")
+        key = input("  traveler > ").strip().lower()
+        if key in ("0", "q"):
+            return key
+        if key in choices and not choices[key][2]:
+            if results(row, key) == "q":
+                return "q"
+
+
 def interactive(search):
     while True:
         show_host_page(local_host())
         report = scan(search)
         show_disks(report)
         while True:
-            print("\n  [编号] 详情 / 选择   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
+            print("\n  [编号] 选择系统盘   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
             key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0
@@ -229,30 +411,47 @@ def interactive(search):
                 if not key:
                     continue
             try:
-                row = choose(key, report)
+                row = system_root(choose(key, report), report)
                 show_target(row)
-                if not row["selectable"]:
+                if not row["selectable"] and not is_current(row):
                     continue
                 if input("  确认定位此目标？[y/N] ").strip().lower() != "y":
                     continue
-                current = confirm(row)
+                if detection(lock_target(row)) == "q":
+                    return 0
+                break
             except (OSError, ValueError, RuntimeError) as exc:
                 print(paint("  " + str(exc), "33"))
                 continue
-            print(paint("  已定位 " + current["path"] + " · " + current["status"], "32"))
-            return 0
 
 
 def main():
     parser = argparse.ArgumentParser(prog="syst", description="只读主机感知与系统定位")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
-    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", *ACTIONS], help="主机 / 目标 / 全部 / 服务管理")
+    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 服务管理")
+    parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
+    parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
     parser.add_argument("--check-tls", metavar="HOST", help="显式测试指定主机的 TLS 443 连通性")
     parser.add_argument("--search", metavar="DIR", action="append", help="指定虚拟机搜索目录，可重复")
     parser.add_argument("--target", metavar="PATH", help="直接定位系统根目录、设备或虚拟机文件")
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.page != "observe" and (args.duration is not None or args.interval is not None):
+        parser.error("采样参数仅用于 observe")
+    if args.page in ("observe", "assess"):
+        if args.search or args.check_tls:
+            parser.error("状态检查不接受搜索或联网参数")
+        if args.page == "observe":
+            if args.target is not None:
+                parser.error("observe 仅采集当前运行系统，离线目标请用 assess --target")
+            live(180 if args.duration is None else args.duration,
+                 INTERVAL if args.interval is None else args.interval, args.json)
+        else:
+            if not args.target or args.target.isdecimal():
+                parser.error("assess 需要 --target 指定根分区或离线系统目录")
+            offline_report(read_offline(confirm(choose(args.target, scan([])))), args.json)
+        return 0
     if args.serve:
         return serve()
     if args.page in ACTIONS:

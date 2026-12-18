@@ -1,6 +1,6 @@
 # SysTraveler · 系统旅人
 
-**v1.1.0 · 只读监测服务与 CLI** 查看主机环境，定位 Linux、Windows 系统目录、虚拟机配置和磁盘文件。不挂载、修改或修复目标盘。
+**v1.3.0 · 先选系统，再检测** 采样本机资源，定位系统并检查离线 Linux 证据。不挂载、修改或修复目标盘。
 
 [更新日志](CHANGELOG.md)
 
@@ -13,6 +13,7 @@ syst start         # 启动后台监测
 syst               # 交互选择，Q 只退出界面
 syst host          # 主机详情
 syst scan          # 即时扫描
+syst observe       # 本机采样 180 秒，每 15 秒一次
 syst --json        # 结构化结果
 syst status        # 服务状态
 syst restart       # 重启
@@ -21,9 +22,9 @@ syst stop          # 停止后台监测
 
 openEuler 上，普通用户交互启停时按提示授权，无需手写 sudo。服务每 60 秒检查一次设备，手动刷新立即重扫。启动基线及变化写入 `/var/log/syst/events.log`，单文件 1 MiB，保留 3 份轮转备份。默认不开机自启。服务未运行或无连接权限时，只按当前用户权限扫描。
 
-黄色文字标出当前系统盘，绿色文字标出目标系统盘。整盘行汇总识别到的 OS，输入根分区编号确认目标。系统标识不代表可启动。
+黄色文字标出当前系统盘，绿色文字标出目标系统盘。整盘只有一个系统时可直接选整盘编号，多个系统时选根分区编号。系统标识不代表可启动。
 
-输入编号查看详情，M 手选路径，S 指定搜索目录，R 刷新，Q 退出。默认不联网，`syst host --check-tls 主机名` 可测试指定主机的 TLS 443 握手。
+输入编号核对并锁定目标，M 手选路径，S 指定搜索目录，R 刷新，Q 退出。默认不联网，`syst host --check-tls 主机名` 可测试指定主机的 TLS 443 握手。
 
 ```sh
 syst scan --search /mnt/vms
@@ -31,11 +32,31 @@ syst --target /mnt/windows
 syst --target '/mnt/vms/Test VM/test.vmx'
 ```
 
-Linux 支持未挂载的 ext2/3/4、已只读挂载的 ext 和 XFS。Windows 目录按内核和引导文件或 SYSTEM 配置标识判断。未挂载的 NTFS 需要可选工具 `ntfsls`，单凭分区格式无法判断系统。当前系统盘、标识冲突和空白盘仅可查看。
+Linux 支持未挂载的 ext2/3/4、已只读挂载的 ext 和 XFS。Windows 目录按内核和引导文件或 SYSTEM 配置标识判断。未挂载的 NTFS 需要可选工具 `ntfsls`，单凭分区格式无法判断系统。当前系统盘保持保护，仅允许本机采样。标识冲突和空白盘仅可查看。
 
 默认搜索常用虚拟机目录。可手选 VMX、VBox、VMDK、QCOW2、VDI、VHD(X) 或 RAW。文件定位不验证内部系统、快照完整性或启动状态。
 
 VMware 客机只显示自身可见的设备。Windows 宿主机可在仓库目录用 `python -I src host` 查看显示适配器，`python -I src scan` 定位宿主卷和 VMware 配置。显示适配器清单不代表推理能力。
+
+## 状态评估
+
+```sh
+syst observe --duration 180 --interval 15 --json > live.json
+syst assess --target /dev/disk/by-uuid/<根分区UUID>
+syst assess --target /mnt/offline-root --json > offline.json
+```
+
+确认目标后选择检测模式。结果页按 1 或回车查看实时结果，0 返回上一级。
+
+- 1 实时采样，仅当前系统可用。每 15 秒一次，内存中保留最近 30 分钟，最多 120 个样本。服务运行时退出界面仍继续，停止或重启服务会清空。未连接服务时仅在本页采样。
+- 2 离线评估，其他 Linux 系统推荐。每次查看都会复核目标并重读证据。当前 Linux 系统也可选，只读配置和日志。
+- 3 虚拟化采样，暂时锁定。
+
+`syst observe` 仍是独立的前台定时采样。虚拟机中采样只反映当前客机。
+
+CPU 使用相邻计数差，Linux 分列 I/O 等待和虚拟化偷取时间。内存使用率按总量减可用量估算。首末差按首个样本和最后一个样本计算，百分比指标以百分点表示。CPU 或内存达到 90%、I/O 等待达到 20% 时提示高值，连续至少两个区间且累计约 30 秒时提示持续偏高。这些是初始提示阈值，不能单独确定根因。
+
+离线检查读取未挂载 ext 的状态、空闲块和 inode，按当前可见设备核对 fstab。目录模式跳过容量与设备匹配。检查 syslog、messages、kern.log、boot.log 的末尾 64 KiB，ext 单文件超过 8 MiB 时跳过。暂不解析二进制 journal、压缩日志或 Windows 事件。不同日志可能重复收录同一事件。原机磁盘缺席、日志缺失和时间偏差都会影响判断，启动能力保留为未知。
 
 ## 后续设计
 

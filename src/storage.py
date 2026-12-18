@@ -14,7 +14,7 @@ from host import release, system_release
 EXT = {"ext2", "ext3", "ext4"}
 SYSTEM = {"/", "/usr", "/var", "/home", "/boot", "/boot/efi", "/efi", "[SWAP]"}
 MARKERS = ("usr/lib/os-release", "etc/os-release")
-COLUMNS = "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,PARTUUID,MOUNTPOINTS,MAJ:MIN,MODEL,RO"
+COLUMNS = "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,PARTUUID,LABEL,PARTLABEL,MOUNTPOINTS,MAJ:MIN,MODEL,RO"
 
 
 def inventory():
@@ -23,13 +23,14 @@ def inventory():
     return json.loads(proc.stdout)["blockdevices"]
 
 
-def debug_read(device, request):
+def debug_read(device, request, *, log_tail=False):
     """Run only constant stat/cat requests, without debugfs write mode."""
     binary = next((p for p in ("/usr/sbin/debugfs", "/sbin/debugfs") if Path(p).is_file()), None)
     if not binary:
         raise OSError("缺少 debugfs")
     deadline = time.monotonic() + 3
     buf = bytearray()
+    total = 0
     with subprocess.Popen([binary, "-R", request, device], stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                           env={"LC_ALL": "C"}) as proc:
@@ -41,7 +42,12 @@ def debug_read(device, request):
                 chunk = os.read(proc.stdout.fileno(), 4096)
                 if not chunk:
                     break
+                total += len(chunk)
+                if total > 8 * 1024 * 1024:
+                    raise OSError("超过日志读取预算")
                 buf.extend(chunk)
+                if log_tail:
+                    del buf[:-65536]
                 if len(buf) > 65536:
                     raise OSError("系统标识过大")
         finally:
@@ -141,6 +147,7 @@ def flatten(node, disk, depth=0):
         "type": node["type"], "size": node["size"], "model": node.get("model") or "",
         "fs": node.get("fstype") or "", "uuid": node.get("uuid") or "",
         "partuuid": node.get("partuuid") or "", "ro": bool(node.get("ro")),
+        "label": node.get("label") or "", "partlabel": node.get("partlabel") or "",
         "mounts": [x for x in node.get("mountpoints", []) if x],
         "leaf": not node.get("children"), "os": None, "selectable": False,
     }

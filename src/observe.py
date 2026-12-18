@@ -1,0 +1,185 @@
+"""Time series measured strictly in the OS running this process."""
+from collections import deque
+import threading
+import os
+import platform
+import time
+from datetime import datetime
+from pathlib import Path
+
+
+def linux_snapshot():
+    fields = Path("/proc/stat").read_text().splitlines()[0].split()
+    # guest and guest_nice are already counted in user and nice.
+    ticks = list(map(int, fields[1:9]))
+    mem = {k: int(v.split()[0]) for k, v in
+           (line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())}
+    return dict(total=sum(ticks), idle=ticks[3], wait=ticks[4], steal=ticks[7],
+                available=mem["MemAvailable"], ram=mem["MemTotal"],
+                swap_used_mib=round((mem["SwapTotal"] - mem["SwapFree"]) / 1024, 1),
+                load1=os.getloadavg()[0])
+
+
+def windows_snapshot():
+    import ctypes as c
+
+    class Memory(c.Structure):
+        _fields_ = [("length", c.c_uint32), ("load", c.c_uint32),
+                    ("ram", c.c_uint64), ("available", c.c_uint64),
+                    ("unused", c.c_uint64 * 5)]
+
+    api = c.windll.kernel32
+    idle, kernel, user = (c.c_uint64() for _ in range(3))
+    mem = Memory()
+    mem.length = c.sizeof(mem)
+    if not api.GetSystemTimes(c.byref(idle), c.byref(kernel), c.byref(user)):
+        raise c.WinError()
+    if not api.GlobalMemoryStatusEx(c.byref(mem)):
+        raise c.WinError()
+    return dict(total=kernel.value + user.value, idle=idle.value,
+                ram=mem.ram / 1024, available=mem.available / 1024)
+
+
+def sample(prev, curr):
+    total = curr["total"] - prev["total"]
+    delta = {k: curr[k] - prev[k] for k in ("idle", "wait", "steal") if k in curr}
+    if total <= 0 or min(delta.values()) < 0 or sum(delta.values()) > total:
+        raise ValueError("CPU 计数不连续，请重新采样")
+    row = {"cpu_pct": round(100 * (total - sum(delta.values())) / total, 2),
+           "memory_pct": round(100 * (1 - curr["available"] / curr["ram"]), 2),
+           "available_mib": round(curr["available"] / 1024, 1)}
+    if "wait" in delta:
+        row.update(iowait_pct=round(100 * delta["wait"] / total, 2),
+                   steal_pct=round(100 * delta["steal"] / total, 2),
+                   load1=curr["load1"], swap_used_mib=curr["swap_used_mib"])
+    return row
+
+
+def summarize(rows):
+    stats = {}
+    for key in rows[0]:
+        if key in ("time", "elapsed_s"):
+            continue
+        values = [r[key] for r in rows]
+        stats[key] = {"min": min(values), "max": max(values),
+                      "mean": round(sum(values) / len(values), 2),
+                      "delta": round(values[-1] - values[0], 2)}
+    return stats
+
+
+def pressure(rows):
+    signals = []
+    for metric, limit in (("cpu_pct", 90), ("memory_pct", 90), ("iowait_pct", 20)):
+        if metric not in rows[0]:
+            continue
+        longest = run = count = 0
+        sustained = False
+        previous = 0
+        for row in rows:
+            now = row["elapsed_s"]
+            run = run + now - previous if row[metric] >= limit else 0
+            count = count + 1 if run else 0
+            sustained |= run >= 30 and count >= 2
+            longest = max(longest, run)
+            previous = now
+        if longest:
+            signals.append({"metric": metric, "threshold_pct": limit,
+                            "longest_s": round(longest, 2),
+                            "kind": "持续偏高" if sustained else "高值样本"})
+    return signals
+
+
+INTERVAL = 15
+WINDOW = 1800
+
+
+def observe(duration=180, interval=INTERVAL, progress=None):
+    if not 1 <= interval <= duration <= 3600 or duration % interval:
+        raise ValueError("采样时长须为间隔的整数倍，范围 1–3600 秒")
+    snapshot = windows_snapshot if os.name == "nt" else linux_snapshot
+    rows = []
+    report = {"mode": "live", "source": platform.system(), "hostname": platform.node(),
+              "started": datetime.now().astimezone().isoformat(timespec="seconds"),
+              "interval_s": interval, "samples": rows}
+    prev = snapshot()
+    start = time.monotonic()
+    for elapsed in range(interval, duration + 1, interval):
+        time.sleep(max(0, start + elapsed - time.monotonic()))
+        curr = snapshot()
+        row = sample(prev, curr)
+        row.update(time=datetime.now().astimezone().isoformat(timespec="seconds"),
+                   elapsed_s=round(time.monotonic() - start, 2))
+        rows.append(row)
+        if progress:
+            progress(row)
+        prev = curr
+    report["summary"] = summarize(rows)
+    report["signals"] = pressure(rows)
+    return report
+
+
+def clock():
+    if hasattr(time, "CLOCK_BOOTTIME"):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    return time.monotonic()
+
+
+class RollingSampler:
+    """One local worker per service, with a bounded in-memory window."""
+    def __init__(self):
+        self.rows = deque(maxlen=WINDOW // INTERVAL)
+        self.lock = threading.Lock()
+        self.stop_event = threading.Event()
+        self.worker = None
+        self.error = ""
+
+    def start(self):
+        if self.worker is None or not self.worker.is_alive():
+            self.worker = threading.Thread(target=self.run, daemon=True)
+            self.worker.start()
+
+    def stop(self):
+        self.stop_event.set()
+        if self.worker:
+            self.worker.join()
+
+    def run(self):
+        snapshot = windows_snapshot if os.name == "nt" else linux_snapshot
+        previous = None
+        while not self.stop_event.is_set():
+            try:
+                current = snapshot()
+                now = clock()
+                if previous is not None and now - last > INTERVAL * 2:
+                    with self.lock:
+                        self.rows.clear()
+                    previous = None
+                if previous is not None:
+                    row = sample(previous, current)
+                    row.update(time=datetime.now().astimezone().isoformat(timespec="seconds"),
+                               elapsed_s=round(now - last, 2))
+                    with self.lock:
+                        self.rows.append((now, row))
+                        self.error = ""
+                previous, last = current, now
+            except (OSError, KeyError, ValueError, IndexError) as exc:
+                previous = None
+                with self.lock:
+                    self.rows.clear()
+                    self.error = str(exc)
+            self.stop_event.wait(INTERVAL)
+
+    def read(self):
+        with self.lock:
+            cutoff = clock() - WINDOW
+            while self.rows and self.rows[0][0] <= cutoff:
+                self.rows.popleft()
+            rows = [dict(r) for _, r in self.rows]
+            error = self.error
+        elapsed = 0
+        for row in rows:
+            elapsed += row["elapsed_s"]
+            row["elapsed_s"] = round(elapsed, 2)
+        return {"samples": rows, "warning": error,
+                "summary": summarize(rows) if rows else {},
+                "signals": pressure(rows) if rows else []}

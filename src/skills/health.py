@@ -1,0 +1,66 @@
+"""Interpret native Linux observations without executing target code."""
+from .core import Finding, Skill
+
+
+def units(facts):
+    failed = facts.get("units")
+    if failed is None:
+        return Finding("unknown", "无法读取 systemd 状态", [], "核对 systemd 和总线访问权限")
+    if failed:
+        return Finding("risk", f"{len(failed)} 个失败单元 · " + "、".join(failed[:5]), failed,
+                       "逐项核对失败时间、依赖和本次启动日志")
+    return Finding("clear", "当前无 failed 单元", [{"failed": 0}])
+
+
+def space(facts):
+    rows = facts.get("mounts")
+    if not rows:
+        return Finding("unknown", "无法读取本地挂载点", [], "核对 df 和文件系统状态")
+    alerts = []
+    missing = False
+    skipped = []
+    for row in rows:
+        for key, label in (("used_pct", "空间"), ("inode_pct", "inode")):
+            value = row[key]
+            if value is None and key == "inode_pct" and row["fs"] in ("vfat", "exfat", "msdos"):
+                skipped.append(row["mount"])
+            elif value is None:
+                missing = True
+            elif value >= 95:
+                alerts.append(f"{row['mount']} {label} {value}%")
+    if alerts:
+        return Finding("risk", "、".join(alerts[:5]), rows, "核对对应挂载点的目录占用和文件数量")
+    if missing:
+        return Finding("unknown", "部分挂载点缺少容量或 inode 数据", rows)
+    note = " · inode 不适用 " + "、".join(skipped[:5]) if skipped else ""
+    return Finding("clear", f"{len(rows)} 个挂载点可用指标均低于 95%" + note, rows)
+
+
+def blocked(facts):
+    tasks = facts.get("blocked")
+    if tasks is None:
+        return Finding("unknown", "无法读取进程状态", [])
+    if tasks:
+        ids = "、".join(f"{t['name']}({t['pid']})" for t in tasks[:5])
+        return Finding("clue", f"{len(tasks)} 个 D 状态进程 · {ids}", tasks,
+                       "复查是否持续阻塞，再核对设备和文件系统等待")
+    return Finding("clear", "本次快照没有 D 状态进程", [{"count": 0}])
+
+
+def stalls(facts):
+    values = {name: facts[name] for name in ("cpu", "memory", "io") if name in facts}
+    summary = "  ".join(f"{name} {val:.2f}%" for name, val in values.items())
+    if any(val >= 10 for val in values.values()):
+        return Finding("clue", summary, [values], "有资源等待达到 10%，结合持续采样核对进程负载")
+    if len(values) < 3:
+        return Finding("unknown", summary or "未取得资源等待指标", [values] if values else [],
+                       "核对内核 PSI 支持和读取权限")
+    return Finding("clear", summary, [values])
+
+
+CHECKS = (
+    Skill("host.units", "失败单元", ("check",), ("systemctl list-units --failed",), units),
+    Skill("host.mounts", "本地挂载", ("check",), ("df --local",), space),
+    Skill("host.blocked", "不可中断睡眠", ("check",), ("ps",), blocked),
+    Skill("host.psi", "资源等待 · 10 秒", ("check",), ("/proc/pressure/* some avg10",), stalls),
+)

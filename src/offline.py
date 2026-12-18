@@ -14,6 +14,7 @@ SIGNALS = {
     "文件系统错误": r"ext[234]-fs error|xfs.*corruption",
     "空间不足": r"no space left on device",
     "挂载或设备等待失败": r"failed to mount|timed out waiting for device",
+    "systemd 单元失败": r"systemd\[\d+\]:\s+\S+\.(?:service|mount|socket|timer): Failed with result",
     "内核崩溃": r"kernel panic - not syncing",
 }
 
@@ -133,6 +134,8 @@ def collect(report, rows, read):
                     continue
                 match = re.search(r"\bdev(?:ice)?[ :]+([a-zA-Z0-9_.-]{1,32})\b", line)
                 device = match[1] if match else ""
+                if symptom == "systemd 单元失败":
+                    device = re.search(r"systemd\[\d+\]:\s+(\S+): Failed with result", line, re.I)[1]
                 if re.fullmatch(r"fd\d+", device) and symptom == "存储 I/O 错误":
                     symptom = "软驱 I/O 错误（外设）"
                 entry = groups.setdefault((symptom, device), {"signal": symptom, "source": name,

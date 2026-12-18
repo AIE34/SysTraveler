@@ -1,4 +1,5 @@
 """Explicit allowlist. No plugin lookup on target filesystems."""
+from .health import CHECKS
 from .core import Finding, Registry, Skill
 from .fstab import SKILL as FSTAB
 
@@ -37,6 +38,7 @@ def boot(facts):
 
 REGISTRY = Registry(
     FSTAB,
+    *CHECKS,
     Skill("ext.capacity", "根分区空间", ("offline",), ("ext superblock",), capacity),
     Skill("host.pressure", "本机资源", ("live",), ("samples", "signals"), pressure),
     Skill("guest.boot", "虚拟启动", ("simulation",), ("serial",), boot),

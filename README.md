@@ -1,8 +1,8 @@
 # SysTraveler · 系统旅人
 
-**v1.5.0 · 只读 Skill 框架** 采样本机资源，定位系统并检查离线 Linux 证据。不挂载、修改或修复目标盘。
+**v1.5.1 · Linux 通用初筛** 采样本机资源，定位系统并检查离线 Linux 证据。不挂载、修改或修复目标盘。
 
-[更新日志](CHANGELOG.md)
+[更新日志与版本规则](CHANGELOG.md)
 
 ## 快速开始
 
@@ -13,6 +13,7 @@ syst start         # 启动后台监测
 syst               # 交互选择，Q 只退出界面
 syst host          # 主机详情
 syst scan          # 即时扫描
+syst check         # 当前 Linux 快速初筛
 syst skills        # 查看内置检测能力
 syst observe       # 本机采样 180 秒，每 15 秒一次
 syst --json        # 结构化结果
@@ -40,6 +41,10 @@ Linux 支持未挂载的 ext2/3/4、已只读挂载的 ext 和 XFS。Windows 目
 VMware 客机只显示自身可见的设备。Windows 宿主机可在仓库目录用 `python -I src host` 查看显示适配器，`python -I src scan` 定位宿主卷和 VMware 配置。显示适配器清单不代表推理能力。
 
 ## 状态评估
+
+`syst check` 检查失败单元、本地挂载容量、D 状态进程及 CPU、内存、I/O 等待。支持 `--json`。本机采样页每次查看会重新初筛，前台 observe 在采样结束时附带快照。离线检查只从目标文本日志提取历史单元失败线索。
+
+挂载空间或 inode 使用率达到 95% 时提示风险。Linux PSI 的 some avg10 达到 10% 时提示等待线索。阈值用于初筛，缺失指标单独列出。
 
 每种模式自动运行适用的检测 Skill。`syst skills --json` 列出证据来源和支持的模式。评估报告中的 `skills` 区分风险、线索、证据不足和已核对。挂载引用无匹配时先核对原机磁盘是否齐全。
 

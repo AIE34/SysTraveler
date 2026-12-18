@@ -1,6 +1,6 @@
 # 系统架构
 
-v1.5.0 将三种模式接入只读 Skill 框架。推理与修复仍在规划。
+v1.5.1 支持 Linux 本机初筛及三种检测模式。推理与修复仍在规划。
 
 [系统总图](architecture.svg) · [项目方案](plan.md)
 
@@ -26,12 +26,18 @@ v1.5.0 将三种模式接入只读 Skill 框架。推理与修复仍在规划。
 
 ## 检测 Skill
 
+本机检查参考 [Ansible service_facts](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/service_facts_module.html) 的服务状态采集和 [node_exporter](https://github.com/prometheus/node_exporter) 的分项采集。CLI 用当前用户权限调用 systemctl、df、ps，并读取 [内核 PSI](https://www.kernel.org/doc/html/latest/accounting/psi.html)。缺项单列，离线系统不运行这些命令。
+
 探针读取目标数据，注册表按模式选择内置检测器。结果包含判断、证据和建议复核项。单项失败标为证据不足，其他检测继续。当前仅开放 `detect`，后续修复需独立审批。
 
 | Skill | 已能判断 | 还需核对 |
 |---|---|---|
 | fstab.references | 行号、挂载点、匹配设备和可选挂载 | 原机拓扑与正确 UUID |
 | ext.capacity | 未挂载 ext 分区空闲块与 inode | 哪些目录和进程消耗空间 |
+| host.units | systemd 当前失败单元 | 失败时间与依赖 |
+| host.mounts | 本地空间和 inode 使用率 | 占用来源 |
+| host.blocked | D 状态进程名和 PID | 是否持续阻塞 |
+| host.psi | 10 秒资源等待比例 | 具体进程和设备 |
 | host.pressure | 本机资源高值及持续时间 | 进程归属和业务负载 |
 | guest.boot | 模拟启动阶段、紧急模式、内核崩溃 | 失败单元、引导配置及硬件差异 |
 

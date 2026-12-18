@@ -10,12 +10,13 @@ import unicodedata
 
 from host import sense, windows_graphics
 from observe import INTERVAL, WINDOW, RollingSampler
+from check import check
 from skills import REGISTRY
 from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -221,6 +222,8 @@ def live(duration, interval, machine=False):
               f"   可用 {r['available_mib']:.0f} MiB", flush=True)
 
     result = observe(duration, interval, None if machine else progress)
+    if sys.platform == "linux":
+        result["check"] = check()
     if machine:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
@@ -243,6 +246,16 @@ def show_summary(result):
     for signal in result["signals"]:
         field(signal["kind"], f"{signal['metric']} ≥ {signal['threshold_pct']}% · 最长约 {signal['longest_s']} 秒")
     show_findings(result)
+    if "check" in result:
+        show_check(result["check"])
+
+
+def show_check(report):
+    field("本机初筛", report["checked"])
+    show_findings(report)
+    for error in sorted(set(report["gaps"].values())):
+        keys = [k for k, value in report["gaps"].items() if value == error]
+        field("采集缺口", ", ".join(keys) + " · " + error)
 
 
 def read_offline(row):
@@ -327,6 +340,8 @@ def show_window(result):
         field("最新样本", f"{last['time']}  CPU {last['cpu_pct']:.1f}%  内存 {last['memory_pct']:.1f}%")
         field("滚动窗口", f"{len(result['samples'])} 个样本 · {last['elapsed_s']:.0f} 秒")
         show_summary(result)
+    if sys.platform == "linux":
+        show_check(check())
 
 
 def modes(row):
@@ -443,7 +458,7 @@ def interactive(search):
 def main():
     parser = argparse.ArgumentParser(prog="syst", description="只读主机感知与系统定位")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
-    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / Skill 清单 / 服务管理")
+    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
@@ -458,6 +473,15 @@ def main():
         return launch(args.virtual_session)
     if args.page != "observe" and (args.duration is not None or args.interval is not None):
         parser.error("采样参数仅用于 observe")
+    if args.page == "check":
+        if args.target or args.search or args.check_tls or args.serve:
+            parser.error("check 只检查当前运行系统，仅支持 --json")
+        report = check()
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            show_check(report)
+        return 0
     if args.page == "skills":
         if args.target or args.search or args.check_tls or args.serve:
             parser.error("skills 仅支持 --json")

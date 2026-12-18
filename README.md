@@ -1,6 +1,6 @@
 # SysTraveler · 系统旅人
 
-**v1.5.3 · 实时与离线专项诊断** 采样本机资源，定位系统并检查离线 Linux 证据。不挂载、修改或修复目标盘。
+**v1.6.0 · 手动修复实验** 主机采样与离线诊断保持只读。新增 `syst repair`，仅在可信实验副本上修复失配的 `/boot` UUID。
 
 [更新日志与版本规则](CHANGELOG.md) · [检测能力](skills/README.md) · [实验记录](tests/README.md)
 
@@ -86,9 +86,21 @@ Linux 采样增加每个区间的 OOM 终止、换入换出页数和主缺页增
 
 离线检查读取未挂载 ext 的状态、空闲块和 inode，按当前可见设备核对 fstab。目录模式跳过容量与设备匹配。检查 syslog、messages、kern.log、boot.log 的末尾 64 KiB，ext 单文件超过 8 MiB 时跳过。另查未压缩的 .1 日志。尝试用救援机 journalctl 读取不超过 8 MiB 的 system.journal，版本不兼容时保留缺口。暂不解析压缩轮转日志和 Windows 事件。不同日志可能重复收录同一事件。原机磁盘缺席、日志缺失和时间偏差都会影响判断，启动能力保留为未知。
 
+## 手动修复实验
+
+已建立实验副本后，用 `syst repair --case demo` 查看失配行和分区清单。人工核对启动分区后再执行以下命令。把 `<UUID>` 换成该副本的实际值。
+
+```sh
+syst repair --case demo --uuid <UUID>
+syst repair --case demo --uuid <UUID> --apply
+syst repair --case demo --verify
+```
+
+第一条只预览。写入前需输入副本名确认，程序会备份配置并回读核对。用 `--rollback --apply` 可恢复修复前的故障配置。[复现实验](doc/plan.md)包含副本准备、故障注入和验证条件。
+
 ## 总体架构与后续设计
 
-下图包含尚未实现的修复、Agent 和检索分支。外部资源按[清单](catalog/README.md)单独管理。
+下图中的原盘修复、Agent 和检索仍在规划。外部资源按[清单](catalog/README.md)单独管理。
 
 [后续实验方案](doc/plan.md) · [架构设计](doc/architecture.md) · [系统总图](doc/architecture.svg) · [Agent 与 RAG 详图](doc/agent-rag.svg)
 

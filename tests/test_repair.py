@@ -1,0 +1,70 @@
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import repair
+
+
+class RepairTests(unittest.TestCase):
+    def setUp(self):
+        self.uid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        self.old = b"00000000-1111-2222-3333-444444444444"
+        self.data = (b"# keep\nLABEL=root / ext4 defaults 0 1\n  UUID=" + self.old +
+                     b"\t/boot ext4 defaults 0 2 # keep\n")
+        self.root = dict(path="p1", fs="ext4", label="root", uuid="root", protected=False)
+        self.boot = dict(path="p2", fs="ext4", label="BOOT", uuid=self.uid, protected=False)
+        self.rows = [self.root, self.boot]
+
+    def test_only_reference_changes(self):
+        changed, selected = repair.plan(self.data, self.rows, self.root, self.uid)
+        self.assertEqual(selected, self.boot)
+        self.assertEqual(changed, self.data.replace(self.old, self.uid.encode()))
+        self.assertEqual(repair.diagnose(changed, self.rows, self.root).status, "clear")
+        with self.assertRaises(ValueError):
+            repair.plan(changed, self.rows, self.root, self.uid)
+
+    def test_guard_optional_duplicate_and_missing_root(self):
+        for data in (self.data.replace(b"defaults", b"nofail"),
+                     self.data.replace(b"defaults", b"noauto"),
+                     self.data + self.data, self.data.replace(b"LABEL=root", b"LABEL=bad"),
+                     self.data.replace(b"/boot ", b"/data "), self.data.replace(b"ext4", b"xfs"),
+                     self.data + b"LABEL=BOOT /other ext4 defaults 0 2\n"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                repair.plan(data, self.rows, self.root, self.uid)
+
+    def test_wrong_candidate(self):
+        for uid, rows in (("root", self.rows), ("missing", self.rows),
+                          (self.uid, self.rows + [dict(self.boot, path="p3")]),
+                          (self.uid, [self.root, dict(self.boot, fs="xfs")])):
+            with self.assertRaises(ValueError):
+                repair.plan(self.data, rows, self.root, uid)
+
+    def test_paths(self):
+        for case in ("..", "/dev/sda", "../x", "x/y", "x\\y", ""):
+            with self.assertRaises(ValueError):
+                repair.case_path(case)
+
+    def test_stale_file(self):
+        with TemporaryDirectory() as tmp:
+            file = Path(tmp) / "fstab"
+            file.write_bytes(b"new")
+            with self.assertRaises(ValueError):
+                repair.atomic(file, self.data, b"overwrite")
+            self.assertEqual(file.read_bytes(), b"new")
+
+    @patch("repair.sync_directory")
+    def test_backup_conflict(self, sync):
+        with TemporaryDirectory() as tmp, patch.object(repair, "private_file", lambda p: p):
+            directory = Path(tmp)
+            path = repair.backup(directory, self.data, b"new")
+            with self.assertRaises(ValueError):
+                repair.backup(directory, b"unrelated", b"new")
+            self.assertEqual(path.read_bytes(), self.data)
+            sync.assert_called_once_with(directory)
+
+    def test_apply_needs_action(self):
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            repair.main(["--case", "demo", "--apply"])

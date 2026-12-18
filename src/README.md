@@ -21,3 +21,5 @@ sudo systemctl daemon-reload
 syst start
 syst
 ```
+
+`repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。故障注入仅在 tests/ 下。

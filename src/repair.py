@@ -1,0 +1,300 @@
+"""Manual fstab repair confined to trusted, private experimental copies."""
+import argparse
+import base64
+from contextlib import contextmanager
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from skills.fstab import detect
+
+CASES = Path("/var/lib/syst/cases")
+
+
+def private_file(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1
+            or info.st_mode & 0o022):
+        raise ValueError("副本文件权限或类型异常")
+    return path
+
+
+def case_path(name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", name):
+        raise ValueError("实验名无效")
+    directory = CASES / name
+    for parent in (CASES.parent, CASES, directory):
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_mode & 0o022:
+            raise ValueError("实验目录不可信")
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("实验目录必须私有")
+    return directory
+
+
+def layout(directory):
+    disk = private_file(directory / "disk.raw")
+    root_id = private_file(directory / "root.uuid").read_text().strip()
+    table = json.loads(subprocess.check_output(["sfdisk", "-J", disk]))["partitiontable"]
+    if table["label"] != "gpt" or table["unit"] != "sectors":
+        raise ValueError("只支持 GPT 副本")
+    rows = []
+    for part in table["partitions"]:
+        offset, size = [part[k] * table["sectorsize"] for k in ("start", "size")]
+        if (min(offset, size) <= 0 or offset + size > disk.stat().st_size or
+                any(offset < r["offset"] + r["size"] and r["offset"] < offset + size
+                    for r in rows)):
+            raise ValueError("分区范围异常")
+        result = subprocess.run(["blkid", "-p", "-O", str(offset), "-S", str(size),
+                                 "-o", "export", disk], capture_output=True, text=True)
+        if result.returncode not in (0, 2):
+            raise ValueError("无法确认分区签名")
+        sig = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        rows.append(dict(path=Path(part["node"]).name, offset=offset, size=size,
+                         fs=sig.get("TYPE"), label=sig.get("LABEL"), uuid=sig.get("UUID"),
+                         partuuid=part["uuid"], partlabel=part.get("name"), protected=False))
+    root, = [r for r in rows if r["uuid"] == root_id and r["fs"] == "ext4"]
+    return disk, rows, root
+
+
+@contextmanager
+def mounted(disk, row, write=False):
+    mode = "rw" if write else "ro,noload"
+    opts = f"loop,offset={row['offset']},sizelimit={row['size']},nodev,nosuid,noexec,{mode}"
+    path = Path(tempfile.mkdtemp(dir=disk.parent))
+    try:
+        subprocess.run(["mount", "-t", "ext4", "-o", opts, disk, path], check=True)
+        try:
+            yield path
+        finally:
+            subprocess.run(["umount", path], check=True)
+    finally:
+        path.rmdir()
+
+
+def config(path):
+    if not stat.S_ISDIR((path / "etc").lstat().st_mode):
+        raise ValueError("etc 非目录")
+    file = private_file(path / "etc/fstab")
+    if file.stat().st_size > 65536:
+        raise ValueError("fstab 过大")
+    return file
+
+
+def boot(disk, expected):
+    from simulation import layer, machine, accelerator, Monitor
+    with disk.open("rb") as stream, layer(disk.stat().st_size) as overlay, \
+            machine(stream.fileno(), overlay, accelerator(), False) as proc:
+        monitor = Monitor(proc)
+        log = b""
+        for _ in range(180):
+            data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
+            log = (log + base64.b64decode(data))[-262144:]
+            clean = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", log)
+            if b"emergency mode" in clean or b"Dependency failed for /boot" in clean:
+                print("启动失败", [line[:170] for line in clean.splitlines()
+                                if any(s in line for s in (b"/boot", b"emergency mode",
+                                                          b"Timed out", b"FAILED", b"by-uuid"))][-10:])
+                return False
+            if expected and b" login:" in clean and f"/boot {expected} ext4".encode() in clean:
+                print("已验证串口登录提示及实际挂载 /boot", expected, "ext4")
+                return True
+            time.sleep(2)
+        raise RuntimeError("未取得完整串口证据，无法确认启动结果")
+
+
+def diagnose(data, rows, root):
+    return detect(dict(fstab=data.decode(), rows=rows, target=root["path"], local=False))
+
+
+def boot_ref(report):
+    entries = [r for r in report.evidence if r["mount"] == "/boot"]
+    if len(entries) != 1 or entries[0]["optional"]:
+        raise ValueError("需要唯一且必需的 /boot 挂载")
+    return entries[0]
+
+
+def plan(data, rows, root, uid):
+    report = diagnose(data, rows, root)
+    entry = boot_ref(report)
+    if (entry["status"] != "risk" or entry["matches"] or
+            not re.fullmatch(r"UUID=[0-9a-fA-F-]{36}", entry["reference"]) or
+            not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence)):
+        raise ValueError("只允许修复已失配的 /boot UUID，根分区必须匹配")
+    candidates = [r for r in rows if r["uuid"] == uid]
+    if (len(candidates) != 1 or candidates[0] == root or candidates[0]["fs"] != "ext4"
+            or any(candidates[0]["path"] in r["matches"] for r in report.evidence)):
+        raise ValueError("需选择副本中唯一、未被引用的 ext4 启动分区")
+    lines = data.decode().splitlines(keepends=True)
+    i = entry["line"] - 1
+    if lines[i].split()[2] != "ext4":
+        raise ValueError("仅支持 ext4")
+    lines[i] = lines[i].replace(entry["reference"], "UUID=" + uid, 1)
+    result = "".join(lines).encode()
+    if diagnose(result, rows, root).status != "clear":
+        raise ValueError("修改后仍有未核实条目，拒绝写入")
+    return result, candidates[0]
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic(file, before, after):
+    if file.read_bytes() != before:
+        raise ValueError("配置已变化，请重新检查")
+    fd, name = tempfile.mkstemp(dir=file.parent)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(after)
+            out.flush()
+            info = file.stat()
+            os.fchown(out.fileno(), info.st_uid, info.st_gid)
+            shutil.copystat(file, name)
+            os.fsync(out.fileno())
+        os.replace(name, file)
+        sync_directory(file.parent)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def read_config(disk, root):
+    with mounted(disk, root) as path:
+        return config(path).read_bytes()
+
+
+def audit(directory, action, before, after):
+    with (directory / "audit.jsonl").open("a") as out:
+        print(json.dumps(dict(time=time.time(), action=action, user=os.getenv("SUDO_UID", "0"),
+                              before=digest(before), after=digest(after))), file=out)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def backup(directory, before, after):
+    path = directory / (digest(after) + ".bak")
+    if path.exists():
+        if private_file(path).read_bytes() != before:
+            raise ValueError("备份内容冲突")
+    else:
+        with path.open("xb") as out:
+            out.write(before)
+            out.flush()
+            os.fsync(out.fileno())
+    sync_directory(directory)
+    return path
+
+
+def run(args, directory):
+    disk, rows, root = layout(directory)
+    image = disk.stat()
+    before = read_config(disk, root)
+    report = diagnose(before, rows, root)
+    print("实验副本", directory.name, "·", report.summary)
+    for row in rows:
+        if row["fs"]:
+            print(row["path"], row["fs"], row["uuid"], repr(row["label"]))
+    for item in report.evidence:
+        print(item["line"], repr(item["mount"]), repr(item["reference"]),
+              item["issue"] or item["matches"])
+    if args.verify:
+        entry = boot_ref(report)
+        if report.status != "clear" or not entry["reference"].startswith("UUID="):
+            raise ValueError("静态复核未通过或缺少启动 UUID")
+        try:
+            ok = boot(disk, entry["reference"][5:])
+        except (RuntimeError, OSError, subprocess.SubprocessError, KeyboardInterrupt):
+            audit(directory, "verification-incomplete", before, before)
+            raise
+        audit(directory, "verified" if ok else "boot-failed", before, before)
+        return 0 if ok else 1
+    if args.rollback:
+        after = private_file(directory / (digest(before) + ".bak")).read_bytes()
+        uid = boot_ref(report)["reference"].removeprefix("UUID=")
+        if plan(after, rows, root, uid)[0] != before:
+            raise ValueError("备份或当前内容不符")
+        action = "rollback"
+    elif args.uuid:
+        after, candidate = plan(before, rows, root, args.uuid)
+        with mounted(disk, candidate) as path:
+            if not any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")):
+                raise ValueError("所选分区缺少内核")
+        action = "repair"
+    else:
+        return 0 if report.status == "clear" else 1
+    diff = difflib.unified_diff(before.decode().splitlines(), after.decode().splitlines(),
+                                "etc/fstab", "etc/fstab", lineterm="")
+    for line in diff:
+        print("".join(c if c.isprintable() or c == "\t" else "?" for c in line))
+    if not args.apply:
+        print("仅预览。加 --apply 后确认写入副本。")
+        return 0
+    if input("输入实验名确认写入副本 " + args.case + " > ") != args.case:
+        audit(directory, action + "-cancelled", before, after)
+        raise ValueError("取消写入")
+    if not os.path.samestat(image, disk.stat()) or layout(directory) != (disk, rows, root):
+        raise ValueError("分区已变化")
+    if not args.rollback:
+        print("备份", backup(directory, before, after))
+    audit(directory, action + "-begin", before, after)
+    try:
+        with mounted(disk, root, True) as path:
+            atomic(config(path), before, after)
+        if read_config(disk, root) != after:
+            raise RuntimeError("写后回读不一致，请保留现场")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+        audit(directory, action + "-incomplete", before, after)
+        raise
+    audit(directory, action, before, after)
+    print("写后回读一致 ·", diagnose(after, rows, root).summary)
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="syst repair", description="仅处理受信实验副本的 /boot UUID")
+    parser.add_argument("--case", required=True, help="实验副本名")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--uuid", help="手动指定 /boot 文件系统 UUID")
+    action.add_argument("--rollback", action="store_true", help="恢复故障配置")
+    action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
+    parser.add_argument("--apply", action="store_true", help="确认后写入副本")
+    args = parser.parse_args(argv)
+    if args.apply and not (args.uuid or args.rollback):
+        parser.error("--apply 需要 --uuid 或 --rollback")
+    if sys.platform != "linux":
+        parser.error("仅支持 Linux 实验环境")
+    if os.geteuid():
+        return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "repair", *argv])
+    os.umask(0o077)
+    directory = case_path(args.case)
+    with locked_case(directory):
+        return run(args, directory)
+
+
+@contextmanager
+def locked_case(directory):
+    import fcntl
+    import ctypes
+    with private_file(directory / "disk.raw").open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if ctypes.CDLL(None).unshare(0x00020000):  # CLONE_NEWNS
+            raise RuntimeError("无法隔离挂载空间")
+        subprocess.run(["mount", "--make-rprivate", "/"], check=True)
+        yield

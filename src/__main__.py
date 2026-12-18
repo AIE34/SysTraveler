@@ -16,7 +16,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.5.3"
+VERSION = "1.6.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -532,7 +532,10 @@ def interactive(search):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="syst", description="只读主机感知与系统定位")
+    if sys.argv[1:2] == ["repair"]:
+        from repair import main as repair_main
+        return repair_main(sys.argv[2:])
+    parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 实验副本修复见 syst repair --help")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")

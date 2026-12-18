@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1840" viewBox="0 0 1440 1840" role="img" aria-labelledby="title desc">
-<title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">先锁定系统盘，再选择本机采样或离线评估。支持隔离虚拟启动，修复为规划。</desc>
+<title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">先锁定系统盘，再选择本机采样或离线评估。支持隔离虚拟启动，支持实验副本手动修复。</desc>
 <defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#50677d"/></marker></defs>
 <g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
 <rect x="0" y="0" width="1440" height="1840" rx="0" fill="#f8fafc"/>
@@ -125,12 +125,12 @@
 <path d="M960 1292H1002" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <text x="981" y="1276" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">拒绝</text>
 <rect x="410" y="1380" width="620" height="84" rx="14" fill="#ffebc9"/>
-<text x="720" y="1416" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">写前复核与备份   →   调用固定脚本</text>
-<text x="720" y="1446" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">目标、版本、文件摘要有变化或备份失败则中止</text>
+<text x="720" y="1416" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">写前复核与备份   →   副本修复 /boot</text>
+<text x="720" y="1446" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">分区、文件内容有变化或备份失败则中止</text>
 <path d="M720 1464V1501" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="410" y="1504" width="620" height="84" rx="14" fill="#d2f1e9"/>
 <text x="720" y="1540" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">独立验证   ·   静态检查与启动实测分开</text>
-<text x="720" y="1570" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">首例检查 fstab 和实际挂载，再移除救援盘启动</text>
+<text x="720" y="1570" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">副本核对 fstab、串口登录提示和 /boot 挂载</text>
 <path d="M720 1588V1610" stroke="#50677d" stroke-width="2.3" fill="none"  />
 <path d="M240 1610H1200" stroke="#50677d" stroke-width="2.3" fill="none"  />
 <path d="M240 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
@@ -138,7 +138,7 @@
 <path d="M1200 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="43" y="1632" width="394" height="84" rx="14" fill="#d2f1e9"/>
 <text x="240" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">验证通过</text>
-<text x="240" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">记录启动和业务挂载证据</text>
+<text x="240" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">记录启动和实际挂载证据</text>
 <rect x="523" y="1632" width="394" height="84" rx="14" fill="#ffebc9"/>
 <text x="720" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">尚未重启</text>
 <text x="720" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">标记待验证，不宣称已恢复</text>

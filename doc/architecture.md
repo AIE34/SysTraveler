@@ -1,6 +1,6 @@
 # 系统架构
 
-v1.5.3 支持 Linux 本机初筛、三种检测模式及专项诊断。推理与修复仍在规划。
+v1.6.0 保留原有只读检测。独立入口 `syst repair` 只处理实验副本，原盘写入与推理仍在规划。
 
 [系统总图](architecture.svg) · [项目方案](plan.md)
 
@@ -73,7 +73,11 @@ v1.5.3 支持 Linux 本机初筛、三种检测模式及专项诊断。推理与
 
 候选方案包括自研 Python 状态机或 [DSH](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)，以及 [Qwen3 本地推理](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)、[本地向量](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B)和[在线向量](https://help.aliyun.com/en/model-studio/embedding-interfaces-compatible-with-openai)。选型待实测。
 
-## 谁能修改目标盘
+## 副本修复
+
+手选副本 → 读取 GPT 和分区签名 → 复用 fstab 检测器 → 人工指定启动分区 → 预览与确认 → 备份及原子替换 → 重新读取 → QEMU 临时层内检查登录提示和实际挂载。回滚需要再次确认。
+
+## 目标盘写入规划
 
 模型只能建议已注册的技能。比如发现 `/data` 的 UUID 缺失，应先确认数据盘是否已移除，不能直接删除挂载项。
 

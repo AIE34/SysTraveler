@@ -1,9 +1,11 @@
-# VMware 离线定位实验
+# VMware 双盘实验
 
-使用[镜像清单](../catalog/sources.json)中的 x86_64 系统。两台虚拟机都使用仅主机网络。
+[镜像来源](../catalog/sources.json) · [测试记录](../tests/README.md) · [故障对照方案](../doc/plan.md)
 
-1. Ubuntu 24.04.5 独立启动，记录根分区 UUID。正常关机后复制完整虚拟盘，再为原机建立干净快照。
-2. openEuler 24.03 SP3 救援机保留 40 GiB 系统盘和 24 GiB 空白盘，接入 10 GiB Ubuntu 副本，保存关机快照。
-3. 在救援机执行 `sudo syst scan`，按 UUID 核对候选，再用 `sudo syst --target /dev/disk/by-uuid/<UUID>` 复核。检查救援盘受保护、空白盘不可选，目标根分区未挂载且写入计数不变。
+1. Ubuntu 24.04.5 独立启动后记录根分区 UUID，关机、建立快照并制作独立副本。原盘与副本 UUID 相同，避免同时接入。
+2. openEuler 24.03 LTS SP3 救援机保留 40 GiB 系统盘与 24 GiB 空白盘，接入 10 GiB Ubuntu 副本。两机使用仅主机网络。
+3. 执行 `syst start` 和 `syst scan`，按 UUID 核对目标。确认当前系统盘受保护，目标盘未挂载。
+4. 用 `syst diagnose --target /dev/disk/by-uuid/<根分区UUID>` 核对挂载和引导文件。追加 `--unit ssh.service` 查看离线依赖。
+5. 运行 `syst`，锁定测试副本后选 3。记录串口阶段和虚拟盘读写，按 0 返回，核对原盘写入计数与进程清理。
 
-本实验验证 VMware 提供的块设备。直接解析 VMDK、修复故障及修后启动需另测。原机和副本具有相同的文件系统 UUID，不要同时接入同一台救援机。
+客机内的 `syst check` 检测当前救援系统。模拟启动结果只代表隔离环境。

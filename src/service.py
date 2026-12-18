@@ -41,7 +41,7 @@ def control(action):
     return code
 
 
-def client_devices(target=None, *, live=None):
+def client_devices(target=None, *, live=None, unit=None):
     from offline import assess
     if os.name == "nt":
         return None if live else []
@@ -53,11 +53,11 @@ def client_devices(target=None, *, live=None):
             if live:
                 return None
             rows = discover(inventory())
-            return assess(target, rows) if target else rows
+            return assess(target, rows, unit) if target else rows
         if live:
             conn.sendall(live)
         elif target:
-            conn.sendall(json.dumps(target).encode())
+            conn.sendall(json.dumps(dict(target, unit_query=unit)).encode())
         conn.shutdown(socket.SHUT_WR)
         with conn.makefile("rb") as stream:
             data = json.load(stream)
@@ -65,6 +65,8 @@ def client_devices(target=None, *, live=None):
             raise ValueError(data["error"])
         if (target or live) and not isinstance(data, dict):
             raise ValueError("请用 syst restart 载入新版服务")
+        if unit is not None and "unit_detail" not in data:
+            raise ValueError("请重启新版服务后再做离线单元诊断")
         return data
 
 
@@ -77,7 +79,7 @@ def response(request, rows):
         if not isinstance(target, dict) or "device" not in target:
             raise ValueError
         from storage import recheck
-        return assess(recheck(target, rows), rows)
+        return assess(recheck(target, rows), rows, target.get("unit_query"))
     except (ValueError, TypeError, KeyError, RecursionError, OSError):
         return {"error": "请确认目标身份、未挂载状态和 ext 读取权限"}
 

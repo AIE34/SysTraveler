@@ -1,14 +1,19 @@
 """Offline evidence, never process statistics from the rescue host."""
 import re
+import subprocess
+from history import journal_history
+from unitfiles import static_unit, validate
 from datetime import datetime
 from pathlib import Path
 
+from bootfiles import artifacts
 from skills import FREE_LIMIT, REGISTRY
 from storage import EXT, debug_read, recheck
 from targets import regular
 from symptoms import SIGNALS
 
-LOGS = ("var/log/syslog", "var/log/messages", "var/log/kern.log", "var/log/boot.log")
+BASE_LOGS = ("var/log/syslog", "var/log/messages", "var/log/kern.log", "var/log/boot.log")
+LOGS = BASE_LOGS + tuple(name + ".1" for name in BASE_LOGS)
 
 
 def directory_text(root, name):
@@ -16,7 +21,7 @@ def directory_text(root, name):
         return None
     with (root / name).open("rb") as stream:
         length = stream.seek(0, 2)
-        if length > 65536 and name == "etc/fstab":
+        if length > 65536 and name not in LOGS:
             return None
         stream.seek(max(0, length - 65536))
         return stream.read(65536).decode(errors="replace")
@@ -70,7 +75,9 @@ def apply_skills(text, rows, report):
             report["risks" if item["status"] == "risk" else "gaps"].append(msg)
 
 
-def assess(row, rows):
+def assess(row, rows, unit=None):
+    if unit is not None:
+        validate(unit)
     if not row["selectable"] or not row["os"] or row["os"]["id"] == "windows":
         raise ValueError("离线评估仅支持已识别的 Linux 根目录或未挂载 ext 分区")
     report = new_report("offline", row["path"], row["os"]["name"])
@@ -88,7 +95,31 @@ def assess(row, rows):
     else:
         report["gaps"].append("目录模式不推算原分区容量或文件系统状态")
         read = lambda name: directory_text(Path(row["path"]), name)
-    return collect(report, rows, read)
+    collect(report, rows, read)
+    try:
+        history = journal_history(row, read)
+        report["sources"].append("system.journal")
+        report["history"].extend(history)
+        if history and not report["risks"]:
+            report["assessment"] = "发现历史异常线索"
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        report["gaps"].append("离线 journal · " + reason)
+    try:
+        files = artifacts(row, rows, report["mount_checks"], disk_text if "device" in row else directory_text)
+        findings = REGISTRY.run("offline_boot", artifacts=files)
+    except (OSError, ValueError) as exc:
+        findings = REGISTRY.run("offline_boot", gap=str(exc))
+    if unit is not None:
+        report["unit_detail"] = static_unit(unit, read, report["history"])
+    report["skills"].extend(findings)
+    for item in findings:
+        if item["status"] == "risk":
+            report["risks"].append(item["summary"])
+            report["assessment"] = "发现静态风险"
+        elif item["status"] == "unknown" and not report["risks"] and not report["history"]:
+            report["assessment"] = "证据不足，需进一步核对"
+    return report
 
 
 def new_report(mode, path, name):
@@ -113,7 +144,8 @@ def collect(report, rows, read):
         except OSError:
             text = None
         if text is None:
-            report["gaps"].append(name + " 缺失、超限或不可读")
+            if not name.endswith(".1"):
+                report["gaps"].append(name + " 缺失、超限或不可读")
             continue
         report["sources"].append(name)
         if name == "etc/fstab":

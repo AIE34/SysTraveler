@@ -10,6 +10,14 @@ from pathlib import Path
 from skills import REGISTRY
 
 
+def vm_counters():
+    try:
+        fields = dict(line.split() for line in Path("/proc/vmstat").read_text().splitlines())
+        return {k: int(fields[k]) for k in ("oom_kill", "pswpin", "pswpout", "pgmajfault") if k in fields}
+    except (OSError, ValueError):
+        return {}
+
+
 def linux_snapshot():
     fields = Path("/proc/stat").read_text().splitlines()[0].split()
     # guest and guest_nice are already counted in user and nice.
@@ -19,7 +27,7 @@ def linux_snapshot():
     return dict(total=sum(ticks), idle=ticks[3], wait=ticks[4], steal=ticks[7],
                 available=mem["MemAvailable"], ram=mem["MemTotal"],
                 swap_used_mib=round((mem["SwapTotal"] - mem["SwapFree"]) / 1024, 1),
-                load1=os.getloadavg()[0])
+                load1=os.getloadavg()[0], vm=vm_counters())
 
 
 def windows_snapshot():
@@ -54,6 +62,10 @@ def sample(prev, curr):
         row.update(iowait_pct=round(100 * delta["wait"] / total, 2),
                    steal_pct=round(100 * delta["steal"] / total, 2),
                    load1=curr["load1"], swap_used_mib=curr["swap_used_mib"])
+    for key, value in curr.get("vm", {}).items():
+        old = prev.get("vm", {}).get(key)
+        if old is not None and value >= old:
+            row[key] = value - old
     return row
 
 
@@ -61,6 +73,8 @@ def summarize(rows):
     stats = {}
     for key in rows[0]:
         if key in ("time", "elapsed_s"):
+            continue
+        if any(key not in r for r in rows):
             continue
         values = [r[key] for r in rows]
         stats[key] = {"min": min(values), "max": max(values),

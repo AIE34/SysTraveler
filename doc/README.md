@@ -1,5 +1,7 @@
 # 项目文档
 
-[项目方案](plan.md)介绍从哪里开始、怎样验收。[架构设计](architecture.md)说明各模块如何协作。
+[系统架构](architecture.md) · [系统总图](architecture.svg) · [检测能力](../skills/README.md) · [测试记录](../tests/README.md)
 
-[系统总图](architecture.svg) · [Agent 与 RAG 详图](agent-rag.svg)
+[故障实验与后续方案](plan.md) · [Agent 与 RAG 规划](agent-rag.svg)
+
+版本变化按修订号记入[更新日志](../CHANGELOG.md)。

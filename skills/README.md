@@ -1,3 +1,13 @@
-# skills
+# 检测能力
 
-自研 Skill 能力库（规划，暂无内容）。每个 Skill 声明适用架构/发行版/运行模式、风险等级、探针、参数、执行入口与验证方式。首批规划：fstab 启动故障、GRUB/EFI 引导修复、关键服务配置/端口故障。
+v1.5.3 内置 15 个只读 Skill。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
+
+| 入口 | 检测内容 | 实现 |
+|---|---|---|
+| `syst check` | 失败单元、挂载容量、阻塞进程、资源等待 | [基础检查](../src/skills/health.py) |
+| `syst check` | 主机、进程、磁盘、只读挂载、网络、内核日志 | [通用初筛](../src/skills/triage.py) |
+| `syst observe` | 资源高值、持续时间与 OOM 事件 | [实时采样](../src/observe.py) |
+| `syst assess --target` | fstab 引用、ext 容量和 GRUB 引用 | [挂载](../src/skills/fstab.py) · [引导](../src/skills/boot.py) · [容量](../src/skills/__init__.py) |
+| 交互模式 3 | 隔离虚拟机的启动阶段 | [虚拟启动](../src/simulation.py) |
+
+初筛发现异常后，用 [专项诊断](../README.md#专项诊断) 查看服务、进程或引导文件。检测结果区分风险、线索、证据不足和已核对。修复与回滚仍在规划。

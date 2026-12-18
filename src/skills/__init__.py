@@ -1,4 +1,5 @@
 """Explicit allowlist. No plugin lookup on target filesystems."""
+from .boot import BOOT
 from .health import CHECKS
 from .triage import TRIAGE
 from .core import Finding, Registry, Skill
@@ -22,6 +23,10 @@ def capacity(facts):
 def pressure(facts):
     if not facts["samples"]:
         return Finding("unknown", "尚无本机样本", [])
+    kills = sum(r.get("oom_kill", 0) for r in facts["samples"])
+    if kills:
+        return Finding("risk", f"窗口内发生 {kills} 次 OOM 杀进程", [{"oom_kill": kills}] + facts["signals"],
+                       "核对内核日志、进程内存和 cgroup 限额")
     if facts["signals"]:
         return Finding("clue", "采样窗口内出现资源高值", facts["signals"],
                        "补采同一时段的进程和设备指标")
@@ -38,7 +43,7 @@ def boot(facts):
 
 
 REGISTRY = Registry(
-    FSTAB,
+    FSTAB, BOOT,
     *CHECKS,
     *TRIAGE,
     Skill("ext.capacity", "根分区空间", ("offline",), ("ext superblock",), capacity),

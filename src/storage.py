@@ -23,8 +23,8 @@ def inventory():
     return json.loads(proc.stdout)["blockdevices"]
 
 
-def debug_read(device, request, *, log_tail=False):
-    """Run only constant stat/cat requests, without debugfs write mode."""
+def debug_read(device, request, *, log_tail=False, binary_data=False):
+    """Read with debugfs using fixed commands and validated journal IDs."""
     binary = next((p for p in ("/usr/sbin/debugfs", "/sbin/debugfs") if Path(p).is_file()), None)
     if not binary:
         raise OSError("缺少 debugfs")
@@ -48,12 +48,12 @@ def debug_read(device, request, *, log_tail=False):
                 buf.extend(chunk)
                 if log_tail:
                     del buf[:-65536]
-                if len(buf) > 65536:
+                if not binary_data and len(buf) > 65536:
                     raise OSError("系统标识过大")
         finally:
             if proc.poll() is None:
                 proc.kill()
-    return buf.decode(errors="replace")
+    return bytes(buf) if binary_data else buf.decode(errors="replace")
 
 
 def ext_release(path):

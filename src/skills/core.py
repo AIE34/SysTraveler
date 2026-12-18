@@ -2,7 +2,7 @@
 from dataclasses import asdict, dataclass
 from typing import Callable, Literal
 
-MODES = {"check", "local_static", "offline", "live", "simulation"}
+MODES = {"offline_boot", "check", "local_static", "offline", "live", "simulation"}
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,8 @@
 
 `check.py` 负责 Linux 快照，依赖系统提供的 systemctl、GNU df 和 procps 的 ps。`probes.py` 读取进程、整盘、网络及 journalctl 数据，`symptoms.py` 共享日志特征。初筛规则见 `skills/health.py` 和 `skills/triage.py`。
 
+`diagnose.py` 负责本机专项诊断。`bootfiles.py`、`skills/boot.py` 和 `unitfiles.py` 分别负责启动文件定位、引用核对与单元依赖。`history.py` 在 /dev/shm 私有临时目录通过 journalctl 读取日志副本，最多抽查 120 条警告及以上记录。
+
 扩展检测时在 `skills/` 下编写接收采集数据并返回 `Finding` 的函数，在 `skills/__init__.py` 显式注册唯一 ID、名称、模式和证据来源，并补正常、异常、缺证测试。仅打包可信代码，目标盘的脚本和插件不会加载。
 
 以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级后运行 `syst restart`。

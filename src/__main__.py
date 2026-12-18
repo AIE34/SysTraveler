@@ -16,7 +16,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -258,9 +258,12 @@ def show_check(report):
         field("采集缺口", ", ".join(keys) + " · " + error)
 
 
-def read_offline(row):
+def read_offline(row, unit=None):
     from offline import assess
-    return client_devices(row) if "device" in row else assess(row, [])
+    if unit is not None:
+        from unitfiles import validate
+        validate(unit)
+    return client_devices(row, unit=unit) if "device" in row else assess(row, [], unit)
 
 
 def offline_report(result, machine=False):
@@ -288,6 +291,66 @@ def offline_report(result, machine=False):
         field("历史", f"{item['signal']} {item['device']} · {item['source']} ×{item['count']} · {item['last']}")
     for gap in result["gaps"]:
         field("缺口", gap)
+
+
+def show_diagnosis(report):
+    heading("本机专项诊断 · " + report["checked"])
+    for key, gap in report["gaps"].items():
+        field("缺口", key + " · " + gap)
+    if "process" in report:
+        proc = report["process"]
+        field("进程", f"{proc['name']} · PID {proc['pid']} · PPID {proc['ppid']} · {proc['state']}")
+        field("占用", f"CPU {proc['cpu_pct']}%（单核） · RSS {proc['rss_mib']} MiB"
+              f" · {proc['seconds']} 秒变化 {proc['rss_delta_mib']:+.2f} MiB")
+        field("线程 / 文件描述符", f"{proc.get('threads', '未知')} / {proc.get('open_fds', '未知')}")
+        field("等待位置", proc.get("wait_channel") if proc.get("wait_channel") != "0" else "不可见或未等待")
+        for key, gap in proc["gaps"].items():
+            field("缺口", key + " · " + gap)
+        return
+    if "startup" in report:
+        field("启动时间", " · ".join(report["startup"]["timing"]))
+        for service in report["startup"]["services"]:
+            field("服务耗时", service)
+    if "failed" in report:
+        field("失败单元", f"{len(report['failed'])} 个 · 本次详查 {len(report['units'])} 个")
+    for item in report["units"]:
+        state = item.get("state", {})
+        field("单元", item["unit"])
+        field("状态", " / ".join(state.get(k, "?") for k in ("LoadState", "ActiveState", "SubState")))
+        field("状态变化", state.get("StateChangeTimestamp"))
+        for k in ("Result", "ExecMainStatus", "NRestarts", "Requires", "Requisite"):
+            if state.get(k):
+                field(k, state[k])
+        if item["failed_dependencies"]:
+            field("失败依赖", "、".join(item["failed_dependencies"]))
+        log = item.get("journal", {})
+        field("本次启动日志", f"{log.get('lines', 0)} 行 · " + ("、".join(
+            f"{k} ×{v}" for k, v in log.get("signals", {}).items()) or "未匹配已知特征"))
+        for key, gap in item["gaps"].items():
+            field("缺口", key + " · " + gap)
+        field("下一步", item["next"])
+
+
+def show_boot(report, *, summary=True):
+    if "unit_detail" in report:
+        unit = report["unit_detail"]
+        field("离线单元", unit["unit"] + " · 运行状态未知")
+        field("主文件", unit["source"] or unit.get("gap"))
+        for key, links in unit["links"].items():
+            field(key, " ".join(links) or "空")
+        field("历史命中", str(sum(i["count"] for i in unit["history"])))
+        field("范围", unit["limits"])
+        return
+    if not any(s["id"] == "boot.grub" for s in report.get("skills", [])):
+        print("  未获取引导检查结果，请核对后台服务版本。")
+    for finding in report.get("skills", []):
+        if finding["id"] == "boot.grub":
+            if summary:
+                field("引导引用", finding["summary"])
+            for evidence in finding["evidence"]:
+                field("引导配置", evidence["source"] + " · " + evidence["config"])
+                for entry in evidence["entries"][:12]:
+                    field(f"L{entry['line']}", entry["name"] + " · " + gib(entry["bytes"]))
 
 
 def is_current(row):
@@ -390,11 +453,24 @@ def results(row, mode):
                         raise ValueError("采样服务已断开，请重新选择")
                 show_window(result)
             first = False
-            print("  [1] 查看实时结果   [0] 返回检测模式   [Q] 退出")
+            extra = "   [2] 专项诊断" if sys.platform == "linux" else ""
+            print(f"  [1] 查看实时结果{extra}   [0] 返回检测模式   [Q] 退出")
             while True:
                 key = input("  traveler > ").strip().lower()
                 if key in ("0", "q"):
                     return key
+                if key == "2" and sys.platform == "linux":
+                    if mode == "2" and not is_current(row):
+                        unit = input("  回车查引导，或输入离线单元全名 > ").strip()
+                        show_boot(read_offline(confirm(row), unit or None))
+                    else:
+                        from diagnose import diagnose
+                        focus = input("  回车看启动和失败单元，或输入单元全名 / PID > ").strip()
+                        if focus.isdecimal():
+                            show_diagnosis(diagnose(pid=int(focus)))
+                        else:
+                            show_diagnosis(diagnose(unit=focus or None))
+                    print("  [1] 查看实时结果   [2] 专项诊断   [0] 返回检测模式   [Q] 退出")
                 if key in ("1", ""):
                     break
     finally:
@@ -458,7 +534,7 @@ def interactive(search):
 def main():
     parser = argparse.ArgumentParser(prog="syst", description="只读主机感知与系统定位")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
-    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / Skill 清单 / 服务管理")
+    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
@@ -467,7 +543,34 @@ def main():
     parser.add_argument("--target", metavar="PATH", help="直接定位系统根目录、设备或虚拟机文件")
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--virtual-session", help=argparse.SUPPRESS)
+    focus = parser.add_mutually_exclusive_group()
+    focus.add_argument("--unit", help="本机或离线 systemd 单元全名")
+    focus.add_argument("--pid", type=int, help="本机专项诊断的进程号")
     args = parser.parse_args()
+    focused = args.unit is not None or args.pid is not None
+    if focused and args.page != "diagnose":
+        parser.error("--unit 与 --pid 仅用于 diagnose")
+    if args.page == "diagnose":
+        if (args.duration is not None or args.interval is not None or args.search or args.check_tls
+                or args.serve or args.virtual_session is not None):
+            parser.error("专项诊断不接受这些选项")
+        if args.target is not None:
+            if args.pid is not None or not args.target or args.target.isdecimal():
+                parser.error("离线诊断需指定根分区或目录，不接受本机 PID")
+            report = read_offline(confirm(choose(args.target, scan([]))), args.unit)
+            offline_report(report, args.json)
+            if not args.json:
+                show_boot(report, summary=False)
+        else:
+            if sys.platform != "linux":
+                parser.error("本机专项诊断需要 Linux")
+            from diagnose import diagnose
+            result = diagnose(args.unit, args.pid)
+            if args.json:
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            else:
+                show_diagnosis(result)
+        return 0
     if args.virtual_session is not None:
         from simulation import launch
         return launch(args.virtual_session)

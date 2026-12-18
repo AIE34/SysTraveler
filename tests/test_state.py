@@ -183,7 +183,7 @@ class SelectionTests(unittest.TestCase):
             enter.assert_called_once_with(self.other)
 
     def test_start_modes(self):
-        with (patch.object(cli, "interactive", return_value="back") as expert,
+        with (patch.object(cli, "expert_menu", return_value="back") as expert,
               patch.object(cli, "user_mode", return_value="q") as simple,
               patch("builtins.input", side_effect=["2", "1"]), patch("sys.stdout")):
             self.assertEqual(cli.start_menu(None), 0)
@@ -204,8 +204,9 @@ class SelectionTests(unittest.TestCase):
     def test_history_is_not_a_current_failure(self):
         from simple import summary
         text = summary({"history": [{"signal": "网络解析异常"}]})
-        self.assertIn("以前", text)
-        self.assertIn("网站", text)
+        self.assertIn("历史记录", text)
+        self.assertNotIn("以前", text)
+        self.assertIn("网络地址", text)
         self.assertNotIn("修复", text)
 
     def test_user_path_hides_raw_failures(self):
@@ -217,6 +218,41 @@ class SelectionTests(unittest.TestCase):
             self.assertNotIn("/dev", out.getvalue())
             self.assertNotIn("注入", out.getvalue())
             self.assertIn("暂时无法检查", out.getvalue())
+
+    def test_history_has_recorded_time_only(self):
+        from simple import summary
+        text = summary(dict(skills=[dict(status="clear")], history=[
+            dict(signal="网络解析异常", last="2026-12-17 20:20:01"),
+            dict(signal="网络解析异常", last="时间未知"),
+            dict(signal="软驱 I/O 错误（外设）", last="Dec 17 20:20:04")]))
+        self.assertEqual(text.count("网络地址"), 1)
+        self.assertEqual(text.count("2026-12-17 20:20"), 1)
+        self.assertLess(text.index("本次检查"), text.index("历史记录"))
+        self.assertNotIn("以前", text)
+
+    def test_expert_launchers(self):
+        with (patch.object(cli.sys, "platform", "linux"),
+              patch.object(cli, "open_case") as enter,
+              patch("builtins.input", side_effect=["2", "3", "0"]),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            cli.expert_menu(None)
+            self.assertIn("[3]  故障注入", out.getvalue())
+            self.assertEqual([c.kwargs["browse"] for c in enter.call_args_list], [True, False])
+
+    def test_numbered_probe_pages(self):
+        with (patch("builtins.input", side_effect=["11", "2"]),
+              patch("sys.stdout")):
+            choices = [(str(i), i) for i in range(15)]
+            self.assertEqual(cli.select_item("test", choices), 11)
+
+    def test_offline_probe_selection(self):
+        with (patch("builtins.input", side_effect=["3", "1"]),
+              patch.object(cli, "latest_static", return_value={"history": []}),
+              patch.object(cli, "confirm", return_value=self.other),
+              patch.object(cli, "read_offline") as read,
+              patch.object(cli, "show_boot"), patch("sys.stdout")):
+            cli.deeper(self.other, "2")
+            read.assert_called_once_with(self.other, "ssh.service")
 
     def test_home_demo_is_separate(self):
         with (

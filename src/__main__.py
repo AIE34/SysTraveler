@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import platform
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -461,49 +462,119 @@ def initial(report, live):
         field("建议", step)
 
 
+def select_item(title, choices):
+    page(title)
+    if not choices:
+        print("  没有可选项目。")
+        return None
+    offset = 0
+    while True:
+        visible = choices[offset:offset+10]
+        for i, (label, _) in enumerate(visible, 1):
+            print(f"  [{i}]  {clean(label)}")
+        more = offset + len(visible) < len(choices)
+        nav = ("[11] 下一页   " if more else "") + ("[12] 上一页   " if offset else "")
+        key = input(f"\n  {nav}[0] 返回\n  traveler > ").strip()
+        if key in ("0", ""):
+            return None
+        if key == "11" and more:
+            offset += 10
+        elif key == "12" and offset:
+            offset -= 10
+        elif key in {str(i) for i in range(1, len(visible)+1)}:
+            return visible[int(key)-1][1]
+
+
+def choose_unit(report=None):
+    from unitfiles import UNIT
+    from check import command, failed_units
+    names = {}
+    if report is None:
+        for unit in failed_units():
+            names[unit] = "失败"
+        for line in command("/usr/bin/systemctl", "list-units", "--type=service",
+                            "--state=running", "--plain", "--no-legend", "--no-pager", "--full"):
+            if line.split():
+                names.setdefault(line.split()[0], "运行中")
+    else:
+        for event in report["history"]:
+            if event.get("device"):
+                names[event["device"]] = "历史记录"
+        for unit in ("ssh.service", "sshd.service", "NetworkManager.service",
+                     "systemd-networkd.service", "systemd-resolved.service", "local-fs.target"):
+            names.setdefault(unit, "常用检查项，待核实")
+    choices = [(f"{name} · {state}", name) for name, state in names.items() if UNIT.fullmatch(name)]
+    return select_item("选择系统服务", choices)
+
+
 def deeper(row, mode):
-    if mode == "2":
-        current = is_current(row)
-        focus = "挂载配置" if current else "引导与挂载"
-        unit = input(f"  回车查{focus}，或输入单元全名 > ").strip()
-        if current:
+    from diagnose import diagnose
+    if mode == "1":
+        key = select_item("深入探测 · 本机", [("启动耗时与失败服务", "boot"),
+                          ("系统服务与依赖", "unit"), ("进程占用与等待", "pid")])
+        if key == "boot":
+            show_diagnosis(diagnose())
+        elif key == "unit":
+            unit = choose_unit()
             if unit:
-                from diagnose import diagnose
                 show_diagnosis(diagnose(unit=unit))
-                return
-            report = latest_static(row)
-        else:
-            report = read_offline(confirm(row), unit or None)
-        if not current:
-            show_boot(report)
-        if not unit:
-            for item in report["mount_checks"]:
-                field(f"fstab L{item['line']}", item["mount"] + " · " +
-                      (item["issue"] or ", ".join(item["matches"])))
+        elif key == "pid":
+            from check import command
+            lines = command("/usr/bin/ps", "-eo", "pid=,pcpu=,comm=", "--sort=-pcpu")
+            choices = []
+            for line in lines:
+                pid, cpu, name = line.split(None, 2)
+                choices.append((f"{name} · PID {pid} · CPU {cpu}%", int(pid)))
+            pid = select_item("选择进程", choices)
+            if pid:
+                show_diagnosis(diagnose(pid=pid))
+        return
+    current = is_current(row)
+    choices = [("挂载配置与设备匹配", "mount"), ("系统服务", "unit"), ("历史异常记录", "history")]
+    if not current:
+        choices.insert(0, ("启动文件与引导配置", "boot"))
+    key = select_item("深入探测 · 静态检查", choices)
+    if not key:
+        return
+    report = latest_static(row)
+    if key == "boot":
+        show_boot(report)
+    elif key == "unit":
+        unit = choose_unit(None if current else report)
+        if unit:
+            if current:
+                show_diagnosis(diagnose(unit=unit))
+            else:
+                show_boot(read_offline(confirm(row), unit))
+    elif key == "history":
+        if not report["history"]:
+            print("  未获取异常记录。")
+        for item in report["history"][:20]:
+            field(item["signal"], f"{item['device']} · {item['source']} · {item['last']}")
     else:
-        from diagnose import diagnose
-        focus = input("  回车查启动及失败单元，或输入单元全名 / PID > ").strip()
-        show_diagnosis(diagnose(pid=int(focus)) if focus.isdecimal() else diagnose(unit=focus or None))
+        if not report["mount_checks"]:
+            print("  未获取挂载配置。")
+        for item in report["mount_checks"]:
+            field(f"fstab L{item['line']}", item["mount"] + " · " +
+                  (item["issue"] or ", ".join(item["matches"])))
 
 
-def open_case(row=None):
+def open_case(row=None, *, browse=False):
     from repair import main as repair_main
-    if row is None:
-        args = ["--case", "demo", "--demo"]
-    else:
+    if row is not None:
         if not row.get("uuid"):
             print("  目标缺少根分区 UUID，无法关联修复副本。原盘保持只读。")
             return
-        print("  仅修复已准备的同源副本，原系统不会变更。当前支持 /boot UUID 失配。")
-        name = input("  输入副本名，回车取消 > ").strip()
-        if not name:
-            return
-        args = ["--case=" + name, "--source-uuid=" + lock_target(row)["uuid"]]
+        args = ["--choose", "--source-uuid=" + lock_target(row)["uuid"]]
+    elif browse:
+        args = ["--choose"]
+    else:
+        args = ["--case", "demo", "--demo"]
     code = repair_main(args)
     if code == 10:
         return "q"
     if code:
-        print("  未打开副本。请核对副本名、权限和实验环境。")
+        print("  未打开副本。请核对权限和实验环境。")
 
 
 def results(row, mode):
@@ -546,7 +617,7 @@ def results(row, mode):
                           f"  后台每 {INTERVAL} 秒采样，保留 {WINDOW // 60} 分钟。syst stop 停止服务。")
             first = False
             while True:
-                extra = "   [2] 深入探测   [3] 启动修复（副本）" if sys.platform == "linux" else ""
+                extra = "   [2] 深入探测   [3] 选择修复副本" if sys.platform == "linux" else ""
                 print(f"  [1] 重新诊断{extra}   [4] 证据详情   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 if key in ("0", "q"):
@@ -607,7 +678,9 @@ def user_check(row):
 
 
 def page(title):
-    print("系统旅人 · " + title)
+    width = min(68, max(24, shutil.get_terminal_size().columns - 5))
+    print("\n  " + paint("系统旅人", "36") + "   /   " + paint(title, "37"))
+    print("  " + paint("─" * width, "36"))
 
 
 def user_mode():
@@ -659,8 +732,28 @@ def start_menu(search):
             return 0
         if key == "1" and user_mode() == "q":
             return 0
-        if key == "2" and interactive(search) != "back":
+        if key == "2" and expert_menu(search) != "back":
             return 0
+
+
+def expert_menu(search):
+    while True:
+        page("专业模式")
+        print("  [1]  系统诊断     主机信息、系统定位与深入探测")
+        if sys.platform == "linux":
+            print("  [2]  启动副本     选择实验副本，检查、修复或验证启动")
+            print("  [3]  故障注入     仅限 demo 副本 · /boot 挂载失败")
+        key = input("\n  [0]  切换模式     [Q] 退出\n  traveler > ").strip().lower()
+        if key in ("0", "q"):
+            return "back" if key == "0" else 0
+        try:
+            if key == "1" and interactive(search) != "back":
+                return 0
+            if key in ("2", "3") and sys.platform == "linux":
+                if open_case(browse=key == "2") == "q":
+                    return 0
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            field("操作未完成", str(exc))
 
 
 def interactive(search):
@@ -669,9 +762,9 @@ def interactive(search):
         report = scan(search)
         show_disks(report)
         if sys.platform == "linux":
-            print("  [0] 故障演示 · 独立 demo 副本")
+            print("  [0] 故障注入 · 独立 demo 副本")
         while True:
-            print("\n  [编号] 选择系统盘   [B] 切换模式   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
+            print("\n  [编号] 选择系统盘   [B] 专业菜单   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
             key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0

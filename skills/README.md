@@ -1,6 +1,6 @@
 # 检测能力
 
-v1.7.0 内置 15 个只读 Skill。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
+v1.7.1 内置 15 个只读 Skill。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
 
 | 入口 | 检测内容 | 实现 |
 |---|---|---|

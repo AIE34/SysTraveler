@@ -68,6 +68,27 @@ class RepairTests(unittest.TestCase):
             boot.assert_called_once_with(None, self.uid, quiet=True)
             self.assertIn("已能正常启动", out.getvalue())
 
+    def test_choose_matching_copy_only(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for name in ("demo", "other"):
+                directory = base / name
+                directory.mkdir()
+                (directory / "root.uuid").write_text(name + "-root")
+                (directory / "disk.raw").touch()
+            with (patch.object(repair, "CASES", base),
+                  patch.object(repair, "case_path", side_effect=lambda name: base/name),
+                  patch.object(repair, "private_file", side_effect=lambda path: path),
+                  patch("builtins.input", return_value="1"),
+                  patch("sys.stdout", new_callable=io.StringIO) as output):
+                self.assertEqual(repair.choose_case("demo-root"), ("demo", "demo-root"))
+                self.assertNotIn("other", output.getvalue())
+                self.assertIsNone(repair.choose_case("missing"))
+
+    def test_case_list_cannot_inject(self):
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            repair.main(["--choose", "--demo"])
+
     def test_case_must_match_source(self):
         args = repair.argparse.Namespace(demo=False, source_uuid="wrong")
         with patch.object(repair, "layout", return_value=(None, self.rows, self.root)), \

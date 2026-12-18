@@ -223,6 +223,31 @@ def candidate_rows(data, rows, root):
     return options
 
 
+def probe_case(disk, rows, root, report, options):
+    print("\n  深入探测   /   实验副本")
+    print("  [1] 启动分区与内核   [2] 挂载引用   [3] 分区清单   [0] 返回")
+    key = input("  traveler > ").strip()
+    if key == "1":
+        matched = boot_ref(report)["matches"]
+        targets = options or [r for r in rows if r["path"] in matched
+                              and r != root and r["fs"] == "ext4"]
+        if not targets:
+            print("  未找到可核对的独立启动分区。")
+        for row in targets:
+            try:
+                check_kernel(disk, row)
+                print("  找到启动内核", row["path"], row["uuid"])
+            except ValueError:
+                print("  未找到启动内核", row["path"])
+    elif key == "2":
+        for item in report.evidence:
+            print(f"  fstab L{item['line']}", repr(item["mount"]), repr(item["reference"]),
+                  item["issue"] or item["matches"])
+    elif key == "3":
+        for row in rows:
+            print(" ", row["path"], row["fs"] or "未知", repr(row["label"]), row["uuid"] or "—")
+
+
 def case_menu(args, directory):
     if args.demo and directory.name != "demo":
         raise ValueError("故障注入仅限 demo")
@@ -251,7 +276,7 @@ def case_menu(args, directory):
         print("  [1] 重新诊断   [2] 深入探测   " +
               ("[3] 手动修复" if options else "[3] 修复锁定") + "   [4] 虚拟启动验证")
         if args.demo:
-            print("  [5] 注入 /boot 故障（恢复已验证的故障配置）")
+            print("  [5] 故障注入   ·   /boot 挂载失败")
         key = input("  [0] 返回   [Q] 退出\n  traveler > ").strip().lower()
         if key in ("0", "q"):
             return 10 if key == "q" else 0
@@ -259,10 +284,7 @@ def case_menu(args, directory):
                                      rollback=False, inject=False)
         try:
             if key == "2":
-                run(request, directory)
-                for row in options:
-                    check_kernel(disk, row)
-                    print("  找到启动内核", row["path"], row["uuid"])
+                probe_case(disk, rows, root, report, options)
                 continue
             if key == "3" and options:
                 for i, row in enumerate(options, 1):
@@ -388,7 +410,11 @@ def run(args, directory, expected=None):
         if not args.apply:
             print("仅预览。加 --apply 后确认写入副本。")
             return 0
-        confirmed = input("输入实验名确认写入副本 " + args.case + " > ") == args.case
+        if expected is not None:
+            label = "注入故障" if action == "inject" else "修复"
+            confirmed = input(f"  {args.case}   [1] 确认{label}   [0] 取消 > ").strip() == "1"
+        else:
+            confirmed = input("输入实验名确认写入副本 " + args.case + " > ") == args.case
         if not confirmed:
             audit(directory, action + "-cancelled", before, after)
             raise ValueError("取消写入")
@@ -413,9 +439,38 @@ def run(args, directory, expected=None):
     return 0
 
 
+def choose_case(source):
+    choices = []
+    if CASES.is_dir():
+        for item in sorted(CASES.iterdir()):
+            try:
+                directory = case_path(item.name)
+                size = private_file(directory / "disk.raw").stat().st_size
+                root = private_file(directory / "root.uuid").read_text().strip()
+                if root and (source is None or source == root):
+                    choices.append((directory.name, root, size))
+            except (ValueError, OSError):
+                continue
+    if not choices:
+        print("  没有与所选系统匹配的副本。" if source else "  没有可用的实验副本。")
+        return None
+    print("\n  选择实验副本   /   原盘保持只读")
+    for i, (name, _, size) in enumerate(choices, 1):
+        print(f"  [{i}]  {name}   ·   {size / 1024**3:.1f} GiB")
+    while True:
+        key = input("  [0]  返回\n  traveler > ").strip()
+        if key in ("", "0"):
+            return None
+        if key in {str(i) for i in range(1, len(choices) + 1)}:
+            name, root, _ = choices[int(key) - 1]
+            return name, root
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst repair", description="仅处理受信实验副本的 /boot UUID")
-    parser.add_argument("--case", required=True, help="实验副本名")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--case", help="实验副本名")
+    target.add_argument("--choose", action="store_true", help="编号选择已准备的实验副本")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--simple", action="store_true", help=argparse.SUPPRESS)
     action.add_argument("--demo", action="store_true", help="专业模式 · 进入 demo 副本交互演示")
@@ -425,6 +480,8 @@ def main(argv):
     action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
     parser.add_argument("--apply", action="store_true", help="确认后写入副本")
     args = parser.parse_args(argv)
+    if args.choose and (args.demo or args.simple or args.uuid or args.rollback or args.verify or args.apply):
+        parser.error("--choose 仅用于查看副本列表")
     if args.apply and not (args.uuid or args.rollback):
         parser.error("--apply 需要 --uuid 或 --rollback")
     if sys.platform != "linux":
@@ -435,6 +492,11 @@ def main(argv):
             return subprocess.call(command, stderr=subprocess.DEVNULL)
         return subprocess.call(command)
     os.umask(0o077)
+    if args.choose:
+        choice = choose_case(args.source_uuid)
+        if not choice:
+            return 0
+        args.case, args.source_uuid = choice
     directory = case_path(args.case)
     with locked_case(directory):
         if args.simple:

@@ -4,7 +4,7 @@
 
 `observe.py` 采样本机资源，`offline.py` 分析目标证据。`service.py` 负责本地扫盘、经清单复核的设备评估和本机滚动采样，手选目录由客户端读取。`simulation.py` 负责可选的隔离启动。openEuler 24.03 LTS SP3 使用发行版的 qemu、qemu-img 和 util-linux。普通用户确认后通过 sudo 调用固定路径 `/usr/local/bin/syst`，升级时需同步替换该文件。
 
-`check.py` 负责 Linux 快照，依赖系统提供的 systemctl、GNU df 和 procps 的 ps。初筛规则见 `skills/health.py`。
+`check.py` 负责 Linux 快照，依赖系统提供的 systemctl、GNU df 和 procps 的 ps。`probes.py` 读取进程、整盘、网络及 journalctl 数据，`symptoms.py` 共享日志特征。初筛规则见 `skills/health.py` 和 `skills/triage.py`。
 
 扩展检测时在 `skills/` 下编写接收采集数据并返回 `Finding` 的函数，在 `skills/__init__.py` 显式注册唯一 ID、名称、模式和证据来源，并补正常、异常、缺证测试。仅打包可信代码，目标盘的脚本和插件不会加载。
 

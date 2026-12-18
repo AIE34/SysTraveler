@@ -6,17 +6,9 @@ from pathlib import Path
 from skills import FREE_LIMIT, REGISTRY
 from storage import EXT, debug_read, recheck
 from targets import regular
+from symptoms import SIGNALS
 
 LOGS = ("var/log/syslog", "var/log/messages", "var/log/kern.log", "var/log/boot.log")
-SIGNALS = {
-    "内存耗尽或 OOM 终止": r"out of memory: killed process|oom-kill:|invoked oom-killer",
-    "存储 I/O 错误": r"\bi/o error\b|blk_update_request: i/o",
-    "文件系统错误": r"ext[234]-fs error|xfs.*corruption",
-    "空间不足": r"no space left on device",
-    "挂载或设备等待失败": r"failed to mount|timed out waiting for device",
-    "systemd 单元失败": r"systemd\[\d+\]:\s+\S+\.(?:service|mount|socket|timer): Failed with result",
-    "内核崩溃": r"kernel panic - not syncing",
-}
 
 
 def directory_text(root, name):
@@ -145,9 +137,12 @@ def collect(report, rows, read):
                 entry["last"] = stamp[1] if stamp else "时间未知"
         report["history"].extend(groups.values())
     apply_skills(fstab, rows, report)
+    has_logs = any(source in LOGS for source in report["sources"])
+    if not has_logs:
+        report["gaps"].append("未取得历史文本日志，无法判断过去的启动异常")
     clear = "未见明确静态异常" if report["mode"] == "local_static" else "未见明确异常，启动能力未知"
     report["assessment"] = ("发现静态风险" if report["risks"] else
                             "发现历史异常线索" if report["history"] else
-                            "证据不足，需进一步核对" if any(
+                            "证据不足，需进一步核对" if not has_logs or any(
                                 s["status"] in ("unknown", "clue") for s in report["skills"]) else clear)
     return report

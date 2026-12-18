@@ -1,5 +1,7 @@
 # tests
 
+2026-12-19，v1.5.2 通过 73 项单测。openEuler 实测发现失败服务及解析异常。Ubuntu 模拟启动时进程榜首为 QEMU，短窗口 CPU 98.7%（单核口径）、RSS 589 MiB。观察到 systemd 阶段后退出，原盘写入计数保持 0。
+
 2026-12-19，v1.5.1 通过 65 项单测。openEuler 实测 7 个本地挂载点、无失败单元、无 D 状态进程。该机无 /proc/pressure，PSI 数值分支仅用模拟输入验证。Ubuntu 副本离线评估通过，历史服务失败使用合成日志测试。
 
 2026-12-18，v1.5.0 通过 59 项单测。openEuler 复核 Ubuntu 副本的三项挂载。另用 `bash tests/fstab_lab.sh` 创建 32 MiB 临时 ext4 文件，只读 loop 验证正常、必需挂载缺失和 nofail 缺失三种结果，前后 SHA-256 一致。该测试需要运行中的新版服务、e2fsprogs 和 losetup 的 sudo 权限。

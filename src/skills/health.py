@@ -7,8 +7,22 @@ def units(facts):
     if failed is None:
         return Finding("unknown", "无法读取 systemd 状态", [], "核对 systemd 和总线访问权限")
     if failed:
-        return Finding("risk", f"{len(failed)} 个失败单元 · " + "、".join(failed[:5]), failed,
-                       "逐项核对失败时间、依赖和本次启动日志")
+        details = facts.get("unit_details", [])
+        extra = {}
+        for item in details:
+            hints = list(item.get("journal", {}).get("signals", {}))
+            if item.get("Result"):
+                hints.insert(0, item["Result"] + " / " + item.get("ExecMainStatus", "?"))
+            if hints:
+                extra[item["unit"]] = " (" + "、".join(hints) + ")"
+        summary = f"{len(failed)} 个失败单元 · " + "、".join(n + extra.get(n, "") for n in failed[:5])
+        step = "核对失败时间、依赖与同次启动的日志"
+        net = facts.get("network")
+        if net and (net["nameservers"] == 0 or not net["default_routes"]) and any(
+                {"网络解析异常", "网络不可达"} & set(d.get("journal", {}).get("signals", {}))
+                for d in details):
+            step = "日志和网络配置均有线索，先确认是否有意隔离，再核对 DNS 和路由"
+        return Finding("risk", summary, failed, step)
     return Finding("clear", "当前无 failed 单元", [{"failed": 0}])
 
 
@@ -59,7 +73,7 @@ def stalls(facts):
 
 
 CHECKS = (
-    Skill("host.units", "失败单元", ("check",), ("systemctl list-units --failed",), units),
+    Skill("host.units", "失败单元", ("check",), ("systemctl list-units --failed", "systemctl show", "journalctl -b -u"), units),
     Skill("host.mounts", "本地挂载", ("check",), ("df --local",), space),
     Skill("host.blocked", "不可中断睡眠", ("check",), ("ps",), blocked),
     Skill("host.psi", "资源等待 · 10 秒", ("check",), ("/proc/pressure/* some avg10",), stalls),

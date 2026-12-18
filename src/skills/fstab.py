@@ -43,6 +43,16 @@ def detect(facts):
     if text is None:
         return Finding("unknown", "无法读取 fstab", [], "核对文件和读取权限")
     checks = list(inspect(text, facts["rows"], facts["target"], facts["local"]))
+    seen = {}
+    for check in checks:
+        path = check["mount"]
+        if not path.startswith("/"):
+            continue
+        if path in seen:
+            check["status"] = "risk"
+            check["issue"] = f"挂载点与第 {seen[path]} 行重复，需核对挂载顺序"
+        else:
+            seen[path] = check["line"]
     if not checks:
         return Finding("unknown", "没有可核对的挂载条目", [])
     for status, summary, step in (

@@ -32,12 +32,17 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(stalls({"cpu": check.psi("cpu")}).status, "clue")
         self.assertEqual(stalls({"io": 0}).status, "unknown")
 
+    @patch("check.counters")
+    @patch("check.readonly", return_value=[])
+    @patch("check.connectivity", return_value={})
+    @patch("check.journal", return_value={})
     @patch("check.sys.platform", "linux")
     @patch("check.psi", side_effect=FileNotFoundError)
     @patch("check.command", side_effect=[[], PermissionError(), ["1 S init"]])
     def test_partial_failure(self, *_):
         result = check.check()
-        self.assertEqual([item["status"] for item in result["skills"]],
+        by_id = {item["id"]: item["status"] for item in result["skills"]}
+        self.assertEqual([by_id["host." + k] for k in ("units", "mounts", "blocked", "psi")],
                          ["clear", "unknown", "clear", "unknown"])
         self.assertEqual(result["gaps"]["mounts"], "PermissionError")
 

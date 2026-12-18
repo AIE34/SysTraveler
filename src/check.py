@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from skills import REGISTRY
+from probes import connectivity, counters, journal, readonly, unit_details
 
 
 def command(*args):
@@ -74,10 +75,19 @@ def check():
     facts, gaps = {}, {}
     probes = {"units": failed_units, "mounts": filesystems, "blocked": blocked,
               "cpu": lambda: psi("cpu"), "memory": lambda: psi("memory"), "io": lambda: psi("io")}
+    probes.update(network=connectivity, readonly=readonly,
+                  kernel=lambda: journal(command, "--dmesg", "--priority=warning"))
     for key, probe in probes.items():
         try:
             facts[key] = probe()
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             gaps[key] = type(exc).__name__
+    facts["unit_details"] = unit_details(command, facts.get("units", []))
+    for item in facts["unit_details"]:
+        if "gap" in item:
+            gaps[item["unit"]] = item["gap"]
+    counters(facts, gaps)
+    results = REGISTRY.run("check", **facts)
+    results.sort(key=lambda r: ("risk", "clue", "unknown", "clear").index(r["status"]))
     return {"mode": "check", "checked": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "gaps": gaps, "skills": REGISTRY.run("check", **facts)}
+            "gaps": gaps, "unit_details": facts["unit_details"], "skills": results}

@@ -17,6 +17,7 @@ import time
 
 from observe import INTERVAL, WINDOW
 from skills import REGISTRY
+from symptoms import log_signals
 from storage import discover, inventory, recheck, EXT
 
 QEMU = next((p for p in ("/usr/bin/qemu-system-x86_64", "/usr/bin/qemu-kvm")
@@ -205,6 +206,7 @@ def session(proc, overlay):
     deadline = last + WINDOW
     samples = deque(maxlen=WINDOW // INTERVAL)
     serial = b""
+    signals = set()
     stage = 0
     print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 返回即停止并丢弃写入")
     print("  指标为救援机上 QEMU 进程的开销，不能推断原机负载。")
@@ -225,10 +227,13 @@ def session(proc, overlay):
         data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
         serial = (serial[-64:] + base64.b64decode(data))[-65600:]
         stage = max(stage, evidence(serial))
+        signals.update(log_signals(serial.decode(errors="replace").splitlines()))
         if refresh:
             stats = monitor.query("query-blockstats")[0]["stats"]
             for finding in REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None):
                 print("  启动证据  " + finding["summary"] + " · " + finding["next_check"])
+            if signals:
+                print("  串口线索  " + "、".join(sorted(signals)) + " · 仅限当前模拟会话")
             print(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
                   f"  覆盖层 {os.fstat(overlay).st_blocks/2048:.1f} MiB")
             if samples:

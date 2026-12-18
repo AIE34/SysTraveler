@@ -202,24 +202,113 @@ def backup(directory, before, after):
     return path
 
 
-def run(args, directory):
+def check_kernel(disk, candidate):
+    with mounted(disk, candidate) as path:
+        if not any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")):
+            raise ValueError("所选分区缺少内核")
+
+
+def candidate_rows(data, rows, root):
+    options = []
+    for row in rows:
+        if row["uuid"]:
+            try:
+                plan(data, rows, root, row["uuid"])
+            except ValueError:
+                continue
+            options.append(row)
+    return options
+
+
+def case_menu(args, directory):
+    if args.demo and directory.name != "demo":
+        raise ValueError("故障注入仅限 demo")
+    verification = None
+    while True:
+        disk, rows, root = layout(directory)
+        if not args.demo and args.source_uuid != root["uuid"]:
+            raise ValueError("副本与所选系统的根 UUID 不一致，停止操作")
+        before = read_config(disk, root)
+        report = diagnose(before, rows, root)
+        print("\n  实验副本", directory.name, "· 原盘不变")
+        print("  初步诊断 ·", report.summary)
+        for item in report.evidence:
+            if item["issue"]:
+                print(f"  fstab 第 {item['line']} 行", repr(item["mount"]),
+                      repr(item["reference"]), item["issue"])
+        options = candidate_rows(before, rows, root)
+        if options:
+            print("  必需的 /boot 引用失配，可能进入紧急模式。建议先探测启动分区。")
+        elif report.status != "clear":
+            print("  无符合条件的修复方案，请人工核对。")
+        elif not verification:
+            print("  静态检查通过。启动状态请用 [4] 验证。")
+        if verification:
+            print("  上次启动验证 ·", verification)
+        print("  [1] 重新诊断   [2] 深入探测   " +
+              ("[3] 手动修复" if options else "[3] 修复锁定") + "   [4] 虚拟启动验证")
+        if args.demo:
+            print("  [5] 注入 /boot 故障（恢复已验证的故障配置）")
+        key = input("  [0] 返回   [Q] 退出\n  traveler > ").strip().lower()
+        if key in ("0", "q"):
+            return 10 if key == "q" else 0
+        request = argparse.Namespace(case=args.case, apply=True, verify=False, uuid=None,
+                                     rollback=False, inject=False)
+        try:
+            if key == "2":
+                run(request, directory)
+                for row in options:
+                    check_kernel(disk, row)
+                    print("  找到启动内核", row["path"], row["uuid"])
+                continue
+            if key == "3" and options:
+                for i, row in enumerate(options, 1):
+                    print(f"  [{i}]", row["path"], repr(row["label"]), row["uuid"])
+                index = input("  选择 /boot 分区编号，回车取消 > ").strip()
+                if index not in [str(i) for i in range(1, len(options) + 1)]:
+                    continue
+                request.uuid = options[int(index) - 1]["uuid"]
+            elif key == "4":
+                print("  正在隔离启动，检查串口登录与实际挂载，最长约 6 分钟…", flush=True)
+                request.verify = True
+            elif key == "5" and args.demo:
+                if report.status != "clear" or not (directory / (digest(before) + ".bak")).exists():
+                    print("  需要已修复且保留故障备份的 demo 副本。")
+                    continue
+                print("  将使 demo 的 /boot 无法挂载。只修改副本，可用 [3] 修复。")
+                request.rollback = request.inject = True
+            else:
+                continue
+            verification = None
+            status = run(request, directory, expected=(disk, rows, root, before))
+            if request.verify:
+                verification = "未通过" if status else "通过，登录提示与 /boot 实际挂载均匹配"
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print("  操作未完成", repr(str(error)))
+        print("  正在重新读取副本并复诊…")
+
+
+def run(args, directory, expected=None):
     disk, rows, root = layout(directory)
     image = disk.stat()
     before = read_config(disk, root)
     report = diagnose(before, rows, root)
-    print("实验副本", directory.name, "·", report.summary)
-    for row in rows:
-        if row["fs"]:
-            print(row["path"], row["fs"], row["uuid"], repr(row["label"]))
-    for item in report.evidence:
-        print(item["line"], repr(item["mount"]), repr(item["reference"]),
-              item["issue"] or item["matches"])
+    if expected is not None and expected != (disk, rows, root, before):
+        raise ValueError("副本内容已变化，需重新选择")
+    if expected is None:
+        print("实验副本", directory.name, "·", report.summary)
+        for row in rows:
+            if row["fs"]:
+                print(row["path"], row["fs"], row["uuid"], repr(row["label"]))
+        for item in report.evidence:
+            print(item["line"], repr(item["mount"]), repr(item["reference"]),
+                  item["issue"] or item["matches"])
     if args.verify:
         entry = boot_ref(report)
-        if report.status != "clear" or not entry["reference"].startswith("UUID="):
+        if (report.status != "clear" and expected is None) or not entry["reference"].startswith("UUID="):
             raise ValueError("静态复核未通过或缺少启动 UUID")
         try:
-            ok = boot(disk, entry["reference"][5:])
+            ok = boot(disk, entry["reference"][5:]) and report.status == "clear"
         except (RuntimeError, OSError, subprocess.SubprocessError, KeyboardInterrupt):
             audit(directory, "verification-incomplete", before, before)
             raise
@@ -228,14 +317,16 @@ def run(args, directory):
     if args.rollback:
         after = private_file(directory / (digest(before) + ".bak")).read_bytes()
         uid = boot_ref(report)["reference"].removeprefix("UUID=")
-        if plan(after, rows, root, uid)[0] != before:
+        restored, candidate = plan(after, rows, root, uid)
+        if restored != before:
             raise ValueError("备份或当前内容不符")
         action = "rollback"
+        if getattr(args, "inject", False):
+            check_kernel(disk, candidate)
+            action = "inject"
     elif args.uuid:
         after, candidate = plan(before, rows, root, args.uuid)
-        with mounted(disk, candidate) as path:
-            if not any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")):
-                raise ValueError("所选分区缺少内核")
+        check_kernel(disk, candidate)
         action = "repair"
     else:
         return 0 if report.status == "clear" else 1
@@ -251,7 +342,7 @@ def run(args, directory):
         raise ValueError("取消写入")
     if not os.path.samestat(image, disk.stat()) or layout(directory) != (disk, rows, root):
         raise ValueError("分区已变化")
-    if not args.rollback:
+    if not args.rollback or action == "inject":
         print("备份", backup(directory, before, after))
     audit(directory, action + "-begin", before, after)
     try:
@@ -271,6 +362,8 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="syst repair", description="仅处理受信实验副本的 /boot UUID")
     parser.add_argument("--case", required=True, help="实验副本名")
     action = parser.add_mutually_exclusive_group()
+    action.add_argument("--demo", action="store_true", help="进入 demo 副本交互演示")
+    action.add_argument("--source-uuid", help="核对来源根分区后进入副本交互")
     action.add_argument("--uuid", help="手动指定 /boot 文件系统 UUID")
     action.add_argument("--rollback", action="store_true", help="恢复故障配置")
     action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
@@ -285,6 +378,8 @@ def main(argv):
     os.umask(0o077)
     directory = case_path(args.case)
     with locked_case(directory):
+        if args.demo or args.source_uuid:
+            return case_menu(args, directory)
         return run(args, directory)
 
 

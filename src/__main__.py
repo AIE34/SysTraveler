@@ -16,7 +16,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -266,13 +266,16 @@ def read_offline(row, unit=None):
     return client_devices(row, unit=unit) if "device" in row else assess(row, [], unit)
 
 
-def offline_report(result, machine=False):
+def offline_report(result, machine=False, brief=False):
     if machine:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     current = result["mode"] == "local_static"
     heading(("当前系统 · 静态证据 · " if current else "离线证据 · ") + result["os"])
     field("目标", result["target"])
+    if brief:
+        initial(result, False)
+        return
     field("检查时间", result["checked"])
     field("判断", result["assessment"])
     field("范围", "只读当前系统配置和日志，不读取裸设备" if current else
@@ -403,8 +406,8 @@ def show_window(result):
         field("最新样本", f"{last['time']}  CPU {last['cpu_pct']:.1f}%  内存 {last['memory_pct']:.1f}%")
         field("滚动窗口", f"{len(result['samples'])} 个样本 · {last['elapsed_s']:.0f} 秒")
         show_summary(result)
-    if sys.platform == "linux":
-        show_check(check())
+    if (result["warning"] or not result["samples"]) and "check" in result:
+        show_check(result["check"])
 
 
 def modes(row):
@@ -413,8 +416,8 @@ def modes(row):
     live = recommended == "live"
     static = recommended == "offline" or (live and "/" in row.get("mounts", []))
     return {
-        "1": ("实时采样", live, "" if live else "仅限当前运行系统"),
-        "2": ("离线评估", recommended == "offline", "" if static else "需要可读取的 Linux 根目录或未挂载 ext 分区"),
+        "1": ("实时诊断", live, "" if live else "仅限当前运行系统"),
+        "2": ("离线诊断", recommended == "offline", "" if static else "需要可读取的 Linux 根目录或未挂载 ext 分区"),
         "3": ("虚拟化采样", False, reason(row)),
     }
 
@@ -427,16 +430,94 @@ def latest_static(row):
     return read_offline(confirm(row))
 
 
+def initial(report, live):
+    findings = list(report.get("skills", []))
+    if live:
+        findings += report.get("check", {}).get("skills", [])
+    alerts = [s for level in ("risk", "clue") for s in findings if s["status"] == level]
+    risks = sum(s["status"] == "risk" for s in alerts)
+    gaps = sum(s["status"] == "unknown" for s in findings)
+    if alerts:
+        verdict = f"{risks} 项风险 · {len(alerts)-risks} 条线索"
+    elif not any(s["status"] == "clear" for s in findings):
+        verdict = "证据不足，暂时无法判断"
+    else:
+        verdict = "已检查范围内未发现明显风险"
+    field("初步诊断", verdict if live else report["assessment"])
+    if not live:
+        for risk in report["risks"][:3]:
+            field("风险", risk)
+        if report["history"]:
+            field("历史线索", "、".join(dict.fromkeys(h["signal"] for h in report["history"][:3])))
+        if report["mode"] == "offline":
+            print("  仅依据离线证据，启动状态未知。")
+    for item in alerts[:3]:
+        if live or item["summary"] not in report["risks"]:
+            field("风险" if item["status"] == "risk" else "线索", item["summary"])
+    if gaps or report.get("gaps") or report.get("check", {}).get("gaps"):
+        print("  有证据缺口，详见 [4]。")
+    step = next((s["next_check"] for s in alerts if s.get("next_check")), None)
+    if step:
+        field("建议", step)
+
+
+def deeper(row, mode):
+    if mode == "2":
+        current = is_current(row)
+        focus = "挂载配置" if current else "引导与挂载"
+        unit = input(f"  回车查{focus}，或输入单元全名 > ").strip()
+        if current:
+            if unit:
+                from diagnose import diagnose
+                show_diagnosis(diagnose(unit=unit))
+                return
+            report = latest_static(row)
+        else:
+            report = read_offline(confirm(row), unit or None)
+        if not current:
+            show_boot(report)
+        if not unit:
+            for item in report["mount_checks"]:
+                field(f"fstab L{item['line']}", item["mount"] + " · " +
+                      (item["issue"] or ", ".join(item["matches"])))
+    else:
+        from diagnose import diagnose
+        focus = input("  回车查启动及失败单元，或输入单元全名 / PID > ").strip()
+        show_diagnosis(diagnose(pid=int(focus)) if focus.isdecimal() else diagnose(unit=focus or None))
+
+
+def open_case(row=None):
+    from repair import main as repair_main
+    if row is None:
+        args = ["--case", "demo", "--demo"]
+    else:
+        if not row.get("uuid"):
+            print("  目标缺少根分区 UUID，无法关联修复副本。原盘保持只读。")
+            return
+        print("  仅修复已准备的同源副本，原系统不会变更。当前支持 /boot UUID 失配。")
+        name = input("  输入副本名，回车取消 > ").strip()
+        if not name:
+            return
+        args = ["--case=" + name, "--source-uuid=" + lock_target(row)["uuid"]]
+    code = repair_main(args)
+    if code == 10:
+        return "q"
+    if code:
+        print("  未打开副本。请核对副本名、权限和实验环境。")
+
+
 def results(row, mode):
     if mode == "3":
         from simulation import simulate
         return simulate(confirm(row))
+    live = mode == "1"
     local = None
     first = True
     try:
         while True:
-            if mode == "2":
-                offline_report(latest_static(row))
+            if not live:
+                result = latest_static(row)
+                offline_report(result, brief=True)
             else:
                 if first:
                     result = client_devices(live=b"live.start")
@@ -444,35 +525,49 @@ def results(row, mode):
                         local = RollingSampler()
                         local.start()
                         result = local.read()
-                        print("  服务未连接，仅在此页面持续采样。")
-                    else:
-                        print(f"  服务每 {INTERVAL} 秒采样，保留最近 {WINDOW // 60} 分钟。退出仍继续，syst stop 停止服务。")
                 else:
                     result = local.read() if local else client_devices(live=b"live.read")
                     if result is None:
                         raise ValueError("采样服务已断开，请重新选择")
-                show_window(result)
+                result = dict(result)
+                if sys.platform == "linux":
+                    result["check"] = check()
+                heading("05  本机实时诊断 · " + row["path"])
+                initial(result, True)
+                if result["warning"]:
+                    field("采样中断", result["warning"])
+                elif result["samples"]:
+                    last = result["samples"][-1]
+                    field("最新", f"{last['time']} · CPU {last['cpu_pct']:.1f}% · 内存 {last['memory_pct']:.1f}%")
+                else:
+                    print(f"  趋势采样刚开始，约 {INTERVAL} 秒后可查看首个样本。")
+                if first:
+                    print("  退出本页后停止采样。" if local else
+                          f"  后台每 {INTERVAL} 秒采样，保留 {WINDOW // 60} 分钟。syst stop 停止服务。")
             first = False
-            extra = "   [2] 专项诊断" if sys.platform == "linux" else ""
-            print(f"  [1] 查看实时结果{extra}   [0] 返回检测模式   [Q] 退出")
             while True:
+                extra = "   [2] 深入探测   [3] 启动修复（副本）" if sys.platform == "linux" else ""
+                print(f"  [1] 重新诊断{extra}   [4] 证据详情   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 if key in ("0", "q"):
                     return key
-                if key == "2" and sys.platform == "linux":
-                    if mode == "2" and not is_current(row):
-                        unit = input("  回车查引导，或输入离线单元全名 > ").strip()
-                        show_boot(read_offline(confirm(row), unit or None))
-                    else:
-                        from diagnose import diagnose
-                        focus = input("  回车看启动和失败单元，或输入单元全名 / PID > ").strip()
-                        if focus.isdecimal():
-                            show_diagnosis(diagnose(pid=int(focus)))
-                        else:
-                            show_diagnosis(diagnose(unit=focus or None))
-                    print("  [1] 查看实时结果   [2] 专项诊断   [0] 返回检测模式   [Q] 退出")
                 if key in ("1", ""):
                     break
+                try:
+                    if key == "4":
+                        if live:
+                            show_window(result)
+                        else:
+                            offline_report(result)
+                    elif key == "2" and sys.platform == "linux":
+                        deeper(row, mode)
+                    elif key == "3" and sys.platform == "linux":
+                        if open_case(row) == "q":
+                            return "q"
+                        print("  回到原目标，重新诊断。")
+                        break
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                    field("操作未完成", str(exc))
     finally:
         if local:
             local.stop()
@@ -501,6 +596,8 @@ def interactive(search):
         show_host_page(local_host())
         report = scan(search)
         show_disks(report)
+        if sys.platform == "linux":
+            print("  [0] 故障演示 · 独立 demo 副本")
         while True:
             print("\n  [编号] 选择系统盘   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
             key = input("  traveler > ").strip()
@@ -517,6 +614,10 @@ def interactive(search):
                 if not key:
                     continue
             try:
+                if key == "0" and sys.platform == "linux":
+                    if open_case() == "q":
+                        return 0
+                    break
                 row = system_root(choose(key, report), report)
                 show_target(row)
                 if not row["selectable"] and not is_current(row):

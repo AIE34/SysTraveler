@@ -1,3 +1,4 @@
+import io
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -34,6 +35,44 @@ class RepairTests(unittest.TestCase):
                      self.data + b"LABEL=BOOT /other ext4 defaults 0 2\n"):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 repair.plan(data, self.rows, self.root, self.uid)
+
+    def test_case_must_match_source(self):
+        args = repair.argparse.Namespace(demo=False, source_uuid="wrong")
+        with patch.object(repair, "layout", return_value=(None, self.rows, self.root)), \
+                patch.object(repair, "read_config") as read, self.assertRaises(ValueError):
+            repair.case_menu(args, Path("demo"))
+        read.assert_not_called()
+
+    def test_injection_reserved_for_demo(self):
+        args = repair.argparse.Namespace(demo=True)
+        with self.assertRaises(ValueError):
+            repair.case_menu(args, Path("normal"))
+
+    def test_menu_rechecks_after_repair(self):
+        args = repair.argparse.Namespace(demo=False, source_uuid="root", case="lab")
+        repaired = self.data.replace(self.old, self.uid.encode())
+        with (
+            patch.object(repair, "layout", return_value=(None, self.rows, self.root)),
+            patch.object(repair, "read_config", side_effect=[self.data, repaired]),
+            patch.object(repair, "run") as run,
+            patch("builtins.input", side_effect=["3", "1", "0"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output
+        ):
+            repair.case_menu(args, Path("lab"))
+            self.assertEqual(run.call_args.args[0].uuid, self.uid)
+            self.assertIn("挂载引用均匹配", output.getvalue())
+
+    def test_menu_no_injection_from_source(self):
+        args = repair.argparse.Namespace(demo=False, source_uuid="root", case="demo")
+        with (
+            patch.object(repair, "layout", return_value=(None, self.rows, self.root)),
+            patch.object(repair, "read_config", return_value=self.data),
+            patch.object(repair, "run") as run,
+            patch("builtins.input", side_effect=["5", "0"]),
+            patch("sys.stdout")
+        ):
+            repair.case_menu(args, Path("demo"))
+            run.assert_not_called()
 
     def test_wrong_candidate(self):
         for uid, rows in (("root", self.rows), ("missing", self.rows),

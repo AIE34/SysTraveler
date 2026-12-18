@@ -150,6 +150,52 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(read.call_args_list[0].args, (Path("/"), "etc/fstab"))
             raw.assert_not_called()
 
+    def test_immediate_check_before_sample(self):
+        result = {"samples": [], "warning": "", "skills": []}
+        fault = dict(status="risk", summary="demo.service failed", next_check="查看日志")
+        with (
+            patch.object(cli.sys, "platform", "linux"),
+            patch.object(cli, "client_devices", return_value=result),
+            patch.object(cli, "check", return_value={"skills": [fault]}),
+            patch.object(cli, "deeper") as probe,
+            patch("builtins.input", side_effect=["2", "q"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output
+        ):
+            cli.results(self.root, "1")
+            text = output.getvalue()
+            self.assertLess(text.index("demo.service failed"), text.index("趋势采样"))
+            self.assertNotIn("首末差", text)
+            probe.assert_called_once_with(self.root, "1")
+
+    def test_offline_return_refreshes_original(self):
+        report = dict(mode="offline", target="/dev/b1", os="Ubuntu", history=[],
+                      risks=["fstab 第 2 行"], assessment="发现静态风险")
+        with (
+            patch.object(cli.sys, "platform", "linux"),
+            patch.object(cli, "latest_static", return_value=report) as read,
+            patch.object(cli, "open_case") as enter,
+            patch("builtins.input", side_effect=["3", "0"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output
+        ):
+            cli.results(self.other, "2")
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(output.getvalue().count("fstab 第 2 行"), 2)
+            enter.assert_called_once_with(self.other)
+
+    def test_home_demo_is_separate(self):
+        with (
+            patch.object(cli.sys, "platform", "linux"),
+            patch.object(cli, "local_host"),
+            patch.object(cli, "show_host_page"),
+            patch.object(cli, "scan"),
+            patch.object(cli, "show_disks"),
+            patch.object(cli, "open_case", return_value="q") as enter,
+            patch("builtins.input", return_value="0"),
+            patch("sys.stdout", io.StringIO())
+        ):
+            self.assertEqual(cli.interactive(None), 0)
+            enter.assert_called_once_with()
+
     def test_view_does_not_restart(self):
         with (
             patch.object(cli, "client_devices", return_value={"warning": "", "samples": []}) as client,

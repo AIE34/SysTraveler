@@ -22,4 +22,4 @@ syst start
 syst
 ```
 
-`repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。故障注入仅在 tests/ 下。
+`repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。首次准备实验故障用 tests/repair_lab.py，首页演示仅回放已备份的 demo 故障。

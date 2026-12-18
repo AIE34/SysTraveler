@@ -16,7 +16,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -591,6 +591,78 @@ def detection(row):
                 return "q"
 
 
+def user_check(row):
+    from simple import summary
+    target = lock_target(row)
+    if is_current(target):
+        if sys.platform != "linux":
+            return "暂时无法检查这个系统。"
+        report = check()
+        window = client_devices(live=b"live.start")
+        if window and not window.get("warning"):
+            report["skills"].extend(window.get("skills", []))
+    else:
+        report = latest_static(target)
+    return summary(report)
+
+
+def page(title):
+    print("系统旅人 · " + title)
+
+
+def user_mode():
+    while True:
+        try:
+            systems = [r for r in client_devices() if r.get("os") and
+                       (is_current(r) or (r["type"] == "part" and mode_for(r) == "offline"))]
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            systems = []
+        page("用户模式   /   选择系统")
+        names = []
+        for row in systems:
+            name = clean(row["os"].get("name") or "其他系统")
+            names.append(name + ("   ·   正在使用" if is_current(row) else ""))
+        if sys.platform == "linux":
+            names.append("测试系统   ·   独立副本")
+            systems.append(None)
+        for number, name in enumerate(names, 1):
+            print("  " + paint(f"[{number}]") + "  " + name)
+        if not names:
+            print("  未找到可检查的系统。")
+        key = input("\n  [0] 返回模式选择    [Q] 退出\n  > ").strip().lower()
+        if key in ("0", "q"):
+            return key
+        if key not in [str(i) for i in range(1, len(systems)+1)]:
+            continue
+        row = systems[int(key)-1]
+        page("检查结果   /   " + names[int(key)-1])
+        try:
+            if row is None:
+                from repair import main as repair_main
+                if repair_main(["--case", "demo", "--simple"]):
+                    print("  暂时无法检查测试系统。")
+            else:
+                print("  " + user_check(row))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            print("  暂时无法检查这个系统。")
+        if input("\n  [0] 返回系统列表    [Q] 退出\n  > ").strip().lower() == "q":
+            return "q"
+
+
+def start_menu(search):
+    while True:
+        page("选择模式")
+        print("  [1]  用户模式       系统检查与修复")
+        print("  [2]  专业模式       专项探测、启动副本与故障注入")
+        key = input("\n  [0]  退出\n  > ").strip().lower()
+        if key in ("0", "q"):
+            return 0
+        if key == "1" and user_mode() == "q":
+            return 0
+        if key == "2" and interactive(search) != "back":
+            return 0
+
+
 def interactive(search):
     while True:
         show_host_page(local_host())
@@ -599,10 +671,12 @@ def interactive(search):
         if sys.platform == "linux":
             print("  [0] 故障演示 · 独立 demo 副本")
         while True:
-            print("\n  [编号] 选择系统盘   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
+            print("\n  [编号] 选择系统盘   [B] 切换模式   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
             key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0
+            if key.lower() == "b":
+                return "back"
             if key.lower() == "r":
                 break
             if key.lower() == "s":
@@ -723,7 +797,7 @@ def main():
     if args.page == "host" and (args.target or args.search):
         parser.error("host 不接受目标参数")
     if not args.page and not args.json and not args.target and sys.stdin.isatty():
-        return interactive(args.search)
+        return start_menu(args.search)
     result = {"version": VERSION, "read_only": True}
     if args.target:
         if args.target.isdecimal():

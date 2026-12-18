@@ -182,6 +182,42 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(output.getvalue().count("fstab 第 2 行"), 2)
             enter.assert_called_once_with(self.other)
 
+    def test_start_modes(self):
+        with (patch.object(cli, "interactive", return_value="back") as expert,
+              patch.object(cli, "user_mode", return_value="q") as simple,
+              patch("builtins.input", side_effect=["2", "1"]), patch("sys.stdout")):
+            self.assertEqual(cli.start_menu(None), 0)
+            expert.assert_called_once_with(None)
+            simple.assert_called_once_with()
+
+    def test_plain_user_report(self):
+        from simple import summary
+        report = dict(skills=[dict(id="fstab.references", status="risk",
+                                   summary="fstab UUID=/dev/sda16",
+                                   evidence=[dict(mount="/boot", issue="invalid")])])
+        text = summary(report)
+        self.assertIn("可能无法正常启动", text)
+        self.assertNotIn("UUID", text)
+        self.assertNotIn("fstab", text)
+        self.assertIn("无法判断", summary({"skills": []}))
+
+    def test_history_is_not_a_current_failure(self):
+        from simple import summary
+        text = summary({"history": [{"signal": "网络解析异常"}]})
+        self.assertIn("以前", text)
+        self.assertIn("网站", text)
+        self.assertNotIn("修复", text)
+
+    def test_user_path_hides_raw_failures(self):
+        with (patch.object(cli, "client_devices", return_value=[self.root]),
+              patch.object(cli, "user_check", side_effect=ValueError("/dev/secret")),
+              patch("builtins.input", side_effect=["1", "q"]),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            cli.user_mode()
+            self.assertNotIn("/dev", out.getvalue())
+            self.assertNotIn("注入", out.getvalue())
+            self.assertIn("暂时无法检查", out.getvalue())
+
     def test_home_demo_is_separate(self):
         with (
             patch.object(cli.sys, "platform", "linux"),

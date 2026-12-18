@@ -36,6 +36,38 @@ class RepairTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 repair.plan(data, self.rows, self.root, self.uid)
 
+    def test_simple_declines_by_default(self):
+        with (patch.object(repair, "layout", return_value=(None, self.rows, self.root)),
+              patch.object(repair, "read_config", return_value=self.data),
+              patch.object(repair, "check_kernel"), patch.object(repair, "audit"),
+              patch.object(repair, "run") as run, patch("builtins.input", return_value=""),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            repair.simple_case(Path("demo"))
+            run.assert_not_called()
+            self.assertIn("[2] 不修复", out.getvalue())
+            self.assertNotIn("UUID", out.getvalue())
+
+    def test_simple_ambiguous_never_offers_write(self):
+        rows = self.rows + [dict(self.boot, uuid="11111111-2222-3333-4444-555555555555", path="p3")]
+        with (patch.object(repair, "layout", return_value=(None, rows, self.root)),
+              patch.object(repair, "read_config", return_value=self.data),
+              patch("builtins.input") as ask, patch("sys.stdout")):
+            repair.simple_case(Path("demo"))
+            ask.assert_not_called()
+
+    def test_simple_rechecks_and_boots(self):
+        fixed = self.data.replace(self.old, self.uid.encode())
+        with (patch.object(repair, "layout", return_value=(None, self.rows, self.root)),
+              patch.object(repair, "read_config", side_effect=[self.data, fixed]),
+              patch.object(repair, "check_kernel"), patch.object(repair, "audit"),
+              patch.object(repair, "run") as run, patch.object(repair, "boot", return_value=True) as boot,
+              patch("builtins.input", return_value="1"), patch("sys.stdout", new_callable=io.StringIO) as out):
+            repair.simple_case(Path("demo"))
+            self.assertFalse(run.call_args.args[0].rollback)
+            self.assertEqual(run.call_args.kwargs["expected"][-1], self.data)
+            boot.assert_called_once_with(None, self.uid, quiet=True)
+            self.assertIn("已能正常启动", out.getvalue())
+
     def test_case_must_match_source(self):
         args = repair.argparse.Namespace(demo=False, source_uuid="wrong")
         with patch.object(repair, "layout", return_value=(None, self.rows, self.root)), \

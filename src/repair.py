@@ -90,7 +90,7 @@ def config(path):
     return file
 
 
-def boot(disk, expected):
+def boot(disk, expected, quiet=False):
     from simulation import layer, machine, accelerator, Monitor
     with disk.open("rb") as stream, layer(disk.stat().st_size) as overlay, \
             machine(stream.fileno(), overlay, accelerator(), False) as proc:
@@ -101,12 +101,15 @@ def boot(disk, expected):
             log = (log + base64.b64decode(data))[-262144:]
             clean = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", log)
             if b"emergency mode" in clean or b"Dependency failed for /boot" in clean:
+                if quiet:
+                    return False
                 print("启动失败", [line[:170] for line in clean.splitlines()
                                 if any(s in line for s in (b"/boot", b"emergency mode",
                                                           b"Timed out", b"FAILED", b"by-uuid"))][-10:])
                 return False
             if expected and b" login:" in clean and f"/boot {expected} ext4".encode() in clean:
-                print("已验证串口登录提示及实际挂载 /boot", expected, "ext4")
+                if not quiet:
+                    print("已验证串口登录提示及实际挂载 /boot", expected, "ext4")
                 return True
             time.sleep(2)
         raise RuntimeError("未取得完整串口证据，无法确认启动结果")
@@ -288,6 +291,50 @@ def case_menu(args, directory):
         print("  正在重新读取副本并复诊…")
 
 
+def simple_case(directory):
+    disk, rows, root = layout(directory)
+    data = read_config(disk, root)
+    report = diagnose(data, rows, root)
+    if report.status == "clear":
+        print("  本次检查   ·   启动设置未发现异常")
+        return 0
+    options = candidate_rows(data, rows, root)
+    if len(options) != 1:
+        print("  测试系统的启动设置可能有问题。暂时无法自动修复。")
+        return 0
+    try:
+        check_kernel(disk, options[0])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("  测试系统可能无法启动。暂时无法自动修复。")
+        return 0
+    print("  本次检查   ·   启动设置异常\n\n    •  测试系统可能无法正常启动。\n\n  要修复这个副本吗？")
+    print("  [1] 修复   [2] 不修复", flush=True)
+    if input().strip() != "1":
+        audit(directory, "repair-cancelled", data, data)
+        print("  未做更改。")
+        return 0
+    request = argparse.Namespace(uuid=options[0]["uuid"], rollback=False, verify=False,
+                                 apply=True, case=directory.name, simple=True)
+    try:
+        run(request, directory, expected=(disk, rows, root, data))
+        disk, rows, root = layout(directory)
+        updated = read_config(disk, root)
+        if diagnose(updated, rows, root).status != "clear":
+            raise ValueError("复诊未通过")
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        print("  未能确认修复成功。")
+        return 0
+    print("  启动设置已修复，正在检查测试系统能否启动。", flush=True)
+    try:
+        ok = boot(disk, request.uuid, quiet=True)
+        audit(directory, "verified" if ok else "boot-failed", updated, updated)
+        print("  测试系统已能正常启动。" if ok else "  测试系统仍未能正常启动。")
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        audit(directory, "verification-incomplete", updated, updated)
+        print("  暂时无法确认测试系统能否启动。")
+    return 0
+
+
 def run(args, directory, expected=None):
     disk, rows, root = layout(directory)
     image = disk.stat()
@@ -330,20 +377,27 @@ def run(args, directory, expected=None):
         action = "repair"
     else:
         return 0 if report.status == "clear" else 1
-    diff = difflib.unified_diff(before.decode().splitlines(), after.decode().splitlines(),
-                                "etc/fstab", "etc/fstab", lineterm="")
-    for line in diff:
-        print("".join(c if c.isprintable() or c == "\t" else "?" for c in line))
-    if not args.apply:
-        print("仅预览。加 --apply 后确认写入副本。")
-        return 0
-    if input("输入实验名确认写入副本 " + args.case + " > ") != args.case:
-        audit(directory, action + "-cancelled", before, after)
-        raise ValueError("取消写入")
+    simple = getattr(args, "simple", False)
+    if simple and (expected is None or action != "repair" or not args.apply):
+        raise ValueError("缺少修复确认")
+    if not simple:
+        diff = difflib.unified_diff(before.decode().splitlines(), after.decode().splitlines(),
+                                    "etc/fstab", "etc/fstab", lineterm="")
+        for line in diff:
+            print("".join(c if c.isprintable() or c == "\t" else "?" for c in line))
+        if not args.apply:
+            print("仅预览。加 --apply 后确认写入副本。")
+            return 0
+        confirmed = input("输入实验名确认写入副本 " + args.case + " > ") == args.case
+        if not confirmed:
+            audit(directory, action + "-cancelled", before, after)
+            raise ValueError("取消写入")
     if not os.path.samestat(image, disk.stat()) or layout(directory) != (disk, rows, root):
         raise ValueError("分区已变化")
     if not args.rollback or action == "inject":
-        print("备份", backup(directory, before, after))
+        saved = backup(directory, before, after)
+        if not simple:
+            print("备份", saved)
     audit(directory, action + "-begin", before, after)
     try:
         with mounted(disk, root, True) as path:
@@ -354,7 +408,8 @@ def run(args, directory, expected=None):
         audit(directory, action + "-incomplete", before, after)
         raise
     audit(directory, action, before, after)
-    print("写后回读一致 ·", diagnose(after, rows, root).summary)
+    if not simple:
+        print("写后回读一致 ·", diagnose(after, rows, root).summary)
     return 0
 
 
@@ -362,7 +417,8 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="syst repair", description="仅处理受信实验副本的 /boot UUID")
     parser.add_argument("--case", required=True, help="实验副本名")
     action = parser.add_mutually_exclusive_group()
-    action.add_argument("--demo", action="store_true", help="进入 demo 副本交互演示")
+    action.add_argument("--simple", action="store_true", help=argparse.SUPPRESS)
+    action.add_argument("--demo", action="store_true", help="专业模式 · 进入 demo 副本交互演示")
     action.add_argument("--source-uuid", help="核对来源根分区后进入副本交互")
     action.add_argument("--uuid", help="手动指定 /boot 文件系统 UUID")
     action.add_argument("--rollback", action="store_true", help="恢复故障配置")
@@ -374,10 +430,15 @@ def main(argv):
     if sys.platform != "linux":
         parser.error("仅支持 Linux 实验环境")
     if os.geteuid():
-        return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "repair", *argv])
+        command = ["sudo", "--", "/usr/local/bin/syst", "repair", *argv]
+        if args.simple:
+            return subprocess.call(command, stderr=subprocess.DEVNULL)
+        return subprocess.call(command)
     os.umask(0o077)
     directory = case_path(args.case)
     with locked_case(directory):
+        if args.simple:
+            return simple_case(directory)
         if args.demo or args.source_uuid:
             return case_menu(args, directory)
         return run(args, directory)

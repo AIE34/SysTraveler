@@ -7,9 +7,9 @@
 <text x="42" y="45" text-anchor="start" font-size="31" font-weight="700" fill="white">SysTraveler   /   系统架构与救援路径</text>
 <text x="42" y="81" text-anchor="start" font-size="21" font-weight="400" fill="#d3e5fa">从 BIOS / UEFI 启动外置盘中的 openEuler，进入 CLI。首版在 VMware 双盘环境验证。</text>
 <text x="1270" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#79e5d4">01   /   02</text>
-<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v1.6.1    架构</text>
+<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v1.7.0    架构</text>
 <rect x="385" y="128" width="670" height="60" rx="14" fill="#204661"/>
-<text x="720" y="166" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">启动任务   ·   默认只读，建立审计记录</text>
+<text x="720" y="166" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">选择模式   ·   用户模式自动检查   /   专业模式按需探测</text>
 <path d="M720 188V209" stroke="#50677d" stroke-width="2.3" fill="none"  />
 <path d="M366 209H1074" stroke="#50677d" stroke-width="2.3" fill="none"  />
 <path d="M366 209V227" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
@@ -52,7 +52,7 @@
 <text x="366" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">可用能力清单   →   详见图 02</text>
 <text x="366" y="544" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">断网仍保留规则与菜单，推理服务按需启动</text>
 <rect x="749" y="478" width="650" height="84" rx="14" fill="#ffebc9"/>
-<text x="1074" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">首屏选择系统盘   ·   根分区是否唯一且可确认？</text>
+<text x="1074" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">选择目标系统   ·   根分区是否唯一且可确认？</text>
 <text x="1074" y="544" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">核对 UUID、设备拓扑、挂载点与占用状态</text>
 <path d="M366 562V584H22V1038H157" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" stroke-dasharray="7 5"/>
 <path d="M1074 562V600H530V635" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
@@ -61,7 +61,7 @@
 <text x="1334" y="603" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">否</text>
 <rect x="50" y="638" width="960" height="84" rx="14" fill="#dceafa"/>
 <text x="530" y="674" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">选择检测模式   ·   目标是当前运行的系统吗？</text>
-<text x="530" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">先给出初诊，再按需深入探测、修复副本并复诊。首页另设故障演示。</text>
+<text x="530" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">先给出初诊，再按需深入探测、修复副本并复诊。仅专业模式可注入故障。</text>
 <rect x="1067" y="638" width="330" height="84" rx="14" fill="#fbe0df"/>
 <text x="1232" y="674" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">身份冲突或设备占用</text>
 <text x="1232" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">停止写入，提示重新选择</text>

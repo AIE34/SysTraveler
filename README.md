@@ -1,6 +1,6 @@
 # SysTraveler · 系统旅人
 
-**v1.4.0 · 隔离虚拟启动** 采样本机资源，定位系统并检查离线 Linux 证据。不挂载、修改或修复目标盘。
+**v1.5.0 · 只读 Skill 框架** 采样本机资源，定位系统并检查离线 Linux 证据。不挂载、修改或修复目标盘。
 
 [更新日志](CHANGELOG.md)
 
@@ -13,6 +13,7 @@ syst start         # 启动后台监测
 syst               # 交互选择，Q 只退出界面
 syst host          # 主机详情
 syst scan          # 即时扫描
+syst skills        # 查看内置检测能力
 syst observe       # 本机采样 180 秒，每 15 秒一次
 syst --json        # 结构化结果
 syst status        # 服务状态
@@ -39,6 +40,8 @@ Linux 支持未挂载的 ext2/3/4、已只读挂载的 ext 和 XFS。Windows 目
 VMware 客机只显示自身可见的设备。Windows 宿主机可在仓库目录用 `python -I src host` 查看显示适配器，`python -I src scan` 定位宿主卷和 VMware 配置。显示适配器清单不代表推理能力。
 
 ## 状态评估
+
+每种模式自动运行适用的检测 Skill。`syst skills --json` 列出证据来源和支持的模式。评估报告中的 `skills` 区分风险、线索、证据不足和已核对。挂载引用无匹配时先核对原机磁盘是否齐全。
 
 ```sh
 syst observe --duration 180 --interval 15 --json > live.json

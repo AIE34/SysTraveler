@@ -3,6 +3,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from skills import FREE_LIMIT, REGISTRY
 from storage import EXT, debug_read, recheck
 from targets import regular
 
@@ -50,39 +51,30 @@ def filesystem(text, report):
         count = fields.get(item[:-1].capitalize() + " count", "")
         free = fields.get("Free " + item, "")
         if count.isdigit() and free.isdigit() and 0 <= int(free) <= int(count) and int(count):
-            pct = 100 * int(free) / int(count)
-            facts["free_" + item + "_pct"] = round(pct, 2)
-            if pct < 5:
+            pct = round(100 * int(free) / int(count), 2)
+            facts["free_" + item + "_pct"] = pct
+            if pct < FREE_LIMIT:
                 report["risks"].append(f"空闲{label}不足 5%（含保留空间）")
         else:
             report["gaps"].append(label + " 用量未知")
 
 
-def mounts(text, rows, report):
-    for number, line in enumerate(text.splitlines(), 1):
-        parts = line.partition("#")[0].split()
-        if not parts:
+def apply_skills(text, rows, report):
+    mode = report.get("mode", "offline")
+    results = REGISTRY.run(mode, fstab=text, rows=rows, target=report["target"],
+                           local=mode == "local_static", filesystem=report.get("filesystem", {}))
+    report["skills"] = results
+    for result in results:
+        if result["id"] != "fstab.references":
             continue
-        if len(parts) < 4:
-            report["risks"].append(f"fstab 第 {number} 行字段不完整")
-            continue
-        key, _, uid = parts[0].partition("=")
-        if key not in ("UUID", "PARTUUID", "LABEL", "PARTLABEL") or not uid or not rows:
-            report["gaps"].append(f"fstab 第 {number} 行未核对设备")
-            continue
-        normalize = str.lower if key.endswith("UUID") else str
-        hits = [r for r in rows if normalize(r.get(key.lower(), "")) == normalize(uid)]
-        report["mount_checks"].append({"line": number, "mount": parts[1],
-                                       "matches": [r["path"] for r in hits]})
-        optional = bool({"nofail", "noauto"} & set(parts[3].split(",")))
-        if len(hits) != 1 or (hits[0]["protected"] and report.get("mode") != "local_static") or (
-                parts[1] == "/" and hits[0]["path"] != report["target"]):
-            why = "当前未发现" if not hits else "标识重复、受保护或根设备不符"
-            msg = f"fstab 第 {number} 行 {parts[1]} · {why}"
-            if optional:
-                report["gaps"].append(msg + "（可选挂载）")
-            else:
-                report["risks"].append(msg + "，请核对原机存储拓扑")
+        for item in result["evidence"]:
+            report["mount_checks"].append(item)
+            if not item["issue"]:
+                continue
+            msg = f"fstab 第 {item['line']} 行 {item['mount']} · {item['issue']}"
+            if item["optional"]:
+                msg += "（可选挂载）"
+            report["risks" if item["status"] == "risk" else "gaps"].append(msg)
 
 
 def assess(row, rows):
@@ -121,6 +113,7 @@ def local_static(row, rows):
 
 
 def collect(report, rows, read):
+    fstab = None
     for name in ("etc/fstab", *LOGS):
         try:
             text = read(name)
@@ -131,7 +124,7 @@ def collect(report, rows, read):
             continue
         report["sources"].append(name)
         if name == "etc/fstab":
-            mounts(text, rows, report)
+            fstab = text
             continue
         groups = {}
         for line in text.splitlines():
@@ -148,7 +141,10 @@ def collect(report, rows, read):
                 entry["count"] += 1
                 entry["last"] = stamp[1] if stamp else "时间未知"
         report["history"].extend(groups.values())
+    apply_skills(fstab, rows, report)
     clear = "未见明确静态异常" if report["mode"] == "local_static" else "未见明确异常，启动能力未知"
     report["assessment"] = ("发现静态风险" if report["risks"] else
-                            "发现历史异常线索" if report["history"] else clear)
+                            "发现历史异常线索" if report["history"] else
+                            "证据不足，需进一步核对" if any(
+                                s["status"] in ("unknown", "clue") for s in report["skills"]) else clear)
     return report

@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from observe import INTERVAL, WINDOW
+from skills import REGISTRY
 from storage import discover, inventory, recheck, EXT
 
 QEMU = next((p for p in ("/usr/bin/qemu-system-x86_64", "/usr/bin/qemu-kvm")
@@ -226,7 +227,8 @@ def session(proc, overlay):
         stage = max(stage, evidence(serial))
         if refresh:
             stats = monitor.query("query-blockstats")[0]["stats"]
-            print("  启动证据  " + (STAGES[stage-1][1] if stage else "等待串口启动证据"))
+            for finding in REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None):
+                print("  启动证据  " + finding["summary"] + " · " + finding["next_check"])
             print(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
                   f"  覆盖层 {os.fstat(overlay).st_blocks/2048:.1f} MiB")
             if samples:

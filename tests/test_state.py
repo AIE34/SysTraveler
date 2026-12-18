@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from observe import RollingSampler, observe, pressure, sample, summarize
-from offline import assess, filesystem, mounts
+from offline import apply_skills, assess, filesystem
 from service import response
 
 
@@ -51,7 +51,7 @@ class StateTests(unittest.TestCase):
 
     def test_mounts(self):
         report = dict(risks=[], gaps=[], mount_checks=[], target="/dev/a")
-        mounts("LABEL=base / ext4 defaults\nUUID=no /data ext4 defaults\n"
+        apply_skills("LABEL=base / ext4 defaults\nUUID=no /data ext4 defaults\n"
                "UUID=optional /tmp ext4 nofail", [dict(label="base", path="/dev/a", protected=False)], report)
         self.assertEqual(len(report["risks"]), 1)
         self.assertEqual(len(report["gaps"]), 1)

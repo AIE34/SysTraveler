@@ -89,7 +89,7 @@
 <path d="M200 872H880" stroke="#50677d" stroke-width="2.3" fill="none"  />
 <path d="M540 872V889" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="70" y="892" width="940" height="60" rx="14" fill="#204661"/>
-<text x="540" y="930" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">后续规划   /   过滤 Skill   ·   架构、发行版、访问方式、依赖与权限</text>
+<text x="540" y="930" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">只读 Skill   ·   按模式核对挂载、容量、资源与启动证据</text>
 <path d="M540 952V966H390V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <path d="M540 966H1050V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="160" y="996" width="460" height="84" rx="14" fill="#eae3fc"/>

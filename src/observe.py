@@ -7,6 +7,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from skills import REGISTRY
+
 
 def linux_snapshot():
     fields = Path("/proc/stat").read_text().splitlines()[0].split()
@@ -115,6 +117,7 @@ def observe(duration=180, interval=INTERVAL, progress=None):
         prev = curr
     report["summary"] = summarize(rows)
     report["signals"] = pressure(rows)
+    report["skills"] = REGISTRY.run("live", samples=rows, signals=report["signals"])
     return report
 
 
@@ -180,6 +183,7 @@ class RollingSampler:
         for row in rows:
             elapsed += row["elapsed_s"]
             row["elapsed_s"] = round(elapsed, 2)
+        signals = pressure(rows) if rows else []
         return {"samples": rows, "warning": error,
                 "summary": summarize(rows) if rows else {},
-                "signals": pressure(rows) if rows else []}
+                "signals": signals, "skills": REGISTRY.run("live", samples=rows, signals=signals)}

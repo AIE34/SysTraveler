@@ -10,11 +10,12 @@ import unicodedata
 
 from host import sense, windows_graphics
 from observe import INTERVAL, WINDOW, RollingSampler
+from skills import REGISTRY
 from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -226,6 +227,14 @@ def live(duration, interval, machine=False):
         show_summary(result)
 
 
+def show_findings(result):
+    labels = {"clear": "已核对", "clue": "线索", "risk": "风险", "unknown": "证据不足"}
+    for finding in result.get("skills", []):
+        field(finding["name"], labels[finding["status"]] + " · " + finding["summary"])
+        if finding["next_check"]:
+            field("下一步", finding["next_check"])
+
+
 def show_summary(result):
     print("  指标                 最低      平均      最高    首末差")
     for name, stats in result["summary"].items():
@@ -233,8 +242,7 @@ def show_summary(result):
               f" {stats['max']:9.2f} {stats['delta']:+9.2f}")
     for signal in result["signals"]:
         field(signal["kind"], f"{signal['metric']} ≥ {signal['threshold_pct']}% · 最长约 {signal['longest_s']} 秒")
-    if not result["signals"]:
-        print("  观察窗口内未触发资源高值提示。")
+    show_findings(result)
 
 
 def read_offline(row):
@@ -255,8 +263,11 @@ def offline_report(result, machine=False):
           "启动能力未知，无法读取离线系统的实时 CPU 和内存")
     for key, value in result["filesystem"].items():
         field(key, str(value))
+    show_findings(result)
     for check in result["mount_checks"]:
-        field("挂载引用", check["mount"] + " → " + (", ".join(check["matches"]) or "未匹配"))
+        label = "未核验" if check.get("status") == "unknown" else "未匹配"
+        field(f"fstab L{check['line']}", f"{check['mount']}  {check.get('reference', '')} → "
+              + (", ".join(check["matches"]) or label))
     field("已读", ", ".join(result["sources"]) or "无可读文本")
     for risk in result["risks"]:
         field("风险", risk)
@@ -432,7 +443,7 @@ def interactive(search):
 def main():
     parser = argparse.ArgumentParser(prog="syst", description="只读主机感知与系统定位")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
-    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 服务管理")
+    parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
@@ -447,6 +458,16 @@ def main():
         return launch(args.virtual_session)
     if args.page != "observe" and (args.duration is not None or args.interval is not None):
         parser.error("采样参数仅用于 observe")
+    if args.page == "skills":
+        if args.target or args.search or args.check_tls or args.serve:
+            parser.error("skills 仅支持 --json")
+        if args.json:
+            print(json.dumps(REGISTRY.catalog(), ensure_ascii=False, indent=2))
+        else:
+            heading("Skill 清单 · 只读检测")
+            for skill in REGISTRY.catalog():
+                field(skill["id"], skill["name"] + " · " + " / ".join(skill["modes"]))
+        return 0
     if args.page in ("observe", "assess"):
         if args.search or args.check_tls:
             parser.error("状态检查不接受搜索或联网参数")

@@ -198,6 +198,12 @@ def audit(directory, action, before, after, **details):
                               before=digest(before), after=digest(after), **details)), file=out)
         out.flush()
         os.fsync(out.fileno())
+    if not action.endswith("-begin"):
+        from reports import export
+        try:
+            export(directory)
+        except (OSError, ValueError):
+            print("  记录已保存，报告稍后可重新生成。", file=sys.stderr)
 
 
 def backup(directory, before, after):

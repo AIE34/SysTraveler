@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -789,6 +789,9 @@ def interactive(search):
 
 
 def main():
+    if sys.argv[1:2] == ["report"]:
+        from reports import main as report_main
+        return report_main(sys.argv[2:])
     if sys.argv[1:2] == ["lab"]:
         from labdisk import main as lab_main
         return lab_main(sys.argv[2:])

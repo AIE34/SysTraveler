@@ -167,9 +167,9 @@ class Monitor:
         raise RuntimeError("QMP 查询超时")
 
 @contextmanager
-def open_target(row):
+def open_target(row, *, write=False):
     disk = target_disk(row, discover(inventory()))
-    fd = os.open(disk["path"], os.O_RDONLY | os.O_EXCL | os.O_NOFOLLOW)
+    fd = os.open(disk["path"], (os.O_RDWR if write else os.O_RDONLY) | os.O_EXCL | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
         number = f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
@@ -208,7 +208,7 @@ def session(proc, overlay):
     serial = b""
     signals = set()
     stage = 0
-    print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 返回即停止并丢弃写入")
+    print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 退出采样后丢弃本次启动的写入")
     print("  指标为救援机上 QEMU 进程的开销，不能推断原机负载。")
     refresh = True
     while True:
@@ -263,20 +263,28 @@ def launch(token):
     row = matches[0]
     if reason(row):
         raise ValueError(reason(row))
+    from workspace import enter
+    return enter(row, token)
+
+
+def sample(row=None, disk=None):
     if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 1536*1024:
         raise ValueError("可用内存不足 1.5 GiB")
     accel = accelerator()
     print(f"  BIOS · {accel.upper()} · 仅验证模拟环境中的启动表现")
-    with open_target(row) as (base, size), layer(size) as overlay:
-        with machine(base, overlay, accel) as proc:
-            result = session(proc, overlay)
+    from contextlib import nullcontext
+    with (disk.open("rb") if disk else nullcontext()) as stream:
+        source = nullcontext((stream.fileno(), disk.stat().st_size)) if disk else open_target(row)
+        with source as (base, size), layer(size) as overlay:
+            with machine(base, overlay, accel, disk is None) as proc:
+                result = session(proc, overlay)
     print("  已停止虚拟机并释放临时覆盖层。")
     return 10 if result == "q" else 0
 
 
 def simulate(row):
-    print("  将只读打开整盘", ascii(row["disk"]), "并在隔离环境启动，所有写入随退出丢弃。")
-    if input("  授权读取整盘并启动虚拟机？[y/N] ").strip().lower() != "y":
+    print("  模拟启动 ·", ascii(row["disk"]))
+    if input("  [1] 进入   [0] 返回 > ").strip().lower() not in ("1", "y"):
         return "0"
     token = identity(row)
     if os.geteuid() == 0:

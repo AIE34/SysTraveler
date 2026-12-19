@@ -32,3 +32,5 @@ syst
 
 
 `labdisk.py` 只操作已登记的 VMware Ubuntu 盘。复核整盘身份与备份，只有确认后才改动挂载配置。
+
+`workspace.py` 管理模拟系统的持久副本、检测、故障实验、快照和覆盖。实时采样通过 `simulation.py` 在临时写层启动。

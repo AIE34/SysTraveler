@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.7.4"
+VERSION = "1.8.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -564,21 +564,9 @@ def open_case(row, entry="4"):
     if not target.get("uuid") or not target.get("partuuid") or is_current(target):
         print("  仅限离线系统。")
         return
-    if entry in ("4", "5"):
-        from simulation import identity
-        from labdisk import main as lab_main
-        action = "inject" if entry == "5" else select_item("修复与启动", [
-            ("修复故障", "repair"), ("测试启动", "verify"), ("管理副本", "copy")])
-        if not action:
-            return
-        if action != "copy":
-            lab_main([action, identity(target)])
-            return
-    from repair import main as repair_main
-    code = repair_main(["--choose", "--source-uuid=" + target["uuid"],
-                        "--source-partuuid=" + target["partuuid"], "--entry=" + entry])
-    if code == 10:
-        return "q"
+    from simulation import identity
+    from labdisk import main as lab_main
+    lab_main(["inject" if entry == "5" else "repair", identity(target)])
 
 
 def results(row, mode):
@@ -660,9 +648,8 @@ def detection(row):
         available = (sys.platform == "linux" and not is_current(row)
                      and row.get("uuid") and row.get("partuuid") and row.get("selectable"))
         if available:
-            print("  写入前需确认")
-            print("  [4] 修复与启动   [5] 注入故障")
-            print("  副本   [6] 保存快照   [7] 回滚快照")
+            print("  原盘 · 写入前需确认")
+            print("  [4] 修复故障   [5] 注入故障")
         else:
             print("  当前系统仅可检查")
         print("  [8] 主机信息   [0] 重选系统   [Q] 退出")
@@ -671,7 +658,7 @@ def detection(row):
             return key
         if key == "8":
             show_host_page(local_host())
-        elif available and key in ("4", "5", "6", "7"):
+        elif available and key in ("4", "5"):
             if open_case(row, key) == "q":
                 return "q"
         elif key in choices and not choices[key][2]:

@@ -51,13 +51,13 @@ def run(select, action):
         if case:
             return migrate.main(["restore", bundle, "--case", case])
     if action == "boot":
-        from simulation import sample
+        from guest import sample
         case = select("试启动独立副本", choices(CASES, "disk.raw"))
         if case:
             folder = case_path(case)
             with locked_case(folder):
-                disk, _, _ = layout(folder)
-                return sample(disk=disk)
+                disk, _, root = layout(folder)
+                return sample(disk, root)
     if action == "check":
         return installer.main(["--check"])
     if action == "install":

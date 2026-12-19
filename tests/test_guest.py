@@ -21,3 +21,49 @@ class GuestTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 setup(root, "x")
             self.assertEqual((system / "syst-sample.sh").read_text(), "user")
+
+    def test_unified_and_cleanup(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import guest
+        closed = []
+        @contextmanager
+        def stage(disk, root):
+            try:
+                yield "temporary", "token"
+            finally:
+                closed.append(True)
+        with patch("guest.temporary", stage), patch("simulation.sample", return_value=10) as run:
+            self.assertEqual(guest.sample("copy", {}), 10)
+            run.assert_called_once_with(disk="temporary", token="token")
+            self.assertEqual(closed, [True])
+
+    def test_fallback_only_during_preparation(self):
+        from unittest.mock import patch
+        import guest
+        with (patch("guest.temporary", side_effect=ValueError("space")),
+              patch("sys.stdout"), patch("simulation.sample") as run):
+            guest.sample("copy", {})
+            run.assert_called_once_with(disk="copy")
+
+    def test_workspace_first_option_uses_guest(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch, Mock
+        import io
+        import workspace as w
+        folder = w.lab.LAB / "simulation"
+        disk = Mock()
+        disk.stat.return_value.st_size = 42
+        root = dict(uuid="x", partuuid="p")
+        binding = dict(root, partitions=["p"], size=42)
+        with (patch("os.umask"), patch("labdisk.registration", return_value=binding),
+              patch("labdisk.inspect_target"), patch.object(w, "locked_case", return_value=nullcontext()),
+              patch.object(w, "prepare", return_value=folder),
+              patch.object(w, "layout", return_value=(disk, [root], root)),
+              patch("repair.layout", return_value=(disk, [root], root)),
+              patch("guest.sample", return_value=0) as sample,
+              patch("builtins.input", side_effect=["1", "0"]),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            self.assertEqual(w.enter(dict(disk="test"), "token"), 0)
+            sample.assert_called_once_with(disk, root)
+            self.assertNotIn("[9]", out.getvalue())

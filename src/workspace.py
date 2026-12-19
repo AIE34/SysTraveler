@@ -209,7 +209,7 @@ def enter(row, token):
                         sorted(p.lower() for p in binding["partitions"]) and
                         disk.stat().st_size == binding["size"], "副本与原盘不匹配")
             print("\n  模拟系统 ·", row["disk"], "的副本")
-            print("  [1] 实时采样   [2] 离线检测   [9] 客机内部采样")
+            print("  [1] 实时采样   [2] 离线检测")
             print("  [3] 注入故障   [4] 修复故障")
             print("  [5] 保存快照   [6] 回滚快照")
             print("  [7] 覆盖原盘   [8] 仅应用修复   [0] 返回   [Q] 退出")
@@ -220,14 +220,14 @@ def enter(row, token):
                 context = WorkspaceTarget(work, binding, token, disk, rows, root)
                 actions = {"1": "simulation.sample", "2": "verify.offline",
                            "3": "experiment.inject", "5": "snapshot.save",
-                           "6": "snapshot.restore", "7": "disk.publish", "8": "disk.apply", "9": "simulation.guest"}
+                           "6": "snapshot.restore", "7": "disk.publish", "8": "disk.apply"}
                 if key == "4":
                     from treatment import on_copy
                     on_copy(work, disk, rows, root, mode="workspace")
                     key = "2"
                 if key in actions:
                     result = REGISTRY.invoke(actions[key], "workspace", context=context)
-                    if key in ("1", "9") and result == 10:
+                    if key == "1" and result == 10:
                         return 10
             except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 print("  操作未完成 ·", str(exc) if str(exc).isprintable() else ascii(exc))

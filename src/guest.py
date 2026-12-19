@@ -1,5 +1,5 @@
 """Collect only numeric guest metrics from a disposable systemd copy."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
 import secrets
@@ -68,7 +68,12 @@ def temporary(disk, root):
         yield target, token
 
 
-def sample(ctx):
-    from simulation import sample
-    with temporary(ctx.disk, ctx.root) as (target, token):
-        return sample(disk=target, token=token)
+def sample(disk, root):
+    from simulation import sample as launch
+    with ExitStack() as cleanup:
+        try:
+            target, token = cleanup.enter_context(temporary(disk, root))
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            print("  无法准备内部采样，仅显示虚拟机运行开销。", str(exc) if isinstance(exc, ValueError) else "")
+            return launch(disk=disk)
+        return launch(disk=target, token=token)

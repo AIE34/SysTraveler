@@ -212,7 +212,7 @@ def session(proc, overlay, token=None):
     signals = set()
     stage = 0
     print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 退出采样后丢弃本次启动的写入")
-    print("  指标为救援机上 QEMU 进程的开销，不能推断原机负载。")
+    print("  实时采样 · 模拟系统" if token else "  仅显示虚拟机运行开销，无法读取系统内部数据。")
     refresh = True
     while True:
         now, used, rss = resources(proc.pid)
@@ -234,6 +234,7 @@ def session(proc, overlay, token=None):
             packet = tail + block
             stats = parse(packet, token)
             if stats:
+                refresh = refresh or not guest_samples
                 guest_samples.append((now, stats))
             tail = packet.rsplit(b":END", 1)[-1][-100:]
         while guest_samples and guest_samples[0][0] <= now - WINDOW:
@@ -248,15 +249,15 @@ def session(proc, overlay, token=None):
                 print("  串口线索  " + "、".join(sorted(signals)) + " · 仅限当前模拟会话")
             print(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
                   f"  覆盖层 {os.fstat(overlay).st_blocks/2048:.1f} MiB")
-            if guest_samples:
+            if guest_samples and now - guest_samples[-1][0] <= 3 * INTERVAL:
                 stamp, (cpu_pct, mem, processes, failed) = guest_samples[-1]
-                print(f"  客机 CPU {cpu_pct}% · 内存 {mem}% · 进程 {processes} · 失败单元 {failed} · {int(now-stamp)} 秒前")
+                print(f"  模拟系统 CPU {cpu_pct}% · 内存 {mem}% · 进程 {processes} · 异常服务 {failed} · {int(now-stamp)} 秒前")
             elif token:
-                print("  等待客机服务启动和首个样本。")
-            if samples:
-                print(f"  QEMU CPU {samples[-1][1]:.1f}%（单核基准）  驻留内存 {samples[-1][2]:.1f} MiB"
+                print("  暂未收到系统数据，仅显示虚拟机运行开销。" if samples else "  等待模拟系统启动…")
+            if samples and (not guest_samples or now - guest_samples[-1][0] > 3 * INTERVAL):
+                print(f"  虚拟机进程 CPU {samples[-1][1]:.1f}%（单核基准）  驻留内存 {samples[-1][2]:.1f} MiB"
                       f"  {len(samples)} 个样本  CPU 峰值 {max(x[1] for x in samples):.1f}%")
-            else:
+            elif not token:
                 print(f"  等待首个 {INTERVAL} 秒样本")
             print("  [1] 查看实时结果   [0] 停止并返回   [Q] 停止并退出\n  traveler > ", end="", flush=True)
         refresh = False

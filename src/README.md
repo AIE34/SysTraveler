@@ -33,3 +33,5 @@ syst
 `workspace.py` 管理模拟系统的持久副本、检测、故障实验、快照和覆盖。实时采样通过 `simulation.py` 在临时写层启动。
 
 `remedies.py` 根据现有配置提出修复方案。`treatment.py` 管理备份、确认、复查和失败恢复。`skills/operations.py` 注册操作及适用范围。
+
+`migrate.py` 使用根分区内的用户文件和配置清单生成私有迁移包。`installer.py` 需要 Linux x86_64、QEMU、setpriv、openssl、cpio 和 util-linux。预留 9 GiB 空间和至少 2 GiB 可用内存，安装器只获得校验过的只读 ISO 和新建的虚拟盘。

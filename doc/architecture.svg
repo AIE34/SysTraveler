@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="2160" viewBox="0 0 1440 2160" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="2286" viewBox="0 0 1440 2286" role="img" aria-labelledby="title desc">
 <title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">先锁定系统盘，再选择本机采样或离线评估。支持隔离虚拟启动，支持已登记实验盘修复。</desc>
 <defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#50677d"/></marker></defs>
 <g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
-<rect x="0" y="0" width="1440" height="2160" rx="0" fill="#f8fafc"/>
+<rect x="0" y="0" width="1440" height="2286" rx="0" fill="#f8fafc"/>
 <rect x="0" y="0" width="1440" height="104" rx="0" fill="#122b43"/>
 <text x="42" y="45" text-anchor="start" font-size="31" font-weight="700" fill="white">SysTraveler   /   系统架构与救援路径</text>
 <text x="42" y="81" text-anchor="start" font-size="21" font-weight="400" fill="#d3e5fa">从 BIOS / UEFI 启动外置盘中的 openEuler，进入 CLI。首版在 VMware 双盘环境验证。</text>
 <text x="1270" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#79e5d4">01   /   02</text>
-<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v1.10.0    架构</text>
+<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v1.11.0    架构</text>
 <rect x="385" y="128" width="670" height="60" rx="14" fill="#204661"/>
 <text x="720" y="166" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">选择模式   ·   用户模式自动检查   /   专业模式按需探测</text>
 <path d="M720 188V209" stroke="#50677d" stroke-width="2.3" fill="none"  />
@@ -166,7 +166,7 @@
 <path d="M369 1858h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
 <rect x="394" y="1800" width="308" height="116" rx="12" fill="#d2f1e9"/>
 <text x="548" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#076455">实时采样 / 离线检测</text>
-<text x="548" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">隔离启动 · 采集运行指标</text>
+<text x="548" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">客机指标与 QEMU 开销分列</text>
 <text x="548" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">停机后检查配置和日志</text>
 <path d="M705 1858h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
 <rect x="730" y="1800" width="308" height="116" rx="12" fill="#eae3fb"/>
@@ -175,11 +175,22 @@
 <text x="884" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">原盘不随副本变化</text>
 <path d="M1041 1858h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
 <rect x="1066" y="1800" width="308" height="116" rx="12" fill="#ffebc9"/>
-<text x="1220" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#844508">可选 · 覆盖原盘</text>
+<text x="1220" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#844508">可选 · 应用到原盘</text>
 <text x="1220" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">核对原盘 → 备份 → 确认</text>
-<text x="1220" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">整盘写入并校验</text>
-<rect x="38" y="1960" width="1364" height="48" rx="14" fill="#e3eaf2"/>
-<text x="720" y="1991" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">所有出口写入审计报告   ·   不自动重放写操作   ·   灰色含扩展路径   ·   虚线表示能力输入或补采循环</text>
+<text x="1220" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">单项修复或整盘覆盖</text>
+<rect x="38" y="1958" width="436" height="104" rx="14" fill="#d2f1e9"/>
+<text x="256" y="1998" text-anchor="middle" font-size="22" font-weight="700" fill="#076455">资料迁移</text>
+<text x="256" y="2033" text-anchor="middle" font-size="19" fill="#2d4358">导出用户文件与配置清单，逐项校验</text>
+<path d="M477 2010h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="502" y="1958" width="436" height="104" rx="14" fill="#eae3fb"/>
+<text x="720" y="1998" text-anchor="middle" font-size="22" font-weight="700" fill="#5c408c">独立虚拟盘重装</text>
+<text x="720" y="2033" text-anchor="middle" font-size="19" fill="#2d4358">核对 ISO，离线安装，隔离试启动</text>
+<path d="M941 2010h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="966" y="1958" width="436" height="104" rx="14" fill="#ffebc9"/>
+<text x="1184" y="1998" text-anchor="middle" font-size="22" font-weight="700" fill="#844508">确认替换与恢复</text>
+<text x="1184" y="2033" text-anchor="middle" font-size="19" fill="#2d4358">保留旧盘，资料恢复到新目录</text>
+<rect x="38" y="2086" width="1364" height="48" rx="14" fill="#e3eaf2"/>
+<text x="720" y="2117" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">所有出口写入审计报告   ·   不自动重放写操作   ·   灰色含扩展路径   ·   虚线表示能力输入或补采循环</text>
 </g>
 </g>
 </svg>

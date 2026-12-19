@@ -31,3 +31,7 @@ sudo unshare -m python3 -I tests/prepare_labdisk.py <根分区> <根文件系统
 ## 数据迁移实验
 
 在救援机上执行 `sudo unshare -m python3 -I tests/migrate_image.py`。脚本只使用两个临时 ext4 镜像，完成迁移后重挂并校验摘要，另测跳过链接和拒绝被修改的迁移包。
+
+## 重装实验
+
+按 [介质清单](../catalog/README.md) 准备 ISO。执行 `sudo unshare -m python3 -I tests/install_image.py`，全程使用临时虚拟盘。先离线安装并验证串口登录，再构造含测试文档的旧系统副本，验证交换后旧盘摘要不变，随后恢复文件并重挂复核。此脚本不会使用现有实验副本作为覆盖目标。

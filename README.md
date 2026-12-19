@@ -1,6 +1,6 @@
 # SysTraveler · 系统旅人
 
-**v1.9.3 · 客机内部采样** 运行 `syst` 后选择模式。
+**v1.10.0 · 数据迁移** 运行 `syst` 后选择模式。
 
 两种模式共用目标定位、故障探测、方案筛选和授权后的自动修复与验证。
 
@@ -22,6 +22,7 @@ syst host          # 主机详情
 syst scan          # 即时扫描
 syst check         # 当前 Linux 快速初筛
 syst diagnose      # 启动耗时和失败单元详查
+syst migrate --help # 数据导出与恢复
 syst skills        # 查看检测与操作清单
 syst observe       # 本机采样 180 秒，每 15 秒一次
 syst --json        # 结构化结果
@@ -104,6 +105,12 @@ Linux 采样增加每个区间的 OOM 终止、换入换出页数和主缺页增
 ## 客机内部采样
 
 模拟系统按 **9** 在独立临时副本上采集客机内部数据。每 15 秒一次，仅接收本次会话的数值字段。需要 systemd、串口和额外磁盘空间，客机数据仅作诊断线索。
+
+## 数据迁移
+
+`syst migrate export rescue --case demo` 将根分区内 `/home` 普通文件及配置清单保存到救援机 `/var/lib/syst/transfers/rescue`。也可把 `--case demo` 换为 `--lab` 或 `--simulation`。用 `syst migrate verify rescue` 检查完整性，`syst migrate restore rescue --case 目标名` 恢复至独立副本 `/srv/syst-recovered-rescue`。
+
+迁移包可能含私钥，目录仅管理员可读，未加密。跳过符号链接、硬链接和特殊文件，独立用户分区需另行处理。恢复目录由管理员保管，未自动启用旧配置或恢复账号。
 
 ## 专业模式 · 模拟启动
 

@@ -27,3 +27,7 @@ sudo unshare -m python3 -I tests/prepare_labdisk.py <根分区> <根文件系统
 ## 独立故障盲测
 
 仅在已登记的救援机中，使用已安装的 1.9.0 运行 `sudo unshare -m python3 -I tests/blind_image.py`。脚本复制实验镜像到临时目录后独立构造七种异常，逐一检出、修复并重新挂载检查。最后在无网卡的 QEMU 临时写层等待串口登录提示。脚本自动确认只适用于临时镜像。
+
+## 数据迁移实验
+
+在救援机上执行 `sudo unshare -m python3 -I tests/migrate_image.py`。脚本只使用两个临时 ext4 镜像，完成迁移后重挂并校验摘要，另测跳过链接和拒绝被修改的迁移包。

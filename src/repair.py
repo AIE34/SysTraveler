@@ -531,10 +531,14 @@ def main(argv):
     action.add_argument("--uuid", help="手动指定 /boot 文件系统 UUID")
     action.add_argument("--rollback", action="store_true", help="恢复故障配置")
     action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
+    from remedies import INDEX
+    parser.add_argument("--skill", choices=["repair." + k for k in INDEX], help="只检查指定的修复项")
     parser.add_argument("--apply", action="store_true", help="确认后写入副本")
     parser.add_argument("--source-partuuid", help=argparse.SUPPRESS)
     parser.add_argument("--entry", choices=["4", "5", "6", "7"], help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.skill and not args.blind:
+        parser.error("--skill 仅用于 --blind")
     if (args.entry or args.source_partuuid) and not (args.choose and args.source_uuid and args.source_partuuid):
         parser.error("缺少所选系统的分区身份")
     if args.choose and (args.blind or args.demo or args.simple or args.uuid or args.rollback or args.verify or args.apply):
@@ -558,7 +562,7 @@ def main(argv):
     with locked_case(directory):
         if args.blind:
             from treatment import on_copy
-            on_copy(directory, *layout(directory), preview=not args.apply)
+            on_copy(directory, *layout(directory), preview=not args.apply, selected=args.skill)
             return 0
         if args.simple:
             return simple_case(directory)

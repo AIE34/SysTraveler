@@ -66,12 +66,5 @@ BY_KEY = {case.key: case for case in CASES}
 
 
 def inspect(read):
-    found = []
-    for case in CASES:
-        try:
-            text = read(case.path)
-        except OSError:
-            continue
-        if text and case.detects(text):
-            found.append(dict(key=case.key, label=case.label, path=case.path, symptom=case.symptom))
-    return found
+    from remedies import inspect as inspect_current
+    return inspect_current(read)

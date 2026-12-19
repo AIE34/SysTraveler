@@ -18,7 +18,7 @@ class SkillTests(unittest.TestCase):
                        lambda name: text if name == "etc/fstab" else None)
 
     def test_catalog_modes(self):
-        catalog = REGISTRY.catalog()
+        catalog = REGISTRY.catalog(detect_only=True)
         self.assertTrue(all(s["read_only"] and s["actions"] == ["detect"] for s in catalog))
         self.assertEqual([r["id"] for r in REGISTRY.run("local_static")], ["fstab.references"])
         self.assertEqual([r["id"] for r in REGISTRY.run("live")], ["host.pressure"])

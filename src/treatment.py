@@ -1,9 +1,12 @@
 """Plan, confirm and revalidate one change against a locked offline target."""
 from dataclasses import dataclass
 import os
+import re
 import subprocess
 
 from offline import directory_text
+from skills import REGISTRY
+from skills.operations import RepairTarget
 from remedies import INDEX, RULES, propose
 from repair import (atomic, audit, candidate_rows, diagnose, digest, mounted, plan,
                     private_file, sync_directory)
@@ -22,11 +25,15 @@ def target_id(root):
 
 
 def boot_change(data, rows, root, kernel):
+    report = diagnose(data, rows, root)
+    if not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence):
+        return None
     options = candidate_rows(data, rows, root)
     if len(options) != 1:
         return None
     boot = options[0]
-    if boot.get("protected") or not kernel(boot):
+    if (boot.get("protected") or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", boot["uuid"])
+            or not kernel(boot)):
         return None
     return plan(data, rows, root, boot["uuid"])[0]
 
@@ -73,7 +80,8 @@ def execute(folder, item, rows, root, access, kernel, approve, recheck):
     if item.target != target_id(root):
         raise ValueError("修复目标已变化")
     if not approve(item):
-        audit(folder, "repair-cancelled", item.before, item.before, skill=item.key)
+        audit(folder, "repair-cancelled", item.before, item.before,
+              skill="repair." + item.key, target=item.target)
         return False
     recheck()
     with access(False) as path:
@@ -105,23 +113,28 @@ def confirm(item, guided):
     rule = INDEX[item.key]
     if guided:
         print("  " + rule.symptom)
+        if item.key in ("keyboard", "logs", "hostname", "updates"):
+            print("  " + rule.explanation)
     else:
         print("  " + rule.label + " · /" + rule.path)
         print("  建议 · " + rule.explanation)
     for a, b in zip(item.before.splitlines(), item.after.splitlines()):
         if a != b:
             # Never print arbitrary original lines, which may contain credentials.
-            if not guided:
-                print("  修改后", ascii(b.decode())[:160])
+            if not guided and item.key != "clock":
+                print("  修改后", ascii(b.decode().split("#")[0])[:160])
             break
     print("  如复查失败，将尝试撤销本次修改。")
     return input("  [1] 修复   [0] 取消 > ").strip() == "1"
 
 
-def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False):
+def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False,
+        mode="registered", selected=None):
     available = []
     with access(False) as path:
         for rule in RULES:
+            if selected and selected != "repair." + rule.key:
+                continue
             result = evaluate(rule, path, rows, root, kernel)
             if result:
                 available.append(result)
@@ -144,8 +157,8 @@ def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False
         item = available[int(key)-1]
     else:
         item = available[0]
-    if execute(folder, item, rows, root, access, kernel,
-               lambda p: confirm(p, guided), recheck):
+    ctx = RepairTarget(mode, folder, rows, root, access, kernel, recheck, guided, item)
+    if REGISTRY.invoke("repair." + item.key, mode, context=ctx):
         print("  配置复查通过。实际效果仍需启动验证。")
         return item.key
     print("  未做更改。")
@@ -157,7 +170,7 @@ def has_kernel(path):
                for f in path.glob("vmlinuz-*"))
 
 
-def on_copy(folder, disk, rows, root, preview=False):
+def on_copy(folder, disk, rows, root, preview=False, mode="copy", selected=None):
     from repair import layout
     def kernel(row):
         with mounted(disk, row) as path:
@@ -169,4 +182,4 @@ def on_copy(folder, disk, rows, root, preview=False):
 
     print("  工作副本 ·", folder.name)
     return run(folder, rows, root, lambda write: mounted(disk, root, write),
-               kernel, recheck, preview=preview)
+               kernel, recheck, preview=preview, mode=mode, selected=selected)

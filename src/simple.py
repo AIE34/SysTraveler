@@ -60,6 +60,8 @@ def summary(report):
         for item in findings:
             if item["status"] != level:
                 continue
+            if item["id"] == "configuration.files" and report.get("config_faults"):
+                continue
             message = MESSAGES.get(item["id"], "系统运行可能存在异常。")
             if item["id"] == "fstab.references" and any(
                     e.get("mount") in ("/", "/boot", "/boot/efi") and e.get("issue")

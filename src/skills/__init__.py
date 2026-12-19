@@ -2,7 +2,8 @@
 from .boot import BOOT
 from .health import CHECKS
 from .triage import TRIAGE
-from .core import Finding, Registry, Skill
+from .core import Finding, Operation, Registry, Skill
+from .operations import OPERATIONS
 from .fstab import SKILL as FSTAB
 
 
@@ -42,11 +43,25 @@ def boot(facts):
     return Finding("clue", stage, [stage], "仅代表模拟环境中观察到的启动阶段")
 
 
+def configurations(facts):
+    from remedies import inspect
+    files = facts["files"]
+    issues = inspect(files.get)
+    if issues:
+        return Finding("risk", "、".join(i["label"] for i in issues), issues, "逐项复核配置和修复依据")
+    checked = sorted(name for name, text in files.items() if text)
+    if not checked:
+        return Finding("unknown", "未获取配置", [])
+    return Finding("clear", "已读配置未命中异常规则", checked)
+
+
 REGISTRY = Registry(
+    Skill("configuration.files", "系统配置", ("configuration",), ("etc",), configurations),
     FSTAB, BOOT,
     *CHECKS,
     *TRIAGE,
     Skill("ext.capacity", "根分区空间", ("offline",), ("ext superblock",), capacity),
     Skill("host.pressure", "本机资源", ("live",), ("samples", "signals"), pressure),
     Skill("guest.boot", "虚拟启动", ("simulation",), ("serial",), boot),
+    operations=OPERATIONS,
 )

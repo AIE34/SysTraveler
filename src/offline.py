@@ -1,7 +1,7 @@
 """Offline evidence, never process statistics from the rescue host."""
 import re
 import subprocess
-from remedies import inspect as inspect_configs
+from remedies import RULES
 from history import journal_history
 from unitfiles import static_unit, validate
 from datetime import datetime
@@ -170,7 +170,19 @@ def collect(report, rows, read):
                 entry["last"] = stamp[1] if stamp else "时间未知"
         report["history"].extend(groups.values())
     apply_skills(fstab, rows, report)
-    report["config_faults"] = inspect_configs(read)
+    files = {}
+    for rule in RULES[1:]:
+        try:
+            files[rule.path] = read(rule.path)
+        except OSError:
+            continue
+    result, = REGISTRY.run("configuration", files=files)
+    report["skills"].append(result)
+    report["config_faults"] = result["evidence"] if result["status"] == "risk" else []
+    report["repair_candidates"] = ["repair." + item["key"] for item in report["config_faults"]]
+    if any(item["mount"] == "/boot" and item["status"] == "risk"
+           for item in report["mount_checks"]):
+        report["repair_candidates"].insert(0, "repair.boot")
     for fault in report["config_faults"]:
         report["risks"].append(fault["label"] + " · /" + fault["path"])
     has_logs = any(source in LOGS for source in report["sources"])

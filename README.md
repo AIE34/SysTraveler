@@ -1,6 +1,6 @@
 # SysTraveler · 系统旅人
 
-**v1.8.1 · 模拟工作区** 运行 `syst` 后选择模式。
+**v1.9.0 · 统一 Skill 框架** 运行 `syst` 后选择模式。
 
 两种模式共用目标定位、故障探测、方案筛选和授权后的自动修复与验证。
 
@@ -22,7 +22,7 @@ syst host          # 主机详情
 syst scan          # 即时扫描
 syst check         # 当前 Linux 快速初筛
 syst diagnose      # 启动耗时和失败单元详查
-syst skills        # 查看内置检测能力
+syst skills        # 查看检测与操作清单
 syst observe       # 本机采样 180 秒，每 15 秒一次
 syst --json        # 结构化结果
 syst status        # 服务状态
@@ -69,7 +69,7 @@ syst diagnose --target /mnt/offline-root --unit ssh.service
 
 挂载空间或 inode 使用率达到 95% 时提示风险。Linux PSI 的 some avg10 达到 10% 时提示等待线索。阈值用于初筛，缺失指标单独列出。
 
-每种模式自动运行适用的检测 Skill。`syst skills --json` 列出证据来源和支持的模式。评估报告中的 `skills` 区分风险、线索、证据不足和已核对。挂载引用无匹配时先核对原机磁盘是否齐全。
+每种模式自动运行适用的检测 Skill。`syst skills --json` 列出适用模式、证据来源、风险及确认方式。评估报告中的 `skills` 区分风险、线索、证据不足和已核对。挂载引用无匹配时先核对原机磁盘是否齐全。
 
 ```sh
 syst observe --duration 180 --interval 15 --json > live.json
@@ -95,7 +95,7 @@ Linux 采样增加每个区间的 OOM 终止、换入换出页数和主缺页增
 
 ## 专业模式 · 模拟启动
 
-选定 Ubuntu 后按 **3** 进入模拟系统。首次复制整盘，之后沿用同一副本。外层的 4 和 5 操作原盘，以下按键仅适用于模拟系统。
+选定 Ubuntu 后按 **3** 进入模拟系统。首次复制整盘，之后沿用同一副本。外层的 4、5 和 6 操作已登记原盘，以下按键仅适用于模拟系统。
 
 | 按键 | 操作 |
 |---|---|
@@ -108,13 +108,13 @@ Linux 采样增加每个区间的 OOM 终止、换入换出页数和主缺页增
 
 ## 独立副本修复
 
-用 `syst repair --case 名称 --blind` 检查已准备的可信 GPT/ext4 副本。加 `--apply` 可选择并确认一项修复。模拟系统按 4 也使用此流程。无需注入记录或正常配置备份。当前只处理七类规则可明确识别的异常，修复前保存现场，复查配置后仍需验证启动和服务。
+用 `syst repair --case 名称 --blind` 检查已准备的可信 GPT/ext4 副本。加 `--skill repair.logs` 可只看日志轮转方案。加 `--apply` 后仍需确认才能修改。模拟系统按 4 也使用此流程。无需注入记录或正常配置备份。当前只处理七类规则可明确识别的异常，修复前保存现场，复查配置后仍需验证启动和服务。
 
 ## 修复实验
 
-在[已登记的 VMware 实验机](lab/README.md)上选择 Ubuntu。按 **5** 选择故障，**1** 确认或 **0** 取消。按 **2** 离线诊断，再按 **4** 查看修复方案并确认。
+在[已登记的 VMware 实验机](lab/README.md)上选择 Ubuntu。按 **5** 选择故障，**1** 确认或 **0** 取消。按 **2** 离线诊断，再按 **4** 根据现场证据修复。若只想恢复实验前的配置，改选 **6 撤销注入**，仅在当前内容与记录一致时可用。
 
-可选故障涉及启动挂载、主机名、键盘布局、软件源、时间同步、日志轮转和控制台编码。每次只注入一项。修复后重新检查配置，启动故障还会隔离试启动。
+可选故障涉及启动挂载、主机名、键盘布局、软件源、时间同步、日志轮转和控制台编码。每次只注入一项。修复会重新检查配置。登记盘的启动故障另做隔离试启动。通用修复可能选用有效默认值，无法保证恢复个人偏好。
 
 ### 独立副本兼容命令
 
@@ -130,7 +130,7 @@ syst repair --case demo --verify
 
 ## 总体架构与后续设计
 
-下图中的原盘修复、Agent 和检索仍在规划。外部资源按[清单](catalog/README.md)单独管理。
+任意原盘写入、Agent 和知识检索仍在规划。外部资源按[清单](catalog/README.md)单独管理。
 
 [后续实验方案](doc/plan.md) · [架构设计](doc/architecture.md) · [系统总图](doc/architecture.svg) · [Agent 与 RAG 详图](doc/agent-rag.svg)
 
@@ -138,14 +138,14 @@ syst repair --case demo --verify
 
 ## 开发环境
 
-首版使用 x86_64 + openEuler 24.03 LTS SP3，核心用 Python 编写，当前 Skill 仅开放只读检测。先用 VMware 双盘模拟救援盘和目标盘，逐项验证 x86_64 Linux 发行版的兼容性。ARM64 留待后续扩展。
+首版使用 x86_64 + openEuler 24.03 LTS SP3，核心用 Python 编写，检测只读运行，修复单独审批。先用 VMware 双盘模拟救援盘和目标盘，逐项验证 x86_64 Linux 发行版的兼容性。ARM64 留待后续扩展。
 
 ## 仓库导航
 
 | 目录 | 用途 |
 |---|---|
 | [doc/](doc/README.md) | 设计方案与架构图 |
-| [src/](src/README.md) · [src/skills/](src/skills/) | 核心引擎与内置只读检测器 |
+| [src/](src/README.md) · [src/skills/](src/skills/) | 核心引擎与内置 Skill |
 | [lab/](lab/README.md) · [tests/](tests/README.md) | 故障复现与测试 |
 | [builder/](builder/README.md) · [catalog/](catalog/README.md) | 救援盘构建规划与组件清单，权重和镜像不入库 |
 | [scripts/](scripts/README.md) | 实验脚本入口与修复脚本规划 |

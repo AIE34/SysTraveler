@@ -240,7 +240,7 @@ class SelectionTests(unittest.TestCase):
             self.assertIn("[5] 注入故障", out.getvalue())
             self.assertNotIn("保存快照", out.getvalue())
             self.assertEqual([c.args for c in enter.call_args_list],
-                             [(self.other, n) for n in "45"])
+                             [(self.other, n) for n in "456"])
 
     def test_protected_target_blocks_restore(self):
         with (patch.object(cli, "open_case") as enter,

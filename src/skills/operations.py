@@ -1,0 +1,126 @@
+"""Trusted local adapters. Only IDs and validated parameters can come from CLI."""
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import Callable
+
+from remedies import RULES
+from .core import Operation
+
+
+@dataclass(frozen=True)
+class RepairTarget:
+    mode: str
+    folder: Path
+    rows: list
+    root: dict
+    access: Callable
+    kernel: Callable
+    recheck: Callable
+    guided: bool
+    proposal: object
+
+
+@dataclass(frozen=True)
+class WorkspaceTarget:
+    folder: Path
+    binding: dict
+    token: str
+    disk: Path
+    rows: list
+    root: dict
+    mode = "workspace"
+
+
+@dataclass(frozen=True)
+class RegisteredTarget:
+    binding: dict
+    token: str
+    mode = "registered"
+
+
+def registered(action, ctx):
+    import labdisk
+    if not isinstance(ctx, RegisteredTarget) or labdisk.registration() != ctx.binding:
+        raise ValueError("登记信息已变化")
+    if action == "inject":
+        key = labdisk.select_fault()
+        if not key:
+            return 0
+        return labdisk.perform(ctx.binding, ctx.token, action, key)
+    return labdisk.perform(ctx.binding, ctx.token, action)
+
+
+def probe(context, **params):
+    from diagnose import diagnose
+    from unitfiles import validate
+    if "unit" in params:
+        validate(params["unit"])
+    if "pid" in params and (type(params["pid"]) is not int or not 0 < params["pid"] <= 4194304):
+        raise ValueError("进程号无效")
+    return diagnose(**params)
+
+
+def repair(key, context):
+    from treatment import confirm, execute, Proposal
+    if (not isinstance(context, RepairTarget) or not isinstance(context.proposal, Proposal)
+            or key != context.proposal.key):
+        raise ValueError("方案与修复项不符")
+    return execute(context.folder, context.proposal, context.rows, context.root,
+                   context.access, context.kernel, lambda item: confirm(item, context.guided),
+                   context.recheck)
+
+
+def workspace(action, ctx):
+    import workspace as work
+    from repair import layout
+    if (not isinstance(ctx, WorkspaceTarget) or ctx.folder != work.lab.LAB / "simulation"
+            or ctx.folder.is_symlink() or layout(ctx.folder) != (ctx.disk, ctx.rows, ctx.root)):
+        raise ValueError("工作副本已变化")
+    args = ctx.disk, ctx.rows, ctx.root
+    if action == "sample":
+        return work.simulation.sample(disk=ctx.disk)
+    if action == "scan":
+        return work.scan(*args)
+    if action == "inject":
+        return work.inject(ctx.folder, *args)
+    if action in ("save", "restore"):
+        return work.manage(ctx.folder, ctx.root, "6" if action == "save" else "7")
+    if action == "publish":
+        if work.lab.registration() != ctx.binding:
+            raise ValueError("原盘登记信息已变化")
+        return work.publish(ctx.folder, ctx.binding, ctx.token, *args)
+    raise ValueError("无效的副本操作")
+
+
+REGISTERED_ACTIONS = {"inject": "lab.inject", "restore": "lab.restore", "verify": "lab.verify"}
+
+OPERATIONS = (
+    Operation("lab.inject", "测试盘注入", ("registered",), ("登记信息",), "inject", "modify",
+              partial(registered, "inject"), verification="回读配置", rollback="撤销注入", systems=("ubuntu",)),
+    Operation("lab.restore", "撤销测试盘注入", ("registered",), ("注入记录",), "rollback", "modify",
+              partial(registered, "restore"), verification="核对备份和目标", rollback="保留注入记录", systems=("ubuntu",)),
+    Operation("lab.verify", "隔离启动复测", ("registered",), ("QEMU",), "verify", "read",
+              partial(registered, "verify"), systems=("ubuntu",)),
+    Operation("probe.startup", "启动与服务", ("host",), ("systemd",), "probe", "read", probe),
+    Operation("probe.service", "服务依赖", ("host",), ("systemd",), "probe", "read", probe, ("unit",)),
+    Operation("probe.process", "进程资源", ("host",), ("/proc",), "probe", "read", probe, ("pid",)),
+    *(Operation("repair." + rule.key, rule.label, ("copy", "workspace", "registered"),
+                (rule.path,), "repair", "modify", partial(repair, rule.key),
+                verification="重挂回读并重新诊断", rollback="复查失败时恢复写前配置",
+                systems=("ubuntu:jammy", "ubuntu:noble") if rule.key == "updates" else ("linux",))
+      for rule in RULES),
+    Operation("simulation.sample", "模拟采样", ("workspace",), ("QEMU",), "simulate", "read",
+              partial(workspace, "sample")),
+    Operation("verify.offline", "离线复查", ("workspace",), ("disk.raw",), "verify", "read",
+              partial(workspace, "scan")),
+    Operation("experiment.inject", "副本故障注入", ("workspace",), ("disk.raw",), "inject",
+              "modify", partial(workspace, "inject"), verification="回读和复查", rollback="写前配置备份"),
+    Operation("snapshot.save", "保存快照", ("workspace",), ("disk.raw",), "snapshot", "backup",
+              partial(workspace, "save"), verification="整盘摘要", rollback="工作盘不变"),
+    Operation("snapshot.restore", "回滚快照", ("workspace",), ("snapshot",), "rollback", "modify",
+              partial(workspace, "restore"), verification="整盘摘要", rollback="回滚前自动快照"),
+    Operation("disk.publish", "覆盖原盘", ("workspace",), ("disk.raw", "source.sha256"),
+              "publish", "overwrite", partial(workspace, "publish"),
+              verification="整盘回读校验", rollback="独立备份，人工恢复", systems=("ubuntu",)),
+)

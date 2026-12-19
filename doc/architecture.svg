@@ -7,7 +7,7 @@
 <text x="42" y="45" text-anchor="start" font-size="31" font-weight="700" fill="white">SysTraveler   /   系统架构与救援路径</text>
 <text x="42" y="81" text-anchor="start" font-size="21" font-weight="400" fill="#d3e5fa">从 BIOS / UEFI 启动外置盘中的 openEuler，进入 CLI。首版在 VMware 双盘环境验证。</text>
 <text x="1270" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#79e5d4">01   /   02</text>
-<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v1.8.0    架构</text>
+<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v1.9.0    架构</text>
 <rect x="385" y="128" width="670" height="60" rx="14" fill="#204661"/>
 <text x="720" y="166" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">选择模式   ·   用户模式自动检查   /   专业模式按需探测</text>
 <path d="M720 188V209" stroke="#50677d" stroke-width="2.3" fill="none"  />
@@ -100,7 +100,7 @@
 <path d="M200 872H880" stroke="#50677d" stroke-width="2.3" fill="none"  />
 <path d="M540 872V889" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="70" y="892" width="940" height="60" rx="14" fill="#204661"/>
-<text x="540" y="930" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">只读 Skill   ·   按模式核对资源、存储、网络、服务与启动证据</text>
+<text x="540" y="930" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">统一 Skill 注册表   ·   只读检测与专项探测</text>
 <path d="M540 952V966H390V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <path d="M540 966H1050V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="160" y="996" width="460" height="84" rx="14" fill="#eae3fc"/>
@@ -136,7 +136,7 @@
 <path d="M960 1292H1002" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <text x="981" y="1276" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">拒绝</text>
 <rect x="410" y="1380" width="620" height="84" rx="14" fill="#ffebc9"/>
-<text x="720" y="1416" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">写前复核与备份   →   按方案修复</text>
+<text x="720" y="1416" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">修复 Skill   ·   写前复核、备份与执行</text>
 <text x="720" y="1446" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">分区、文件内容有变化或备份失败则中止</text>
 <path d="M720 1464V1501" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
 <rect x="410" y="1504" width="620" height="84" rx="14" fill="#d2f1e9"/>

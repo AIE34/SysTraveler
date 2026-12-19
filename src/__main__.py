@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.8.1"
+VERSION = "1.9.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -507,8 +507,15 @@ def choose_unit(report=None):
     return select_item("选择服务", choices)
 
 
+def diagnose(unit=None, pid=None):
+    if unit is not None:
+        return REGISTRY.invoke("probe.service", "host", unit=unit)
+    if pid is not None:
+        return REGISTRY.invoke("probe.process", "host", pid=pid)
+    return REGISTRY.invoke("probe.startup", "host")
+
+
 def deeper(row, mode):
-    from diagnose import diagnose
     if mode == "1":
         key = select_item("深入探测 · 本机", [("启动与服务", "boot"),
                           ("系统服务与依赖", "unit"), ("进程占用", "pid")])
@@ -566,7 +573,7 @@ def open_case(row, entry="4"):
         return
     from simulation import identity
     from labdisk import main as lab_main
-    lab_main(["inject" if entry == "5" else "repair", identity(target)])
+    lab_main([{"4": "repair", "5": "inject", "6": "restore"}[entry], identity(target)])
 
 
 def results(row, mode):
@@ -649,7 +656,7 @@ def detection(row):
                      and row.get("uuid") and row.get("partuuid") and row.get("selectable"))
         if available:
             print("  原盘 · 写入前需确认")
-            print("  [4] 修复故障   [5] 注入故障")
+            print("  [4] 修复故障   [5] 注入故障   [6] 撤销注入")
         else:
             print("  当前系统仅可检查")
         print("  [8] 主机信息   [0] 重选系统   [Q] 退出")
@@ -658,7 +665,7 @@ def detection(row):
             return key
         if key == "8":
             show_host_page(local_host())
-        elif available and key in ("4", "5"):
+        elif available and key in ("4", "5", "6"):
             if open_case(row, key) == "q":
                 return "q"
         elif key in choices and not choices[key][2]:
@@ -820,7 +827,6 @@ def main():
         else:
             if sys.platform != "linux":
                 parser.error("本机专项诊断需要 Linux")
-            from diagnose import diagnose
             result = diagnose(args.unit, args.pid)
             if args.json:
                 print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -847,9 +853,10 @@ def main():
         if args.json:
             print(json.dumps(REGISTRY.catalog(), ensure_ascii=False, indent=2))
         else:
-            heading("Skill 清单 · 只读检测")
+            heading("Skill 清单")
             for skill in REGISTRY.catalog():
-                field(skill["id"], skill["name"] + " · " + " / ".join(skill["modes"]))
+                risk = {"read": "只读", "backup": "备份", "modify": "需确认", "overwrite": "整盘覆盖"}
+                field(skill["id"], skill["name"] + " · " + risk[skill["risk"]] + " · " + " / ".join(skill["modes"]))
         return 0
     if args.page in ("observe", "assess"):
         if args.search or args.check_tls:

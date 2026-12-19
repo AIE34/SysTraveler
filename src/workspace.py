@@ -13,6 +13,8 @@ from offline import collect, directory_text, new_report
 from repair import (atomic, audit, config, layout, locked_case, mounted,
                     private_file, sync_directory)
 from snapshots import fingerprint, manage, stamp
+from skills import REGISTRY
+from skills.operations import WorkspaceTarget
 
 BLOCK = 2**20
 
@@ -84,12 +86,7 @@ def scan(disk, rows, root):
     return report
 
 
-def change(work, binding, disk, rows, root, inject):
-    if not inject:
-        from treatment import on_copy
-        on_copy(work, disk, rows, root)
-        scan(disk, rows, root)
-        return
+def inject(work, disk, rows, root):
     report = scan(disk, rows, root)
     lab.require(not report["config_faults"] and not report["risks"], "请先修复当前故障")
     key = lab.select_fault()
@@ -220,16 +217,17 @@ def enter(row, token):
             try:
                 if key in ("q", "0"):
                     return 10 if key == "q" else 0
-                if key == "1":
-                    if simulation.sample(disk=disk) == 10:
+                context = WorkspaceTarget(work, binding, token, disk, rows, root)
+                actions = {"1": "simulation.sample", "2": "verify.offline",
+                           "3": "experiment.inject", "5": "snapshot.save",
+                           "6": "snapshot.restore", "7": "disk.publish"}
+                if key == "4":
+                    from treatment import on_copy
+                    on_copy(work, disk, rows, root, mode="workspace")
+                    key = "2"
+                if key in actions:
+                    result = REGISTRY.invoke(actions[key], "workspace", context=context)
+                    if key == "1" and result == 10:
                         return 10
-                elif key == "2":
-                    scan(disk, rows, root)
-                elif key in ("3", "4"):
-                    change(work, binding, disk, rows, root, key == "3")
-                elif key in ("5", "6"):
-                    manage(work, root, "6" if key == "5" else "7")
-                elif key == "7":
-                    publish(work, binding, token, disk, rows, root)
             except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 print("  操作未完成 ·", str(exc) if str(exc).isprintable() else ascii(exc))

@@ -174,22 +174,17 @@ def config_change(case, original, before, inject):
 
 def config_task(binding, token, root, case, action):
     inject = action == "inject"
-    guided = action == "guided"
     with partition(root) as path:
         before = case.file(path).read_bytes()
-    if guided:
-        print("  " + case.symptom)
-        print("  [1] 修复   [2] 不修复", flush=True)
-    else:
-        print("  目标", root["path"], "·", case.label)
-        print("  " + case.symptom if inject else "  推荐 · " + case.remedy)
-        print("  文件 /" + case.path)
-        print("  [1] 确认注入   [0] 取消" if inject else "  [1] 确认修复   [0] 取消", flush=True)
+    print("  目标", root["path"], "·", case.label)
+    print("  " + case.symptom if inject else "  撤销注入 · " + case.remedy)
+    print("  文件 /" + case.path)
+    print("  [1] 确认注入   [0] 取消" if inject else "  [1] 确认撤销   [0] 取消", flush=True)
     if input().strip() != "1":
         audit(LAB, action + "-cancelled", before, before, fault=case.key)
         print("  未做更改。")
         return 0
-    verified_backup(binding, root, quiet=guided)
+    verified_backup(binding, root)
     disk, _, saved = layout(LAB)
     with mounted(disk, saved) as path:
         original = case.file(path).read_bytes()
@@ -210,10 +205,7 @@ def config_task(binding, token, root, case, action):
         actual = case.file(path).read_bytes()
     require(actual == after and case.detects(actual.decode()) == inject, "复查失败")
     audit(LAB, action, before, actual, fault=case.key)
-    if guided:
-        print("  已恢复设置，检查通过。")
-    else:
-        print("  已注入 · " + case.label if inject else "  已修复 · 配置检查通过")
+    print("  已注入 · " + case.label if inject else "  已撤销 · 配置检查通过")
     return 0
 
 
@@ -250,9 +242,11 @@ def independent(binding, token, root, rows, guided):
 
 def perform(binding, token, action, key="boot"):
     root, boot, rows = inspect_target(binding, token)
+    if action in ("guided", "repair"):
+        return independent(binding, token, root, rows, action == "guided")
+    require(action in ("inject", "restore", "verify"), "操作未注册")
     before = current(root)
     report = diagnose(before, rows, root)
-    guided = action == "guided"
 
     if action == "verify":
         return verify(root, before)
@@ -269,22 +263,16 @@ def perform(binding, token, action, key="boot"):
         verified_backup(binding, root)
     elif (before == original or not (LAB / "pending.fstab").exists()
           or private_file(LAB / "pending.fstab").read_bytes() != before):
-        return independent(binding, token, root, rows, guided)
+        raise ValueError("没有可撤销的注入记录")
     with partition(boot) as path:
         require(any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")),
                 "未发现启动内核")
     after = changes(before, original, rows, root, boot, inject)
-    if guided:
-        print("  启动设置有误，系统可能无法正常启动。")
-        print("  恢复原来的启动设置吗？")
-        print("  [1] 修复   [2] 不修复", flush=True)
-    else:
-        print("  目标", root["path"])
-        print("  /boot", boot_ref(report)["reference"], "→",
-              boot_ref(diagnose(after, rows, root))["reference"])
-        print("  注入后可能无法启动。" if inject else
-              "  推荐恢复启动设置。")
-        print("  [1] 确认写入   [0] 取消", flush=True)
+    print("  目标", root["path"])
+    print("  /boot", boot_ref(report)["reference"], "→",
+          boot_ref(diagnose(after, rows, root))["reference"])
+    print("  注入后可能无法启动。" if inject else "  恢复注入前的启动设置。")
+    print("  [1] 确认写入   [0] 取消", flush=True)
     if input().strip() != "1":
         audit(LAB, action + "-cancelled", before, before)
         print("  未做更改。")
@@ -303,9 +291,8 @@ def perform(binding, token, action, key="boot"):
         atomic(config(path), before, after)
     require(current(again) == after, "回读不一致，停止操作")
     audit(LAB, action, before, after)
-    if not guided:
-        print("  复查 ·", diagnose(after, rows, root).summary, flush=True)
-    return 0 if inject else verify(again, after, guided)
+    print("  复查 ·", diagnose(after, rows, root).summary, flush=True)
+    return 0 if inject else verify(again, after)
 
 
 def verify(root, data, guided=False):
@@ -322,7 +309,7 @@ def verify(root, data, guided=False):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst lab")
-    parser.add_argument("action", choices=("inject", "repair", "verify", "guided"))
+    parser.add_argument("action", choices=("inject", "restore", "repair", "verify", "guided"))
     parser.add_argument("token")
     args = parser.parse_args(argv)
     if sys.platform != "linux":
@@ -336,9 +323,9 @@ def main(argv):
     require(LAB.is_dir(), "测试盘未登记")
     binding = registration()
     with locked_case(LAB):
-        if args.action == "inject":
-            key = select_fault()
-            if key is None:
-                return 0
-            return perform(binding, args.token, args.action, key)
+        from skills import REGISTRY
+        from skills.operations import REGISTERED_ACTIONS, RegisteredTarget
+        if args.action in REGISTERED_ACTIONS:
+            ctx = RegisteredTarget(binding, args.token)
+            return REGISTRY.invoke(REGISTERED_ACTIONS[args.action], ctx.mode, context=ctx)
         return perform(binding, args.token, args.action)

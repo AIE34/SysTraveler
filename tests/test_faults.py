@@ -54,7 +54,7 @@ class FaultTests(unittest.TestCase):
         with patch("sys.stdout"), patch("builtins.input", side_effect=list("1234567")):
             self.assertEqual([labdisk.select_fault() for _ in range(7)], ["boot", *CLEAN])
 
-    def test_confirm_cancel_and_guided_repair(self):
+    def test_confirm_cancel_and_exact_experiment_restore(self):
         def replace(file, before, after):
             self.assertEqual(file.read_bytes(), before)
             file.write_bytes(after)
@@ -90,11 +90,11 @@ class FaultTests(unittest.TestCase):
                         labdisk.perform({}, "", "inject", case.key)
                     output.seek(0)
                     output.truncate()
-                    self.assertEqual(labdisk.perform({}, "", "guided"), 0)
-                    self.assertIn(case.symptom, output.getvalue())
-                    self.assertNotIn(case.path, output.getvalue())
+                    self.assertEqual(labdisk.perform({}, "", "restore"), 0)
+                    self.assertIn(case.remedy, output.getvalue())
+                    self.assertIn(case.path, output.getvalue())
                     self.assertEqual(labdisk.active_fault(root), case)
-                    self.assertEqual(labdisk.perform({}, "", "guided"), 0)
+                    self.assertEqual(labdisk.perform({}, "", "restore"), 0)
                     self.assertIsNone(labdisk.active_fault(root))
                     self.assertEqual((target / case.path).read_bytes(), original)
                 self.assertEqual(verify.call_count, 2 * len(CLEAN))

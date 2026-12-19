@@ -5,13 +5,18 @@ import re
 import subprocess
 import tempfile
 from unittest.mock import patch
+import sys
+
+if __name__ == "__main__":
+    sys.path.insert(0, "/usr/local/bin/syst")
 
 from repair import layout, mounted, atomic
 from treatment import on_copy
+from offline import collect, directory_text, new_report
 from snapshots import fingerprint
 
 
-def exercise(source):
+def exercise(source, verify_boot=False):
     os.umask(0o077)
     with tempfile.TemporaryDirectory(dir=source.parent) as tmp:
         folder = Path(tmp)
@@ -40,11 +45,41 @@ def exercise(source):
                 if not n:
                     raise ValueError(name)
                 atomic(file, before, bad.encode())
+            with mounted(disk, root) as path:
+                report = collect(new_report("offline", root["path"], "Ubuntu"), rows,
+                                 lambda config: directory_text(path, config))
+                if report["repair_candidates"] != ["repair." + key]:
+                    raise ValueError("诊断与样本不匹配")
             with patch("builtins.input", return_value="1"):
                 result = on_copy(folder, disk, rows, root)
             with mounted(disk, root) as path:
                 text = (path / name).read_text()
                 ok = expected in text if expected else re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", text.strip())
-                if result != key or not ok:
+                report = collect(new_report("offline", root["path"], "Ubuntu"), rows,
+                                 lambda config: directory_text(path, config))
+                if result != key or not ok or report["repair_candidates"]:
                     raise ValueError(key + " failed")
             print("PASS", key, flush=True)
+
+        if verify_boot:
+            import base64
+            import time
+            from simulation import layer, machine, accelerator, Monitor
+            with disk.open("rb") as stream, layer(disk.stat().st_size) as delta, \
+                    machine(stream.fileno(), delta, accelerator(), False) as proc:
+                monitor = Monitor(proc)
+                serial = b""
+                for _ in range(150):
+                    data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
+                    serial = (serial + base64.b64decode(data))[-262144:]
+                    if b"emergency mode" in serial or b"Kernel panic" in serial:
+                        raise ValueError("启动失败")
+                    if b" login:" in serial:
+                        print("PASS guest login", flush=True)
+                        return
+                    time.sleep(2)
+                raise ValueError("未见串口登录提示")
+
+
+if __name__ == "__main__":
+    exercise(Path("/var/lib/syst/lab-target"), verify_boot=True)

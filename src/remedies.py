@@ -61,7 +61,9 @@ def archive(text, pos, read):
     start = max([0] + [m.end() for m in re.finditer(r"\n[ \t]*\n", text[:pos])])
     stanza = re.split(r"\n[ \t]*\n", text[start:], maxsplit=1)[0]
     suites = re.findall(r"^Suites:[ \t]*(.+)$", stanza, re.M)
-    if (len(suites) != 1 or not re.search(r"^Signed-By:\s*/usr/share/keyrings/ubuntu-archive-keyring\.gpg[ \t]*$", stanza, re.M)
+    if (len(re.findall(r"^URIs:", stanza, re.M | re.I)) != 1
+            or len(re.findall(r"^Signed-By:", stanza, re.M | re.I)) != 1
+            or len(suites) != 1 or not re.search(r"^Signed-By:\s*/usr/share/keyrings/ubuntu-archive-keyring\.gpg[ \t]*$", stanza, re.M)
             or re.search(r"^(?:Trusted|Allow-Insecure):|^[ \t]+\S", stanza, re.I | re.M)):
         return None
     pockets = set(suites[0].split())
@@ -87,6 +89,8 @@ def replacement(key, value, text, pos, read):
     if key == "updates":
         if value and all(re.match(r"^[a-zA-Z][\w+.-]*:\S+", v) for v in value.split()):
             return False
+        if len(value.split()) > 1 or "@" in value:
+            return None
         return archive(text, pos, read)
     if key == "clock":
         if not value:
@@ -109,6 +113,8 @@ def replacement(key, value, text, pos, read):
         return "us"
     if value.lower() in ("guess", "auto", "armscii-8", "georgian-academy", "georgian-ps"):
         return False
+    if len(value) > 64 or not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        return None
     try:
         codecs.lookup(value)
         return False
@@ -118,8 +124,11 @@ def replacement(key, value, text, pos, read):
 
 def propose(key, text, read):
     """Return False, None or a complete updated configuration."""
-    if not text or "\x00" in text or "\ufffd" in text:
+    if not text:
         return False
+    if "\x00" in text or "\ufffd" in text or len(text) > 65536 or any(
+            len(line) > 2048 for line in text.splitlines()):
+        return None
     if key == "hostname":
         matches = list(re.finditer(r"^[ \t]*([^#\s][^#\r\n]*?)[ \t]*$", text, re.M))
     else:

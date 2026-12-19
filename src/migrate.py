@@ -82,28 +82,34 @@ def verify(folder):
         raise ValueError("迁移包不完整")
     check_dir(folder / "data")
     index = json.loads((folder / "index.json").read_text())
-    if not index["files"] or manifest(folder / "data") != index["files"]:
+    if (not isinstance(index, dict) or not isinstance(index.get("files"), dict)
+            or not index["files"] or type(index.get("skipped")) is not int
+            or index.get("home_files") != sum(name.startswith("home/") for name in index["files"])
+            or manifest(folder / "data") != index["files"]):
         raise ValueError("迁移包校验失败")
     return index
 
 
-def collect(root, folder):
+def collect(root, folder, scope="all"):
+    if scope not in ("all", "home", "config", "software"):
+        raise ValueError("请选择要导出的资料")
     data = folder / "data"
     data.mkdir()
     skipped = []
     home = root / "home"
-    if home.is_symlink():
+    if scope in ("all", "home") and home.is_symlink():
         raise ValueError("用户目录是链接，请单独核对")
-    if home.is_dir():
+    if scope in ("all", "home") and home.is_dir():
         if home.stat().st_dev != root.stat().st_dev:
             raise ValueError("请单独迁移用户分区")
         for src in files(home, skipped):
             copy_file(src, data / src.relative_to(root))
-    for rule in RULES:
+    for rule in (RULES if scope in ("all", "config") else ()):
         if regular(root, rule.path):
             copy_file(root / rule.path, data / rule.path)
     packages = "var/lib/dpkg/status"
-    if regular(root, packages):
+    software = scope in ("all", "software")
+    if software and regular(root, packages):
         with (root / packages).open(errors="replace") as src, (data / "packages.txt").open("x") as out:
             package = ""
             for line in src:
@@ -115,13 +121,13 @@ def collect(root, folder):
                     package = ""
     services = root / "etc/systemd/system"
     enabled = []
-    if all(not (root / p).is_symlink() for p in ("etc", "etc/systemd", "etc/systemd/system")) and services.is_dir():
+    if software and all(not (root / p).is_symlink() for p in ("etc", "etc/systemd", "etc/systemd/system")) and services.is_dir():
         for path in services.glob("*.wants"):
             if not path.is_symlink() and path.is_dir():
                 enabled.extend(p.name for p in path.glob("*.service") if p.is_symlink())
     if enabled:
         (data / "enabled-services.json").write_text(json.dumps(sorted(set(enabled))))
-    result = dict(files=manifest(data), skipped=len(skipped),
+    result = dict(scope=scope, files=manifest(data), skipped=len(skipped),
                   home_files=sum(1 for p in (data / "home").rglob("*") if p.is_file()))
     if not result["files"]:
         raise ValueError("未找到可迁移文件")
@@ -132,13 +138,13 @@ def collect(root, folder):
     return result
 
 
-def export(root, destination):
+def export(root, destination, scope="all"):
     if destination.exists() or destination.is_symlink():
         raise ValueError("迁移包已存在")
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         stage = Path(tmp) / "bundle"
         stage.mkdir(mode=0o700)
-        collect(root, stage)
+        collect(root, stage, scope)
         index = verify(stage)
         stage.rename(destination)
         sync_directory(destination.parent)
@@ -165,6 +171,42 @@ def restore(folder, root):
         stage.rename(dest)
         sync_directory(parent)
     return dest.relative_to(root)
+
+
+def personal(bundle, root, user):
+    """Copy one explicitly chosen profile into a new, inactive documents folder."""
+    index = verify(bundle)
+    prefix = "home/" + user + "/"
+    expected = {k[len(prefix):]: v for k, v in index["files"].items() if k.startswith(prefix)}
+    if not expected or "/" in user or user in ("", ".", ".."):
+        raise ValueError("未找到对应用户文件")
+    if not regular(root, "etc/passwd"):
+        raise ValueError("无法确认 traveler 账号")
+    account, = [line.split(":") for line in (root / "etc/passwd").read_text().splitlines()
+                if line.startswith("traveler:")]
+    uid, gid = int(account[2]), int(account[3])
+    home = root / "home" / "traveler"
+    check_dir(root / "home")
+    info = home.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_dev != root.stat().st_dev
+            or account[5] != "/home/traveler" or min(uid, gid) < 1000
+            or (info.st_uid, info.st_gid) != (uid, gid)):
+        raise ValueError("用户目录异常")
+    dest = home / ("Recovered-" + safe_name(bundle.name))
+    if dest.exists() or dest.is_symlink():
+        raise ValueError("用户导入目录已存在")
+    with tempfile.TemporaryDirectory(dir=home) as tmp:
+        stage = Path(tmp) / "personal"
+        stage.mkdir(mode=0o700)
+        for name in expected:
+            copy_file(bundle / "data" / prefix / name, stage / name)
+        if manifest(stage) != expected:
+            raise ValueError("个人文件校验失败")
+        for path in [*stage.rglob("*"), stage]:
+            os.chown(path, uid, gid, follow_symlinks=False)
+        stage.rename(dest)
+        sync_directory(home)
+    return dest.relative_to(root), expected
 
 
 def main(argv):

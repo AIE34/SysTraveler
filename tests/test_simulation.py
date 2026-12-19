@@ -56,6 +56,6 @@ class VirtualBootTests(unittest.TestCase):
     @patch("simulation.subprocess.call")
     def test_decline(self, call, launch, _):
         with patch("builtins.print"):
-            self.assertEqual(sim.simulate(self.root), "0")
+            self.assertEqual(sim.simulate(self.root, None), "0")
         launch.assert_not_called()
         call.assert_not_called()

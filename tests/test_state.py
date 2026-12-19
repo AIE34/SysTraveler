@@ -242,17 +242,17 @@ class SelectionTests(unittest.TestCase):
               patch("builtins.input", side_effect=["4", "5", "6", "7", "1", "7", "2", "8", "9", "0"]),
               patch("sys.stdout", new_callable=io.StringIO) as out):
             cli.detection(self.other)
-            self.assertIn("[6] 系统重装（仅独立副本）", out.getvalue())
+            self.assertIn("[6] 系统重装", out.getvalue())
             self.assertNotIn("保存快照", out.getvalue())
             self.assertEqual([c.args for c in enter.call_args_list],
                              [(self.other,), (self.other, "inject"), (self.other, "restore")])
             self.assertEqual([c.args[1:] for c in copies.call_args_list],
-                             [("transfer", "selected"), ("install",), ("report", "selected")])
+                             [("transfer", "selected"), ("install", "selected"), ("report", "selected")])
             host.assert_called_once()
 
     def test_protected_target_blocks_restore(self):
         with (patch.object(cli, "open_case") as enter,
-              patch("builtins.input", side_effect=["5", "7", "0"]), patch("sys.stdout")):
+              patch("builtins.input", side_effect=["5", "6", "7", "0"]), patch("sys.stdout")):
             cli.detection(self.root)
             enter.assert_not_called()
 

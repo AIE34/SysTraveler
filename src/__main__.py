@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.11.3"
+VERSION = "1.11.4"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -579,7 +579,7 @@ def open_case(row, entry="repair"):
 def results(row, mode):
     if mode == "3":
         from simulation import simulate
-        return simulate(confirm(row))
+        return simulate(confirm(row), select_item)
     live = mode == "1"
     local = None
     first = True
@@ -654,10 +654,12 @@ def detection(row):
                 label = paint("锁定 · " + reason, "33")
             print(f"  [{number}] {name}  {label}")
         available = (sys.platform == "linux" and not is_current(row)
-                     and row.get("uuid") and row.get("partuuid") and row.get("selectable"))
+                     and row.get("uuid") and row.get("partuuid") and row.get("selectable")
+                     and not row.get("mounts") and not row.get("protected")
+                     and not row.get("ro") and row.get("fs") == "ext4")
         lock = "" if available else "（锁定）"
         print("  系统维护")
-        print(f"  [4] 故障修复{lock}   [5] 数据迁移{lock}   [6] 系统重装（仅独立副本）")
+        print(f"  [4] 故障修复{lock}   [5] 数据迁移{lock}   [6] 系统重装{lock}")
         print("  高级功能")
         print(f"  [7] 故障实验{lock}   [8] 救援报告{lock}   [9] 主机信息")
         print("  [0] 重选系统   [Q] 退出")
@@ -666,10 +668,7 @@ def detection(row):
             return key
         if key == "9":
             show_host_page(local_host())
-        elif key == "6":
-            from copies import main as copies_main
-            copies_main(select_item, "install")
-        elif key in ("4", "5", "7", "8"):
+        elif key in ("4", "5", "6", "7", "8"):
             if not available:
                 print("  请先选择已登记的离线测试盘。")
                 continue
@@ -682,8 +681,9 @@ def detection(row):
             else:
                 from copies import main as copies_main
                 from simulation import identity
-                copies_main(select_item, "transfer" if key == "5" else "report",
-                            identity(lock_target(row)))
+                section = {"5": "transfer", "6": "install", "8": "report"}[key]
+                if copies_main(select_item, section, identity(lock_target(row))) == 11:
+                    return "q"
         elif key in choices and not choices[key][2]:
             if results(row, key) == "q":
                 return "q"
@@ -869,7 +869,7 @@ def main():
         return 0
     if args.virtual_session is not None:
         from simulation import launch
-        return launch(args.virtual_session)
+        return launch(args.virtual_session, select_item)
     if args.page != "observe" and (args.duration is not None or args.interval is not None):
         parser.error("采样参数仅用于 observe")
     if args.page == "check":

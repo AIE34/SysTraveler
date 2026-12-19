@@ -191,7 +191,7 @@ def publish(work, binding, token, disk, rows, root):
         print("  覆盖完成，整盘校验通过。请重启验证。")
 
 
-def enter(row, token):
+def enter(row, token, select_item):
     os.umask(0o077)
     try:
         binding = lab.registration()
@@ -203,20 +203,25 @@ def enter(row, token):
         work = prepare(lab.LAB, row)
         while True:
             disk, rows, root = layout(work)
-            lab.require(root["uuid"] == binding["uuid"] and
-                        root["partuuid"].lower() == binding["partuuid"].lower() and
-                        sorted(r["partuuid"].lower() for r in rows) ==
-                        sorted(p.lower() for p in binding["partitions"]) and
-                        disk.stat().st_size == binding["size"], "副本与原盘不匹配")
-            print("\n  模拟系统 ·", row["disk"], "的副本")
+            from maintenance import simulated, local_menu
+            fresh = simulated(work, binding, disk, rows, root)
+            print("\n  模拟系统 ·", "Debian 13.6" if fresh else row["disk"] + " 的副本")
             print("  [1] 实时采样   [2] 离线检测")
             print("  [3] 注入故障   [4] 修复故障")
             print("  [5] 保存快照   [6] 回滚快照")
-            print("  [7] 覆盖原盘   [8] 仅应用修复   [0] 返回   [Q] 退出")
+            if not fresh:
+                print("  [7] 覆盖原盘   [8] 仅应用修复")
+            print("  [9] 数据迁移   [10] 系统重装   [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             try:
                 if key in ("q", "0"):
                     return 10 if key == "q" else 0
+                if key in ("9", "10"):
+                    local_menu(select_item, work, binding, key)
+                    continue
+                if fresh and key in ("7", "8"):
+                    print("  重装后的模拟系统不能写回原盘。")
+                    continue
                 context = WorkspaceTarget(work, binding, token, disk, rows, root)
                 actions = {"1": "simulation.sample", "2": "verify.offline",
                            "3": "experiment.inject", "5": "snapshot.save",

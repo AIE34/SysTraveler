@@ -582,7 +582,10 @@ def locked_case(directory):
     import fcntl
     import ctypes
     with (directory / ".case.lock").open("a") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("另一个会话正在使用此目标，请先退出该会话。") from exc
         if ctypes.CDLL(None).unshare(0x00020000):  # CLONE_NEWNS
             raise RuntimeError("无法隔离挂载空间")
         subprocess.run(["mount", "--make-rprivate", "/"], check=True)

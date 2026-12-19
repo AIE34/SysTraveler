@@ -8,8 +8,12 @@ import copies
 
 class MenuTests(unittest.TestCase):
     def test_cancel_does_not_install(self):
-        with patch.object(copies, "choices", return_value=[]), patch("installer.main") as install:
-            copies.run(lambda *args: None, "replace")
+        with (patch.object(sys, "platform", "linux"),
+              patch("copies.os.geteuid", create=True, return_value=0),
+              patch("copies.os.umask"), patch("installer.main") as install):
+            def cancel(title, options):
+                self.assertNotIn("replace", [value for _, value in options])
+            copies.main(cancel)
             install.assert_not_called()
 
     def test_restore_targets_only_case(self):
@@ -24,14 +28,14 @@ class MenuTests(unittest.TestCase):
                 copies.run(None, "install")
             install.assert_not_called()
 
-    def test_install_menu_is_independent(self):
+    def test_install_requires_selection(self):
+        with self.assertRaises(ValueError):
+            copies.main(None, "install")
         with (patch.object(sys, "platform", "linux"),
               patch("copies.os.geteuid", create=True, return_value=0),
-              patch("copies.os.umask")):
-            def cancel(title, options):
-                self.assertIn("原盘不变", title)
-                self.assertEqual([key for _, key in options], ["check", "install", "replace", "boot"])
-            self.assertEqual(copies.main(cancel, "install"), 0)
+              patch("copies.os.umask"), patch("maintenance.selected") as run):
+            copies.main(None, "install", "token")
+            run.assert_called_once_with(None, "install", "token")
 
     def test_wrong_target_blocks_export_and_report(self):
         with (patch("labdisk.registration", return_value={}),

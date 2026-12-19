@@ -35,6 +35,19 @@ class MigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate.export(self.root, self.bundle)
 
+    def test_export_scope(self):
+        (self.root / "etc").mkdir()
+        (self.root / "etc/hostname").write_text("test")
+        packages = self.root / "var/lib/dpkg/status"
+        packages.parent.mkdir(parents=True)
+        packages.write_text("Package: bash\nStatus: install ok installed\n")
+        for scope, name in [("home", "home/user/文档/demo"), ("config", "etc/hostname"),
+                            ("software", "packages.txt")]:
+            index = migrate.export(self.root, self.bundle.parent / scope, scope)
+            self.assertEqual(list(index["files"]), [name])
+        with self.assertRaises(ValueError):
+            migrate.export(self.root, self.bundle, "invalid")
+
     def test_tamper(self):
         migrate.export(self.root, self.bundle)
         (self.bundle / "data" / self.file.relative_to(self.root)).write_bytes(b"different")

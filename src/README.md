@@ -34,4 +34,7 @@ syst
 
 `remedies.py` 根据现有配置提出修复方案。`treatment.py` 管理备份、确认、复查和失败恢复。`skills/operations.py` 注册操作及适用范围。
 
-`migrate.py` 使用根分区内的用户文件和配置清单生成私有迁移包。`installer.py` 需要 Linux x86_64、QEMU、setpriv、openssl、cpio 和 util-linux。预留 9 GiB 空间和至少 2 GiB 可用内存，安装器只获得校验过的只读 ISO 和新建的虚拟盘。
+`migrate.py` 使用根分区内的用户文件和配置清单生成私有迁移包。`installer.py` 需要 Linux x86_64、QEMU、setpriv、openssl、cpio 和 util-linux。预留目标盘容量加 1 GiB 安装空间、备份及迁移包空间和至少 2 GiB 可用内存，安装器只获得校验过的只读 ISO 和新建的虚拟盘。
+
+
+`maintenance.py` 处理选定系统的迁移与重装。模拟环境只交换目录。VMware 登记盘需独立备份、输入盘名确认并回读整盘。

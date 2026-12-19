@@ -56,7 +56,12 @@ def media(iso):
             raise ValueError("安装镜像校验失败")
 
 
-def install(iso, folder, password):
+def validate_password(password):
+    if len(password) < 12 or len(password.encode()) > 128 or any(c in password for c in "\r\n\x00"):
+        raise ValueError("密码至少 12 个字符，最多 128 字节")
+
+
+def install(iso, folder, password, size=8 * 2**30):
     from simulation import QEMU, accelerator
     import gzip
     media(iso)
@@ -64,10 +69,11 @@ def install(iso, folder, password):
     import platform
     if platform.machine() != "x86_64" or int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 2 * 1024**2:
         raise ValueError("需要 x86_64 和至少 2 GiB 可用内存")
-    if not QEMU or shutil.disk_usage(folder).free < 9 * 2**30:
-        raise ValueError("需要 QEMU 和 9 GiB 空闲空间")
-    if len(password) < 12 or len(password.encode()) > 128 or any(c in password for c in "\r\n\x00"):
-        raise ValueError("密码至少 12 个字符，最多 128 字节")
+    if size < 8 * 2**30 or size % 512:
+        raise ValueError("需要至少 8 GiB 的整盘空间")
+    if not QEMU or shutil.disk_usage(folder).free < size + 2**30:
+        raise ValueError("需要 QEMU 和足够的安装空间")
+    validate_password(password)
     hashed = subprocess.check_output(["openssl", "passwd", "-6", "-stdin"],
                                      input=(password + "\n").encode()).decode().strip()
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -91,7 +97,7 @@ def install(iso, folder, password):
         with ((folder / "disk.raw").open("x+b") as disk, iso.open("rb") as cd,
               (tmp / "vmlinuz").open("rb") as kernel, (tmp / "initrd.gz").open("rb") as initrd,
               (folder / "install.log").open("xb") as log):
-            disk.truncate(8 * 2**30)
+            disk.truncate(size)
             args = ["/usr/bin/setpriv", "--no-new-privs", "--pdeathsig", "KILL", QEMU,
                     "-machine", "pc", "-accel", accelerator(), "-m", "1536", "-smp", "2",
                     "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",

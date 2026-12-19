@@ -272,7 +272,7 @@ def session(proc, overlay, token=None):
             refresh = True
 
 
-def launch(token):
+def launch(token, select_item):
     if not sys.platform.startswith("linux") or os.geteuid() != 0 or not sys.stdin.isatty():
         raise ValueError("虚拟启动需要本地交互授权")
     matches = [r for r in discover(inventory()) if identity(r) == token]
@@ -282,7 +282,7 @@ def launch(token):
     if reason(row):
         raise ValueError(reason(row))
     from workspace import enter
-    return enter(row, token)
+    return enter(row, token, select_item)
 
 
 def sample(row=None, disk=None, token=None):
@@ -300,13 +300,13 @@ def sample(row=None, disk=None, token=None):
     return 10 if result == "q" else 0
 
 
-def simulate(row):
+def simulate(row, select_item):
     print("  模拟启动 ·", ascii(row["disk"]))
     if input("  [1] 进入   [0] 返回 > ").strip().lower() not in ("1", "y"):
         return "0"
     token = identity(row)
     if os.geteuid() == 0:
-        code = launch(token)
+        code = launch(token, select_item)
     else:
         code = subprocess.call(["/usr/bin/sudo", "--", "/usr/local/bin/syst",
                                 "--virtual-session", token])

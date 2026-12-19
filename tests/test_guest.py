@@ -64,6 +64,7 @@ class GuestTests(unittest.TestCase):
               patch("guest.sample", return_value=0) as sample,
               patch("builtins.input", side_effect=["1", "0"]),
               patch("sys.stdout", new_callable=io.StringIO) as out):
-            self.assertEqual(w.enter(dict(disk="test"), "token"), 0)
+            self.assertEqual(w.enter(dict(disk="test"), "token", None), 0)
             sample.assert_called_once_with(disk, root)
-            self.assertNotIn("[9]", out.getvalue())
+            self.assertIn("[9] 数据迁移", out.getvalue())
+            self.assertIn("[10] 系统重装", out.getvalue())

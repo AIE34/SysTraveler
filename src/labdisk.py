@@ -43,7 +43,7 @@ def registration():
     return binding
 
 
-def inspect_target(binding, token):
+def inspect_target(binding, token, *, installed=False):
     rows = discover(inventory())
     roots = [r for r in rows if r.get("uuid") == binding["uuid"]]
     require(len(roots) == 1, "测试盘缺失或重复")
@@ -57,6 +57,8 @@ def inspect_target(binding, token):
             and disk["size"] == binding["size"], "虚拟控制器位置或容量有变化")
     group = [r for r in rows if r["disk"] == disk["path"] and r["type"] == "part"]
     require(sorted(r["partuuid"] for r in group) == binding["partitions"], "分区清单变化")
+    if installed:
+        return root, None, group
     boot, = [r for r in group if r["uuid"] == binding["boot"] and r["fs"] == "ext4"
              and r["label"] == "BOOT" and r != root]
     return root, boot, group

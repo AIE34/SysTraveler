@@ -1,4 +1,4 @@
-"""Local professional menu. Only explicit, named copies can be replaced."""
+"""Route selected-system actions separately from standalone case management."""
 import os
 import subprocess
 import sys
@@ -36,7 +36,8 @@ def run(select, action, token=None):
     if action in ("export", "report"):
         if token:
             import labdisk
-            labdisk.inspect_target(labdisk.registration(), token)
+            from maintenance import inspect
+            inspect(labdisk.registration(), token)
             origin = ["--lab"]
         else:
             origin = source(select)
@@ -69,15 +70,11 @@ def run(select, action, token=None):
         name = input("  新副本名称（回车返回）> ").strip()
         if name:
             return installer.main(["--case", migrate.safe_name(name)])
-    if action == "replace":
-        case = select("重装独立副本 · 保留旧盘", choices(CASES, "disk.raw"))
-        if case:
-            return installer.main(["--case", case, "--replace"])
 
 
 def main(select, section="all", token=None):
     if section not in ("all", "transfer", "install", "report") or (
-            (section in ("transfer", "report")) != bool(token)):
+            (section != "all") != bool(token)):
         raise ValueError("请重新选择系统")
     if sys.platform != "linux":
         raise ValueError("请在 Linux 救援机运行")
@@ -87,16 +84,15 @@ def main(select, section="all", token=None):
             args.append(token)
         return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "copies", *args])
     os.umask(0o077)
-    transfer = [("导出资料", "export"), ("校验迁移包", "verify"), ("恢复到独立副本", "restore")]
+    if section in ("transfer", "install"):
+        from maintenance import selected
+        return selected(select, section, token)
+    transfer = [("导出数据", "export"), ("导入到独立副本", "restore"), ("校验迁移包", "verify")]
     install = [("检查安装镜像", "check"), ("新建系统副本", "install"),
-               ("重装独立副本", "replace"), ("试启动独立副本", "boot")]
-    menus = {
-        "transfer": ("数据迁移", transfer),
-        "install": ("系统重装 · 仅独立副本，原盘不变", install),
-        "all": ("资料与独立副本", [("查看救援报告", "report"), *transfer, *install]),
-    }
+               ("试启动独立副本", "boot")]
+    menu = [("查看救援报告", "report"), *transfer, *install]
     while True:
-        action = "report" if section == "report" else select(*menus[section])
+        action = "report" if section == "report" else select("资料与独立副本", menu)
         if not action:
             return 0
         try:

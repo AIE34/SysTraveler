@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 if __name__ == "__main__":
-    sys.path.insert(0, "/usr/local/bin/syst")
+    sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else "/usr/local/bin/syst")
 
 from installer import activate, check_boot, install
 from migrate import export, manifest, restore
@@ -54,5 +54,5 @@ if __name__ == "__main__":
         scratch = Path(tmp)
         stage = scratch / "stage"
         stage.mkdir()
-        install(Path("/var/lib/syst/images/debian-13.6.0-amd64-netinst.iso"), stage, secrets.token_urlsafe(24))
+        install(Path("/var/lib/syst/images/debian-13.6.0-amd64-netinst.iso"), stage, secrets.token_urlsafe(24), 10 * 2**30)
         verify_replacement(stage, scratch)

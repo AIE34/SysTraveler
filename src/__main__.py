@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.11.0"
+VERSION = "1.11.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -757,12 +757,18 @@ def interactive(search):
         report = scan(search)
         show_disks(report)
         while True:
+            if sys.platform == "linux":
+                print("  [C] 资料与独立副本")
             print("\n  [编号] 选择系统盘   [M] 手选   [S] 搜索   [R] 刷新\n  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0
             if key.lower() in ("0", "b"):
                 return "back"
+            if key.lower() == "c" and sys.platform == "linux":
+                from copies import main as copies_main
+                copies_main(select_item)
+                break
             if key.lower() == "r":
                 break
             if key.lower() == "s":
@@ -789,6 +795,9 @@ def interactive(search):
 
 
 def main():
+    if sys.argv[1:] == ["copies"]:
+        from copies import main as copies_main
+        return copies_main(select_item)
     if sys.argv[1:2] == ["install"]:
         from installer import main as install_main
         return install_main(sys.argv[2:])

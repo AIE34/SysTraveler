@@ -1,0 +1,74 @@
+"""Collect only numeric guest metrics from a disposable systemd copy."""
+from contextlib import contextmanager
+from pathlib import Path
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import tempfile
+
+UNIT = """[Unit]
+Description=SysTraveler temporary sample
+After=local-fs.target
+[Service]
+ExecStart=/bin/sh /etc/systemd/system/syst-sample.sh
+NoNewPrivileges=yes
+"""
+SCRIPT = r"""#!/bin/sh
+cpu() { awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6;exit}' /proc/stat; }
+set -- $(cpu)
+while sleep 15; do
+    a=$1; b=$2
+    set -- $(cpu)
+    total=$(($1-a))
+    [ "$total" -gt 0 ] || continue
+    busy=$((100-100*($2-b)/total))
+    mem=$(awk '/^MemTotal:/{t=$2}/^MemAvailable:/{if(t>0)print int((t-$2)*100/t)}' /proc/meminfo)
+    processes=$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)
+    failed=$(systemctl --failed --no-legend --plain | wc -l)
+    echo "SYST_TOKEN:$busy:$mem:$processes:$failed:END" >/dev/ttyS0
+done
+"""
+
+
+def parse(raw, token):
+    matches = re.findall(b"SYST_" + token.encode() + rb":(\d{1,3}):(\d{1,3}):(\d{1,7}):(\d{1,6}):END", raw)
+    if matches:
+        cpu, mem, processes, failed = map(int, matches[-1])
+        if cpu <= 100 and mem <= 100 and processes:
+            return cpu, mem, processes, failed
+
+
+def setup(root, token):
+    path = root
+    for part in ("etc", "systemd", "system", "multi-user.target.wants"):
+        path = path / part
+        if not stat.S_ISDIR(path.lstat().st_mode) or path.stat().st_dev != root.stat().st_dev:
+            raise ValueError("无法安全放置临时采样服务")
+    for name, data in (("syst-sample.sh", SCRIPT.replace("TOKEN", token)), ("syst-sample.service", UNIT)):
+        with (path.parent / name).open("x") as stream:
+            stream.write(data)
+    (path / "syst-sample.service").symlink_to("../syst-sample.service")
+
+
+@contextmanager
+def temporary(disk, root):
+    from repair import mounted
+    if shutil.disk_usage(disk.parent).free < disk.stat().st_size + 3 * 2**30:
+        raise ValueError("需要额外一份整盘空间和 3 GiB 临时空间")
+    with tempfile.TemporaryDirectory(dir=disk.parent) as name:
+        target = Path(name) / "guest.raw"
+        token = secrets.token_hex(12)
+        print("  准备客机临时副本，结束后自动删除…", flush=True)
+        subprocess.run(["cp", "--sparse=always", "--reflink=auto", disk, target], check=True)
+        target.chmod(0o600)
+        with mounted(target, root, True) as path:
+            setup(path, token)
+        yield target, token
+
+
+def sample(ctx):
+    from simulation import sample
+    with temporary(ctx.disk, ctx.root) as (target, token):
+        return sample(disk=target, token=token)

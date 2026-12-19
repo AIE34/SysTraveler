@@ -200,7 +200,10 @@ def resources(pid):
     return time.monotonic(), cpu, rss
 
 
-def session(proc, overlay):
+def session(proc, overlay, token=None):
+    from guest import parse
+    guest_samples = deque(maxlen=WINDOW // INTERVAL)
+    tail = b""
     monitor = Monitor(proc)
     last, cpu, _ = resources(proc.pid)
     deadline = last + WINDOW
@@ -225,7 +228,16 @@ def session(proc, overlay):
         if state != "running":
             raise RuntimeError("虚拟机状态异常 " + ascii(state))
         data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
-        serial = (serial[-64:] + base64.b64decode(data))[-65600:]
+        block = base64.b64decode(data)
+        serial = (serial[-64:] + block)[-65600:]
+        if token and block:
+            packet = tail + block
+            stats = parse(packet, token)
+            if stats:
+                guest_samples.append((now, stats))
+            tail = packet.rsplit(b":END", 1)[-1][-100:]
+        while guest_samples and guest_samples[0][0] <= now - WINDOW:
+            guest_samples.popleft()
         stage = max(stage, evidence(serial))
         signals.update(log_signals(serial.decode(errors="replace").splitlines()))
         if refresh:
@@ -236,6 +248,11 @@ def session(proc, overlay):
                 print("  串口线索  " + "、".join(sorted(signals)) + " · 仅限当前模拟会话")
             print(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
                   f"  覆盖层 {os.fstat(overlay).st_blocks/2048:.1f} MiB")
+            if guest_samples:
+                stamp, (cpu_pct, mem, processes, failed) = guest_samples[-1]
+                print(f"  客机 CPU {cpu_pct}% · 内存 {mem}% · 进程 {processes} · 失败单元 {failed} · {int(now-stamp)} 秒前")
+            elif token:
+                print("  等待客机服务启动和首个样本。")
             if samples:
                 print(f"  QEMU CPU {samples[-1][1]:.1f}%（单核基准）  驻留内存 {samples[-1][2]:.1f} MiB"
                       f"  {len(samples)} 个样本  CPU 峰值 {max(x[1] for x in samples):.1f}%")
@@ -267,7 +284,7 @@ def launch(token):
     return enter(row, token)
 
 
-def sample(row=None, disk=None):
+def sample(row=None, disk=None, token=None):
     if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 1536*1024:
         raise ValueError("可用内存不足 1.5 GiB")
     accel = accelerator()
@@ -277,7 +294,7 @@ def sample(row=None, disk=None):
         source = nullcontext((stream.fileno(), disk.stat().st_size)) if disk else open_target(row)
         with source as (base, size), layer(size) as overlay:
             with machine(base, overlay, accel, disk is None) as proc:
-                result = session(proc, overlay)
+                result = session(proc, overlay, token)
     print("  已停止虚拟机并释放临时覆盖层。")
     return 10 if result == "q" else 0
 

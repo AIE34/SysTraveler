@@ -78,6 +78,9 @@ def workspace(action, ctx):
             or ctx.folder.is_symlink() or layout(ctx.folder) != (ctx.disk, ctx.rows, ctx.root)):
         raise ValueError("工作副本已变化")
     args = ctx.disk, ctx.rows, ctx.root
+    if action == "guest":
+        from guest import sample
+        return sample(ctx)
     if action == "sample":
         return work.simulation.sample(disk=ctx.disk)
     if action == "scan":
@@ -113,6 +116,8 @@ OPERATIONS = (
                 verification="重挂回读并重新诊断", rollback="复查失败时恢复写前配置",
                 systems=("ubuntu:jammy", "ubuntu:noble") if rule.key == "updates" else ("linux",))
       for rule in RULES),
+    Operation("simulation.guest", "客机内部采样", ("workspace",), ("systemd", "serial"), "simulate",
+              "read", partial(workspace, "guest")),
     Operation("simulation.sample", "模拟采样", ("workspace",), ("QEMU",), "simulate", "read",
               partial(workspace, "sample")),
     Operation("verify.offline", "离线复查", ("workspace",), ("disk.raw",), "verify", "read",

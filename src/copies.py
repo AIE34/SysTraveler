@@ -32,9 +32,14 @@ def source(select):
     return select("选择来源", menu)
 
 
-def run(select, action):
+def run(select, action, token=None):
     if action in ("export", "report"):
-        origin = source(select)
+        if token:
+            import labdisk
+            labdisk.inspect_target(labdisk.registration(), token)
+            origin = ["--lab"]
+        else:
+            origin = source(select)
         if not origin:
             return
         if action == "report":
@@ -70,21 +75,35 @@ def run(select, action):
             return installer.main(["--case", case, "--replace"])
 
 
-def main(select):
+def main(select, section="all", token=None):
+    if section not in ("all", "transfer", "install", "report") or (
+            (section in ("transfer", "report")) != bool(token)):
+        raise ValueError("请重新选择系统")
     if sys.platform != "linux":
         raise ValueError("请在 Linux 救援机运行")
     if os.geteuid():
-        return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "copies"])
+        args = [section] if section != "all" else []
+        if token:
+            args.append(token)
+        return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "copies", *args])
     os.umask(0o077)
+    transfer = [("导出资料", "export"), ("校验迁移包", "verify"), ("恢复到独立副本", "restore")]
+    install = [("检查安装镜像", "check"), ("新建系统副本", "install"),
+               ("重装独立副本", "replace"), ("试启动独立副本", "boot")]
+    menus = {
+        "transfer": ("数据迁移", transfer),
+        "install": ("系统重装 · 仅独立副本，原盘不变", install),
+        "all": ("资料与独立副本", [("查看救援报告", "report"), *transfer, *install]),
+    }
     while True:
-        action = select("资料与独立副本", [
-            ("查看救援报告", "report"), ("导出资料", "export"),
-            ("校验迁移包", "verify"), ("恢复到副本", "restore"),
-            ("检查安装镜像", "check"), ("新建系统副本", "install"),
-            ("重装独立副本", "replace"), ("试启动独立副本", "boot")])
+        action = "report" if section == "report" else select(*menus[section])
         if not action:
             return 0
         try:
-            run(select, action)
+            run(select, action, token)
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
             print("  未完成 ·", str(exc) if str(exc).isprintable() else ascii(exc))
+            if section == "report":
+                return 1
+        if section == "report":
+            return 0

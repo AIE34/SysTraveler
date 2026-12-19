@@ -23,3 +23,22 @@ class MenuTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 copies.run(None, "install")
             install.assert_not_called()
+
+    def test_install_menu_is_independent(self):
+        with (patch.object(sys, "platform", "linux"),
+              patch("copies.os.geteuid", create=True, return_value=0),
+              patch("copies.os.umask")):
+            def cancel(title, options):
+                self.assertIn("原盘不变", title)
+                self.assertEqual([key for _, key in options], ["check", "install", "replace", "boot"])
+            self.assertEqual(copies.main(cancel, "install"), 0)
+
+    def test_wrong_target_blocks_export_and_report(self):
+        with (patch("labdisk.registration", return_value={}),
+              patch("labdisk.inspect_target", side_effect=ValueError("changed")),
+              patch("migrate.main") as export, patch("reports.main") as report):
+            for action in ("export", "report"):
+                with self.assertRaises(ValueError):
+                    copies.run(None, action, "selected")
+            export.assert_not_called()
+            report.assert_not_called()

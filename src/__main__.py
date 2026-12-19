@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.11.2"
+VERSION = "1.11.3"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -566,14 +566,14 @@ def deeper(row, mode):
                   (item["issue"] or ", ".join(item["matches"])))
 
 
-def open_case(row, entry="4"):
+def open_case(row, entry="repair"):
     target = lock_target(row)
     if not target.get("uuid") or not target.get("partuuid") or is_current(target):
         print("  仅限离线系统。")
         return
     from simulation import identity
     from labdisk import main as lab_main
-    lab_main([{"4": "repair", "5": "inject", "6": "restore"}[entry], identity(target)])
+    lab_main([entry, identity(target)])
 
 
 def results(row, mode):
@@ -647,6 +647,7 @@ def detection(row):
     choices = modes(row)
     while True:
         heading("04  " + system_label(row) + " · " + row["path"])
+        print("  系统检测")
         for number, (name, recommended, reason) in choices.items():
             label = paint("推荐", "32") if recommended else ""
             if reason:
@@ -654,20 +655,35 @@ def detection(row):
             print(f"  [{number}] {name}  {label}")
         available = (sys.platform == "linux" and not is_current(row)
                      and row.get("uuid") and row.get("partuuid") and row.get("selectable"))
-        if available:
-            print("  原盘 · 写入前需确认")
-            print("  [4] 修复故障   [5] 注入故障   [6] 撤销注入")
-        else:
-            print("  当前系统仅可检查")
-        print("  [8] 主机信息   [0] 重选系统   [Q] 退出")
+        lock = "" if available else "（锁定）"
+        print("  系统维护")
+        print(f"  [4] 故障修复{lock}   [5] 数据迁移{lock}   [6] 系统重装（仅独立副本）")
+        print("  高级功能")
+        print(f"  [7] 故障实验{lock}   [8] 救援报告{lock}   [9] 主机信息")
+        print("  [0] 重选系统   [Q] 退出")
         key = input("  traveler > ").strip().lower()
         if key in ("0", "q"):
             return key
-        if key == "8":
+        if key == "9":
             show_host_page(local_host())
-        elif available and key in ("4", "5", "6"):
-            if open_case(row, key) == "q":
-                return "q"
+        elif key == "6":
+            from copies import main as copies_main
+            copies_main(select_item, "install")
+        elif key in ("4", "5", "7", "8"):
+            if not available:
+                print("  请先选择已登记的离线测试盘。")
+                continue
+            if key == "4":
+                open_case(row)
+            elif key == "7":
+                action = select_item("故障实验 · 原盘", [("注入故障", "inject"), ("撤销注入", "restore")])
+                if action:
+                    open_case(row, action)
+            else:
+                from copies import main as copies_main
+                from simulation import identity
+                copies_main(select_item, "transfer" if key == "5" else "report",
+                            identity(lock_target(row)))
         elif key in choices and not choices[key][2]:
             if results(row, key) == "q":
                 return "q"
@@ -795,9 +811,9 @@ def interactive(search):
 
 
 def main():
-    if sys.argv[1:] == ["copies"]:
+    if sys.argv[1:2] == ["copies"] and len(sys.argv) <= 4:
         from copies import main as copies_main
-        return copies_main(select_item)
+        return copies_main(select_item, *sys.argv[2:])
     if sys.argv[1:2] == ["install"]:
         from installer import main as install_main
         return install_main(sys.argv[2:])

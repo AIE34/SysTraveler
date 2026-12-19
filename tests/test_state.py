@@ -234,13 +234,21 @@ class SelectionTests(unittest.TestCase):
     def test_actions_follow_selection(self):
         with (patch.object(cli.sys, "platform", "linux"),
               patch.object(cli, "open_case") as enter,
-              patch("builtins.input", side_effect=["4", "5", "6", "7", "0"]),
+              patch.object(cli, "lock_target", return_value=self.other),
+              patch("simulation.identity", return_value="selected"),
+              patch("copies.main") as copies,
+              patch.object(cli, "show_host_page") as host,
+              patch.object(cli, "local_host"),
+              patch("builtins.input", side_effect=["4", "5", "6", "7", "1", "7", "2", "8", "9", "0"]),
               patch("sys.stdout", new_callable=io.StringIO) as out):
             cli.detection(self.other)
-            self.assertIn("[5] 注入故障", out.getvalue())
+            self.assertIn("[6] 系统重装（仅独立副本）", out.getvalue())
             self.assertNotIn("保存快照", out.getvalue())
             self.assertEqual([c.args for c in enter.call_args_list],
-                             [(self.other, n) for n in "456"])
+                             [(self.other,), (self.other, "inject"), (self.other, "restore")])
+            self.assertEqual([c.args[1:] for c in copies.call_args_list],
+                             [("transfer", "selected"), ("install",), ("report", "selected")])
+            host.assert_called_once()
 
     def test_protected_target_blocks_restore(self):
         with (patch.object(cli, "open_case") as enter,

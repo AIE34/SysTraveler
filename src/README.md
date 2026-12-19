@@ -24,13 +24,10 @@ syst
 
 `repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。首次准备实验故障用 tests/repair_lab.py，测试盘的登记、备份和还原预检见 tests/prepare_labdisk.py。
 
-
 `simple.py` 把检查结果转换成用户能直接理解的问题描述，原始证据保留在专业模式。
-
 
 `snapshots.py` 在已锁定的实验副本内保存整盘快照，校验并回滚，独立于 fstab 文件备份。
 
-
-`labdisk.py` 只操作已登记的 VMware Ubuntu 盘。复核整盘身份与备份，只有确认后才改动挂载配置。
+`labdisk.py` 只操作已登记的 VMware Ubuntu 盘。复核整盘身份与备份，确认后才修改选定的故障配置。
 
 `workspace.py` 管理模拟系统的持久副本、检测、故障实验、快照和覆盖。实时采样通过 `simulation.py` 在临时写层启动。

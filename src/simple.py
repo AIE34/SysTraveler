@@ -55,7 +55,7 @@ def history_lines(events):
 
 def summary(report):
     findings = report.get("skills", [])
-    issues = []
+    issues = [item["symptom"] for item in report.get("config_faults", [])]
     for level in ("risk", "clue"):
         for item in findings:
             if item["status"] != level:

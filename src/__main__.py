@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.7.3"
+VERSION = "1.7.4"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -691,7 +691,7 @@ def user_check(row):
             report["skills"].extend(window.get("skills", []))
     else:
         report = latest_static(target)
-        if ("device" in target and (any(item.get("mount") == "/boot" and
+        if ("device" in target and (report.get("config_faults") or any(item.get("mount") == "/boot" and
                 item.get("status") == "risk" for item in report.get("mount_checks", [])))):
             from simulation import identity
             from labdisk import main as lab_main

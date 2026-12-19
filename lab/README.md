@@ -21,3 +21,4 @@ sudo unshare -m python3 -I tests/prepare_labdisk.py <根分区> <根文件系统
 准备脚本在救援盘 `/var/lib/syst/lab-target` 新建独立备份，将备份还原到另一临时镜像，逐字节比对源盘，校验摘要和启动配置。全部通过后登记，拒绝覆盖已有目录。备份只反映登记时的状态，保存在同一 VMware 宿主机，不能抵御宿主存储损坏。
 
 专业模式选 Ubuntu，按 5 注入，2 离线检查，4 选择修复或启动。
+在已登记的救援机上，运行 `sudo unshare -m python3 -I tests/exercise_faults.py` 可在临时还原的镜像中逐项验证六类配置故障。

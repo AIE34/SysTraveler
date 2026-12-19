@@ -1,6 +1,7 @@
 """Offline evidence, never process statistics from the rescue host."""
 import re
 import subprocess
+from faults import inspect as inspect_configs
 from history import journal_history
 from unitfiles import static_unit, validate
 from datetime import datetime
@@ -169,6 +170,9 @@ def collect(report, rows, read):
                 entry["last"] = stamp[1] if stamp else "时间未知"
         report["history"].extend(groups.values())
     apply_skills(fstab, rows, report)
+    report["config_faults"] = inspect_configs(read)
+    for fault in report["config_faults"]:
+        report["risks"].append(fault["label"] + " · /" + fault["path"])
     has_logs = any(source in LOGS for source in report["sources"])
     if not has_logs:
         report["gaps"].append("未取得历史文本日志，无法判断过去的启动异常")

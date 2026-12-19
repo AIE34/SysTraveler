@@ -13,6 +13,7 @@ import tempfile
 import time
 import uuid
 
+from faults import CASES, BY_KEY
 from repair import (mounted, atomic, audit, boot_ref, config, diagnose, digest, layout, locked_case,
                     plan, private_file, read_config, sync_directory)
 from simulation import (Monitor, accelerator, discover, inventory, layer, machine,
@@ -139,7 +140,93 @@ def startup(root, quiet=False):
     raise RuntimeError("串口未提供明确结果")
 
 
-def perform(binding, token, action):
+def active_fault(root):
+    record = LAB / "fault.json"
+    if not record.exists():
+        return None
+    state = json.loads(private_file(record).read_text())
+    case = BY_KEY[state["key"]]
+    with partition(root) as path:
+        data = case.file(path).read_bytes()
+    if digest(data) == state["before"]:
+        return None
+    require(digest(data) == state["after"], "配置已变化，停止操作")
+    return case
+
+
+def record_fault(case, before, after):
+    with tempfile.NamedTemporaryFile(dir=LAB, mode="w", delete=False) as out:
+        json.dump(dict(key=case.key, before=digest(before), after=digest(after)), out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, LAB / "fault.json")
+    sync_directory(LAB)
+
+
+def config_change(case, original, before, inject):
+    bad = case.inject(original)
+    if inject:
+        require(before == original, "配置与备份不符，已取消")
+        return bad
+    require(before == bad, "故障内容不匹配，已取消")
+    return original
+
+
+def config_task(binding, token, root, case, action):
+    inject = action == "inject"
+    guided = action == "guided"
+    with partition(root) as path:
+        before = case.file(path).read_bytes()
+    if guided:
+        print("  " + case.symptom)
+        print("  [1] 修复   [2] 不修复", flush=True)
+    else:
+        print("  目标", root["path"], "·", case.label)
+        print("  " + case.symptom if inject else "  推荐 · " + case.remedy)
+        print("  文件 /" + case.path)
+        print("  [1] 确认注入   [0] 取消" if inject else "  [1] 确认修复   [0] 取消", flush=True)
+    if input().strip() != "1":
+        audit(LAB, action + "-cancelled", before, before, fault=case.key)
+        print("  未做更改。")
+        return 0
+    verified_backup(binding, root, quiet=guided)
+    disk, _, saved = layout(LAB)
+    with mounted(disk, saved) as path:
+        original = case.file(path).read_bytes()
+    after = config_change(case, original, before, inject)
+    if inject:
+        record_fault(case, before, after)
+    else:
+        state = json.loads(private_file(LAB / "fault.json").read_text())
+        require(state["before"] == digest(after) and state["after"] == digest(before),
+                "备份与记录不符")
+    again, _, _ = inspect_target(binding, token)
+    require(again["device"] == root["device"] and current(again) == original_config(binding),
+            "目标已变化")
+    audit(LAB, action + "-begin", before, after, fault=case.key)
+    with partition(again, True) as path:
+        atomic(case.file(path), before, after)
+    with partition(again) as path:
+        actual = case.file(path).read_bytes()
+    require(actual == after and case.detects(actual.decode()) == inject, "复查失败")
+    audit(LAB, action, before, actual, fault=case.key)
+    if guided:
+        print("  已恢复设置，检查通过。")
+    else:
+        print("  已注入 · " + case.label if inject else "  已修复 · 配置检查通过")
+    return 0
+
+
+def select_fault():
+    print("\n  选择故障\n  [1] 启动挂载失败")
+    for number, case in enumerate(CASES, 2):
+        print(f"  [{number}] {case.label}")
+    key = input("  [0] 返回 > ").strip()
+    choices = ["boot", *(case.key for case in CASES)]
+    return dict(zip(map(str, range(1, len(choices)+1)), choices)).get(key)
+
+
+def perform(binding, token, action, key="boot"):
     root, boot, rows = inspect_target(binding, token)
     before = current(root)
     report = diagnose(before, rows, root)
@@ -149,6 +236,13 @@ def perform(binding, token, action):
         return verify(root, before)
     inject = action == "inject"
     original = original_config(binding)
+    pending = active_fault(root)
+    if inject:
+        require(not pending and before == original, "请先修复当前故障")
+        if key != "boot":
+            return config_task(binding, token, root, BY_KEY[key], action)
+    elif pending:
+        return config_task(binding, token, root, pending, action)
     if not inject and before == original:
         if guided:
             return 1
@@ -225,4 +319,9 @@ def main(argv):
     require(LAB.is_dir(), "测试盘未登记")
     binding = registration()
     with locked_case(LAB):
+        if args.action == "inject":
+            key = select_fault()
+            if key is None:
+                return 0
+            return perform(binding, args.token, args.action, key)
         return perform(binding, args.token, args.action)

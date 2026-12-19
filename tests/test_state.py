@@ -230,14 +230,22 @@ class SelectionTests(unittest.TestCase):
         self.assertLess(text.index("本次检查"), text.index("历史记录"))
         self.assertNotIn("以前", text)
 
-    def test_expert_launchers(self):
+    def test_actions_follow_selection(self):
         with (patch.object(cli.sys, "platform", "linux"),
               patch.object(cli, "open_case") as enter,
-              patch("builtins.input", side_effect=["2", "3", "0"]),
+              patch("builtins.input", side_effect=["4", "5", "6", "7", "0"]),
               patch("sys.stdout", new_callable=io.StringIO) as out):
-            cli.expert_menu(None)
-            self.assertIn("[3]  故障注入", out.getvalue())
-            self.assertEqual([c.kwargs["browse"] for c in enter.call_args_list], [True, False])
+            cli.detection(self.other)
+            self.assertIn("[5] 注入故障", out.getvalue())
+            self.assertIn("保存快照", out.getvalue())
+            self.assertEqual([c.args for c in enter.call_args_list],
+                             [(self.other, n) for n in "4567"])
+
+    def test_protected_target_blocks_restore(self):
+        with (patch.object(cli, "open_case") as enter,
+              patch("builtins.input", side_effect=["5", "7", "0"]), patch("sys.stdout")):
+            cli.detection(self.root)
+            enter.assert_not_called()
 
     def test_numbered_probe_pages(self):
         with (patch("builtins.input", side_effect=["11", "2"]),
@@ -254,7 +262,7 @@ class SelectionTests(unittest.TestCase):
             cli.deeper(self.other, "2")
             read.assert_called_once_with(self.other, "ssh.service")
 
-    def test_home_demo_is_separate(self):
+    def test_home_cannot_open_demo(self):
         with (
             patch.object(cli.sys, "platform", "linux"),
             patch.object(cli, "local_host"),
@@ -265,8 +273,8 @@ class SelectionTests(unittest.TestCase):
             patch("builtins.input", return_value="0"),
             patch("sys.stdout", io.StringIO())
         ):
-            self.assertEqual(cli.interactive(None), 0)
-            enter.assert_called_once_with()
+            self.assertEqual(cli.interactive(None), "back")
+            enter.assert_not_called()
 
     def test_view_does_not_restart(self):
         with (

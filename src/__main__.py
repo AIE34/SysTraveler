@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -41,7 +41,7 @@ def gib(value):
 
 def heading(title):
     print("\n" + paint("  SYS / TRAVELER  ", "36"), paint("  系统旅人   v" + VERSION),
-          paint("   READ ONLY", "32"))
+          paint("   默认只读", "32"))
     print(paint("  ──  " + title + "  " + "─" * 37, "34"))
 
 
@@ -128,9 +128,9 @@ def show_disks(report):
     for note in report["notes"]:
         print(paint("  " + note, "33"))
     if not any(r["selectable"] or is_current(r) for r in rows):
-        print("\n  暂无可确认的系统或虚拟机。编号仍可查看详情。")
+        print("\n  未找到可用系统。")
     if os.name != "nt":
-        print("  只扫描本机可见设备和目录。虚拟机内看不到未映射的宿主盘。")
+        print("  仅显示本机可见的设备。")
     return rows
 
 
@@ -150,9 +150,9 @@ def show_target(row):
         if row["os"] and not row.get("systems"):
             field("系统", row["os"]["name"])
         if len(row.get("systems", [])) > 1:
-            field("选择", "请输入对应根分区的编号或路径")
+            field("选择", "请选择系统分区")
     if row["selectable"]:
-        field("启动", "未知 · 仅定位，不执行修复")
+        field("启动", "未检查")
 
 
 def choose(value, report):
@@ -417,9 +417,9 @@ def modes(row):
     live = recommended == "live"
     static = recommended == "offline" or (live and "/" in row.get("mounts", []))
     return {
-        "1": ("实时诊断", live, "" if live else "仅限当前运行系统"),
-        "2": ("离线诊断", recommended == "offline", "" if static else "需要可读取的 Linux 根目录或未挂载 ext 分区"),
-        "3": ("虚拟化采样", False, reason(row)),
+        "1": ("实时诊断", live, "" if live else "仅限本机"),
+        "2": ("离线诊断", recommended == "offline", "" if static else "此系统不支持"),
+        "3": ("模拟启动", False, reason(row)),
     }
 
 
@@ -451,7 +451,7 @@ def initial(report, live):
         if report["history"]:
             field("历史线索", "、".join(dict.fromkeys(h["signal"] for h in report["history"][:3])))
         if report["mode"] == "offline":
-            print("  仅依据离线证据，启动状态未知。")
+            print("  启动状态未知。")
     for item in alerts[:3]:
         if live or item["summary"] not in report["risks"]:
             field("风险" if item["status"] == "risk" else "线索", item["summary"])
@@ -504,14 +504,14 @@ def choose_unit(report=None):
                      "systemd-networkd.service", "systemd-resolved.service", "local-fs.target"):
             names.setdefault(unit, "常用检查项，待核实")
     choices = [(f"{name} · {state}", name) for name, state in names.items() if UNIT.fullmatch(name)]
-    return select_item("选择系统服务", choices)
+    return select_item("选择服务", choices)
 
 
 def deeper(row, mode):
     from diagnose import diagnose
     if mode == "1":
-        key = select_item("深入探测 · 本机", [("启动耗时与失败服务", "boot"),
-                          ("系统服务与依赖", "unit"), ("进程占用与等待", "pid")])
+        key = select_item("深入探测 · 本机", [("启动与服务", "boot"),
+                          ("系统服务与依赖", "unit"), ("进程占用", "pid")])
         if key == "boot":
             show_diagnosis(diagnose())
         elif key == "unit":
@@ -530,9 +530,9 @@ def deeper(row, mode):
                 show_diagnosis(diagnose(pid=pid))
         return
     current = is_current(row)
-    choices = [("挂载配置与设备匹配", "mount"), ("系统服务", "unit"), ("历史异常记录", "history")]
+    choices = [("挂载检查", "mount"), ("系统服务", "unit"), ("历史异常记录", "history")]
     if not current:
-        choices.insert(0, ("启动文件与引导配置", "boot"))
+        choices.insert(0, ("启动检查", "boot"))
     key = select_item("深入探测 · 静态检查", choices)
     if not key:
         return
@@ -559,22 +559,16 @@ def deeper(row, mode):
                   (item["issue"] or ", ".join(item["matches"])))
 
 
-def open_case(row=None, *, browse=False):
+def open_case(row, entry="4"):
+    target = lock_target(row)
+    if not target.get("uuid") or not target.get("partuuid") or is_current(target):
+        print("  仅限离线系统。")
+        return
     from repair import main as repair_main
-    if row is not None:
-        if not row.get("uuid"):
-            print("  目标缺少根分区 UUID，无法关联修复副本。原盘保持只读。")
-            return
-        args = ["--choose", "--source-uuid=" + lock_target(row)["uuid"]]
-    elif browse:
-        args = ["--choose"]
-    else:
-        args = ["--case", "demo", "--demo"]
-    code = repair_main(args)
+    code = repair_main(["--choose", "--source-uuid=" + target["uuid"],
+                        "--source-partuuid=" + target["partuuid"], "--entry=" + entry])
     if code == 10:
         return "q"
-    if code:
-        print("  未打开副本。请核对权限和实验环境。")
 
 
 def results(row, mode):
@@ -611,14 +605,14 @@ def results(row, mode):
                     last = result["samples"][-1]
                     field("最新", f"{last['time']} · CPU {last['cpu_pct']:.1f}% · 内存 {last['memory_pct']:.1f}%")
                 else:
-                    print(f"  趋势采样刚开始，约 {INTERVAL} 秒后可查看首个样本。")
+                    print(f"  趋势采样中，约 {INTERVAL} 秒后更新。")
                 if first:
                     print("  退出本页后停止采样。" if local else
-                          f"  后台每 {INTERVAL} 秒采样，保留 {WINDOW // 60} 分钟。syst stop 停止服务。")
+                          f"  每 {INTERVAL} 秒更新，保留 {WINDOW // 60} 分钟。")
             first = False
             while True:
-                extra = "   [2] 深入探测   [3] 选择修复副本" if sys.platform == "linux" else ""
-                print(f"  [1] 重新诊断{extra}   [4] 证据详情   [0] 返回   [Q] 退出")
+                extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
+                print(f"  [1] 复查{extra}   [4] 详情   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 if key in ("0", "q"):
                     return key
@@ -635,7 +629,7 @@ def results(row, mode):
                     elif key == "3" and sys.platform == "linux":
                         if open_case(row) == "q":
                             return "q"
-                        print("  回到原目标，重新诊断。")
+                        print("  正在复查…")
                         break
                 except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
                     field("操作未完成", str(exc))
@@ -647,17 +641,30 @@ def results(row, mode):
 def detection(row):
     choices = modes(row)
     while True:
-        heading("04  已锁定 " + row["path"])
+        heading("04  " + system_label(row) + " · " + row["path"])
         for number, (name, recommended, reason) in choices.items():
             label = paint("推荐", "32") if recommended else ""
             if reason:
                 label = paint("锁定 · " + reason, "33")
             print(f"  [{number}] {name}  {label}")
-        print("  [0] 重选系统   [Q] 退出")
+        available = (sys.platform == "linux" and not is_current(row)
+                     and row.get("uuid") and row.get("partuuid") and row.get("selectable"))
+        if available:
+            print("  写入前需确认")
+            print("  [4] 修复与启动   [5] 注入故障")
+            print("  副本   [6] 保存快照   [7] 回滚快照")
+        else:
+            print("  当前系统仅可检查")
+        print("  [8] 主机信息   [0] 重选系统   [Q] 退出")
         key = input("  traveler > ").strip().lower()
         if key in ("0", "q"):
             return key
-        if key in choices and not choices[key][2]:
+        if key == "8":
+            show_host_page(local_host())
+        elif available and key in ("4", "5", "6", "7"):
+            if open_case(row, key) == "q":
+                return "q"
+        elif key in choices and not choices[key][2]:
             if results(row, key) == "q":
                 return "q"
 
@@ -694,10 +701,7 @@ def user_mode():
         names = []
         for row in systems:
             name = clean(row["os"].get("name") or "其他系统")
-            names.append(name + ("   ·   正在使用" if is_current(row) else ""))
-        if sys.platform == "linux":
-            names.append("测试系统   ·   独立副本")
-            systems.append(None)
+            names.append(name + ("   ·   使用中" if is_current(row) else ""))
         for number, name in enumerate(names, 1):
             print("  " + paint(f"[{number}]") + "  " + name)
         if not names:
@@ -710,12 +714,9 @@ def user_mode():
         row = systems[int(key)-1]
         page("检查结果   /   " + names[int(key)-1])
         try:
-            if row is None:
-                from repair import main as repair_main
-                if repair_main(["--case", "demo", "--simple"]):
-                    print("  暂时无法检查测试系统。")
-            else:
-                print("  " + user_check(row))
+            result = user_check(row)
+            if result:
+                print("  " + result)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             print("  暂时无法检查这个系统。")
         if input("\n  [0] 返回系统列表    [Q] 退出\n  > ").strip().lower() == "q":
@@ -726,7 +727,7 @@ def start_menu(search):
     while True:
         page("选择模式")
         print("  [1]  用户模式       系统检查与修复")
-        print("  [2]  专业模式       专项探测、启动副本与故障注入")
+        print("  [2]  专业模式       诊断与实验")
         key = input("\n  [0]  退出\n  > ").strip().lower()
         if key in ("0", "q"):
             return 0
@@ -737,38 +738,20 @@ def start_menu(search):
 
 
 def expert_menu(search):
-    while True:
-        page("专业模式")
-        print("  [1]  系统诊断     主机信息、系统定位与深入探测")
-        if sys.platform == "linux":
-            print("  [2]  启动副本     选择实验副本，检查、修复或验证启动")
-            print("  [3]  故障注入     仅限 demo 副本 · /boot 挂载失败")
-        key = input("\n  [0]  切换模式     [Q] 退出\n  traveler > ").strip().lower()
-        if key in ("0", "q"):
-            return "back" if key == "0" else 0
-        try:
-            if key == "1" and interactive(search) != "back":
-                return 0
-            if key in ("2", "3") and sys.platform == "linux":
-                if open_case(browse=key == "2") == "q":
-                    return 0
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            field("操作未完成", str(exc))
+    return interactive(search)
 
 
 def interactive(search):
     while True:
-        show_host_page(local_host())
+        page("专业模式   /   选择系统盘")
         report = scan(search)
         show_disks(report)
-        if sys.platform == "linux":
-            print("  [0] 故障注入 · 独立 demo 副本")
         while True:
-            print("\n  [编号] 选择系统盘   [B] 专业菜单   [M] 手选路径   [S] 搜索目录   [R] 刷新   [Q] 退出")
+            print("\n  [编号] 选择系统盘   [M] 手选   [S] 搜索   [R] 刷新\n  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0
-            if key.lower() == "b":
+            if key.lower() in ("0", "b"):
                 return "back"
             if key.lower() == "r":
                 break
@@ -777,19 +760,15 @@ def interactive(search):
                 search = [directory] if directory else None
                 break
             if key.lower() == "m":
-                key = input("  设备 / 系统根目录 / 虚拟机配置 / 镜像文件 > ").strip()
+                key = input("  设备或文件路径 > ").strip()
                 if not key:
                     continue
             try:
-                if key == "0" and sys.platform == "linux":
-                    if open_case() == "q":
-                        return 0
-                    break
                 row = system_root(choose(key, report), report)
                 show_target(row)
                 if not row["selectable"] and not is_current(row):
                     continue
-                if input("  确认定位此目标？[y/N] ").strip().lower() != "y":
+                if input("  [1] 确认选择   [0] 取消 > ").strip().lower() not in ("1", "y"):
                     continue
                 if detection(lock_target(row)) == "q":
                     return 0
@@ -800,9 +779,6 @@ def interactive(search):
 
 
 def main():
-    if sys.argv[1:2] == ["repair"]:
-        from repair import main as repair_main
-        return repair_main(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 实验副本修复见 syst repair --help")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")

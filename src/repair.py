@@ -183,10 +183,10 @@ def read_config(disk, root):
         return config(path).read_bytes()
 
 
-def audit(directory, action, before, after):
+def audit(directory, action, before, after, **details):
     with (directory / "audit.jsonl").open("a") as out:
         print(json.dumps(dict(time=time.time(), action=action, user=os.getenv("SUDO_UID", "0"),
-                              before=digest(before), after=digest(after))), file=out)
+                              before=digest(before), after=digest(after), **details)), file=out)
         out.flush()
         os.fsync(out.fileno())
 
@@ -248,14 +248,52 @@ def probe_case(disk, rows, root, report, options):
             print(" ", row["path"], row["fs"] or "未知", repr(row["label"]), row["uuid"] or "—")
 
 
+def repair_options(disk, rows, root, data):
+    candidates = candidate_rows(data, rows, root)
+    if len(candidates) == 1:
+        try:
+            check_kernel(disk, candidates[0])
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return [], None
+        return candidates, candidates[0]
+    return candidates, None
+
+
+def execute_repair(request, directory, expected):
+    """Both interfaces approve a plan before or inside run, then verify it here."""
+    simple = getattr(request, "simple", False)
+    run(request, directory, expected=expected)
+    disk, rows, root = layout(directory)
+    updated = read_config(disk, root)
+    report = diagnose(updated, rows, root)
+    if (disk, rows, root) != expected[:3] or report.status != "clear":
+        raise ValueError("复诊未通过")
+    if boot_ref(report)["reference"] != "UUID=" + request.uuid:
+        raise ValueError("复诊与已选方案不一致")
+    print("  启动设置已修复，正在检查测试系统能否启动。" if simple else
+          "  配置正常，正在测试启动…", flush=True)
+    try:
+        ok = boot(disk, request.uuid, quiet=simple)
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        audit(directory, "verification-incomplete", updated, updated)
+        return "暂时无法确认测试系统能否启动。"
+    audit(directory, "verified" if ok else "boot-failed", updated, updated)
+    return "测试系统已能正常启动。" if ok else "测试系统仍未能正常启动。"
+
+
 def case_menu(args, directory):
     if args.demo and directory.name != "demo":
         raise ValueError("故障注入仅限 demo")
     verification = None
+    first_action = getattr(args, "entry", None)
+    source_part = getattr(args, "source_partuuid", None)
+    demo = args.demo
     while True:
         disk, rows, root = layout(directory)
         if not args.demo and args.source_uuid != root["uuid"]:
             raise ValueError("副本与所选系统的根 UUID 不一致，停止操作")
+        if source_part and source_part.lower() != root["partuuid"].lower():
+            raise ValueError("根分区身份不符，拒绝操作")
         before = read_config(disk, root)
         report = diagnose(before, rows, root)
         print("\n  实验副本", directory.name, "· 原盘不变")
@@ -264,39 +302,55 @@ def case_menu(args, directory):
             if item["issue"]:
                 print(f"  fstab 第 {item['line']} 行", repr(item["mount"]),
                       repr(item["reference"]), item["issue"])
-        options = candidate_rows(before, rows, root)
+        options, recommended = repair_options(disk, rows, root, before)
         if options:
-            print("  必需的 /boot 引用失配，可能进入紧急模式。建议先探测启动分区。")
+            print("  /boot 异常，可能无法启动。")
+            if recommended:
+                print("  推荐修正 /boot 引用 · 唯一匹配且已找到内核", recommended["path"])
+            else:
+                print("  多个分区可选，无法唯一推荐。请先探测。")
         elif report.status != "clear":
             print("  无符合条件的修复方案，请人工核对。")
         elif not verification:
-            print("  静态检查通过。启动状态请用 [4] 验证。")
+            print("  配置正常。按 4 测试启动。")
         if verification:
             print("  上次启动验证 ·", verification)
-        print("  [1] 重新诊断   [2] 深入探测   " +
-              ("[3] 手动修复" if options else "[3] 修复锁定") + "   [4] 虚拟启动验证")
-        if args.demo:
+        print("  [1] 复查   [2] 详细检查   " +
+              ("[3] 选择方案" if options else "[3] 修复锁定") + "   [4] 测试启动")
+        if demo:
             print("  [5] 故障注入   ·   /boot 挂载失败")
-        key = input("  [0] 返回   [Q] 退出\n  traveler > ").strip().lower()
+        print("  [6] 保存快照   [7] 回滚快照")
+        if first_action in ("5", "6", "7"):
+            key, first_action = first_action, None
+        else:
+            key = input("  [0] 返回   [Q] 退出\n  traveler > ").strip().lower()
         if key in ("0", "q"):
             return 10 if key == "q" else 0
         request = argparse.Namespace(case=args.case, apply=True, verify=False, uuid=None,
                                      rollback=False, inject=False)
         try:
+            if key in ("6", "7"):
+                from snapshots import manage
+                if key == "7":
+                    verification = None
+                manage(directory, root, key)
+                continue
             if key == "2":
                 probe_case(disk, rows, root, report, options)
                 continue
             if key == "3" and options:
                 for i, row in enumerate(options, 1):
-                    print(f"  [{i}]", row["path"], repr(row["label"]), row["uuid"])
+                    print(f"  [{i}] 修正 /boot 引用 →", row["path"], repr(row["label"]),
+                          row["uuid"], "（推荐）" if row == recommended else "")
+                print("  [0] 暂不修复 · 仅修改挂载配置，确认后自动复诊并验证启动")
                 index = input("  选择 /boot 分区编号，回车取消 > ").strip()
                 if index not in [str(i) for i in range(1, len(options) + 1)]:
                     continue
                 request.uuid = options[int(index) - 1]["uuid"]
             elif key == "4":
-                print("  正在隔离启动，检查串口登录与实际挂载，最长约 6 分钟…", flush=True)
+                print("  正在测试启动…", flush=True)
                 request.verify = True
-            elif key == "5" and args.demo:
+            elif key == "5" and demo:
                 if report.status != "clear" or not (directory / (digest(before) + ".bak")).exists():
                     print("  需要已修复且保留故障备份的 demo 副本。")
                     continue
@@ -305,12 +359,15 @@ def case_menu(args, directory):
             else:
                 continue
             verification = None
+            if request.uuid:
+                verification = execute_repair(request, directory, (disk, rows, root, before))
+                continue
             status = run(request, directory, expected=(disk, rows, root, before))
             if request.verify:
                 verification = "未通过" if status else "通过，登录提示与 /boot 实际挂载均匹配"
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             print("  操作未完成", repr(str(error)))
-        print("  正在重新读取副本并复诊…")
+        print("  正在复查…")
 
 
 def simple_case(directory):
@@ -320,14 +377,9 @@ def simple_case(directory):
     if report.status == "clear":
         print("  本次检查   ·   启动设置未发现异常")
         return 0
-    options = candidate_rows(data, rows, root)
-    if len(options) != 1:
+    _, recommended = repair_options(disk, rows, root, data)
+    if not recommended:
         print("  测试系统的启动设置可能有问题。暂时无法自动修复。")
-        return 0
-    try:
-        check_kernel(disk, options[0])
-    except (OSError, ValueError, subprocess.SubprocessError):
-        print("  测试系统可能无法启动。暂时无法自动修复。")
         return 0
     print("  本次检查   ·   启动设置异常\n\n    •  测试系统可能无法正常启动。\n\n  要修复这个副本吗？")
     print("  [1] 修复   [2] 不修复", flush=True)
@@ -335,25 +387,12 @@ def simple_case(directory):
         audit(directory, "repair-cancelled", data, data)
         print("  未做更改。")
         return 0
-    request = argparse.Namespace(uuid=options[0]["uuid"], rollback=False, verify=False,
+    request = argparse.Namespace(uuid=recommended["uuid"], rollback=False, verify=False,
                                  apply=True, case=directory.name, simple=True)
     try:
-        run(request, directory, expected=(disk, rows, root, data))
-        disk, rows, root = layout(directory)
-        updated = read_config(disk, root)
-        if diagnose(updated, rows, root).status != "clear":
-            raise ValueError("复诊未通过")
+        print("  " + execute_repair(request, directory, (disk, rows, root, data)))
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
         print("  未能确认修复成功。")
-        return 0
-    print("  启动设置已修复，正在检查测试系统能否启动。", flush=True)
-    try:
-        ok = boot(disk, request.uuid, quiet=True)
-        audit(directory, "verified" if ok else "boot-failed", updated, updated)
-        print("  测试系统已能正常启动。" if ok else "  测试系统仍未能正常启动。")
-    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
-        audit(directory, "verification-incomplete", updated, updated)
-        print("  暂时无法确认测试系统能否启动。")
     return 0
 
 
@@ -439,22 +478,26 @@ def run(args, directory, expected=None):
     return 0
 
 
-def choose_case(source):
+def choose_case(source, part=None, injection=False):
     choices = []
     if CASES.is_dir():
         for item in sorted(CASES.iterdir()):
             try:
+                if injection and item.name != "demo":
+                    continue
                 directory = case_path(item.name)
                 size = private_file(directory / "disk.raw").stat().st_size
                 root = private_file(directory / "root.uuid").read_text().strip()
                 if root and (source is None or source == root):
+                    if part and layout(directory)[2]["partuuid"].lower() != part.lower():
+                        continue
                     choices.append((directory.name, root, size))
-            except (ValueError, OSError):
+            except (ValueError, OSError, subprocess.SubprocessError):
                 continue
     if not choices:
         print("  没有与所选系统匹配的副本。" if source else "  没有可用的实验副本。")
         return None
-    print("\n  选择实验副本   /   原盘保持只读")
+    print("\n  选择副本 · 原盘不变")
     for i, (name, _, size) in enumerate(choices, 1):
         print(f"  [{i}]  {name}   ·   {size / 1024**3:.1f} GiB")
     while True:
@@ -479,7 +522,11 @@ def main(argv):
     action.add_argument("--rollback", action="store_true", help="恢复故障配置")
     action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
     parser.add_argument("--apply", action="store_true", help="确认后写入副本")
+    parser.add_argument("--source-partuuid", help=argparse.SUPPRESS)
+    parser.add_argument("--entry", choices=["4", "5", "6", "7"], help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if (args.entry or args.source_partuuid) and not (args.choose and args.source_uuid and args.source_partuuid):
+        parser.error("缺少所选系统的分区身份")
     if args.choose and (args.demo or args.simple or args.uuid or args.rollback or args.verify or args.apply):
         parser.error("--choose 仅用于查看副本列表")
     if args.apply and not (args.uuid or args.rollback):
@@ -493,7 +540,7 @@ def main(argv):
         return subprocess.call(command)
     os.umask(0o077)
     if args.choose:
-        choice = choose_case(args.source_uuid)
+        choice = choose_case(args.source_uuid, args.source_partuuid, args.entry == "5")
         if not choice:
             return 0
         args.case, args.source_uuid = choice
@@ -510,7 +557,7 @@ def main(argv):
 def locked_case(directory):
     import fcntl
     import ctypes
-    with private_file(directory / "disk.raw").open("rb") as stream:
+    with (directory / ".case.lock").open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if ctypes.CDLL(None).unshare(0x00020000):  # CLONE_NEWNS
             raise RuntimeError("无法隔离挂载空间")

@@ -22,7 +22,10 @@ syst start
 syst
 ```
 
-`repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。首次准备实验故障用 tests/repair_lab.py，专业模式演示仅回放已备份的 demo 故障。
+`repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。首次准备实验故障用 tests/repair_lab.py。
 
 
 `simple.py` 把检查结果转换成用户能直接理解的问题描述，原始证据保留在专业模式。
+
+
+`snapshots.py` 在已锁定的实验副本内保存整盘快照，校验并回滚，独立于 fstab 文件备份。

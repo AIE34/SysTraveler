@@ -106,7 +106,9 @@ class RepairTests(unittest.TestCase):
         repaired = self.data.replace(self.old, self.uid.encode())
         with (
             patch.object(repair, "layout", return_value=(None, self.rows, self.root)),
-            patch.object(repair, "read_config", side_effect=[self.data, repaired]),
+            patch.object(repair, "read_config", side_effect=[self.data, repaired, repaired]),
+            patch.object(repair, "check_kernel"), patch.object(repair, "audit"),
+            patch.object(repair, "boot", return_value=True) as verify,
             patch.object(repair, "run") as run,
             patch("builtins.input", side_effect=["3", "1", "0"]),
             patch("sys.stdout", new_callable=io.StringIO) as output
@@ -114,12 +116,15 @@ class RepairTests(unittest.TestCase):
             repair.case_menu(args, Path("lab"))
             self.assertEqual(run.call_args.args[0].uuid, self.uid)
             self.assertIn("挂载引用均匹配", output.getvalue())
+            self.assertIn("（推荐）", output.getvalue())
+            verify.assert_called_once_with(None, self.uid, quiet=False)
 
     def test_menu_no_injection_from_source(self):
         args = repair.argparse.Namespace(demo=False, source_uuid="root", case="demo")
         with (
             patch.object(repair, "layout", return_value=(None, self.rows, self.root)),
             patch.object(repair, "read_config", return_value=self.data),
+            patch.object(repair, "check_kernel"),
             patch.object(repair, "run") as run,
             patch("builtins.input", side_effect=["5", "0"]),
             patch("sys.stdout")

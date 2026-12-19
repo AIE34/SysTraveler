@@ -1,6 +1,6 @@
 # Skill 清单
 
-v1.9.1 注册 35 项能力，其中 16 个检测器和 19 个显式操作。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
+v1.9.2 注册 36 项能力，其中 16 个检测器和 20 个显式操作。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
 
 | 入口 | 检测内容 | 实现 |
 |---|---|---|
@@ -19,7 +19,7 @@ v1.9.1 注册 35 项能力，其中 16 个检测器和 19 个显式操作。实�
 | 本机探测 | `probe.startup`、`probe.service`、`probe.process` | 单元名或 PID 由适配器校验 |
 | 通用修复 | `repair.boot`、`repair.hostname`、`repair.keyboard`、`repair.updates`、`repair.clock`、`repair.logs`、`repair.console` | 可信副本、模拟系统和已登记的测试盘 |
 | 模拟系统 | `simulation.sample`、`verify.offline`、`experiment.inject` | 临时启动、复查和故障实验 |
-| 快照与覆盖 | `snapshot.save`、`snapshot.restore`、`disk.publish` | 回滚保留现状，原盘覆盖另行确认 |
+| 快照与覆盖 | `snapshot.save`、`snapshot.restore`、`disk.apply`、`disk.publish` | 回滚保留现状，原盘覆盖另行确认 |
 | 测试盘 | `lab.inject`、`lab.restore`、`lab.verify` | 注入、精确撤销和启动验证 |
 
 只读检测和显式操作分开调度。目录中的系统范围供筛选，具体是否可执行由本地适配器核实。修复入口只接受已知 ID，参数中不能传入任意命令、目标路径或修改内容。

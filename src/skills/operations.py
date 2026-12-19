@@ -86,6 +86,9 @@ def workspace(action, ctx):
         return work.inject(ctx.folder, *args)
     if action in ("save", "restore"):
         return work.manage(ctx.folder, ctx.root, "6" if action == "save" else "7")
+    if action == "apply":
+        from selective import apply_one
+        return apply_one(ctx)
     if action == "publish":
         if work.lab.registration() != ctx.binding:
             raise ValueError("原盘登记信息已变化")
@@ -120,6 +123,9 @@ OPERATIONS = (
               partial(workspace, "save"), verification="整盘摘要", rollback="工作盘不变"),
     Operation("snapshot.restore", "回滚快照", ("workspace",), ("snapshot",), "rollback", "modify",
               partial(workspace, "restore"), verification="整盘摘要", rollback="回滚前自动快照"),
+    Operation("disk.apply", "仅应用已验证修复", ("workspace",), ("disk.raw", "audit.jsonl"),
+              "repair", "modify", partial(workspace, "apply"),
+              verification="重算并比对修改前后摘要", rollback="写前备份", systems=("ubuntu",)),
     Operation("disk.publish", "覆盖原盘", ("workspace",), ("disk.raw", "source.sha256"),
               "publish", "overwrite", partial(workspace, "publish"),
               verification="整盘回读校验", rollback="独立备份，人工恢复", systems=("ubuntu",)),

@@ -212,7 +212,7 @@ def enter(row, token):
             print("  [1] 实时采样   [2] 离线检测")
             print("  [3] 注入故障   [4] 修复故障")
             print("  [5] 保存快照   [6] 回滚快照")
-            print("  [7] 覆盖原盘   [0] 返回   [Q] 退出")
+            print("  [7] 覆盖原盘   [8] 仅应用修复   [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             try:
                 if key in ("q", "0"):
@@ -220,7 +220,7 @@ def enter(row, token):
                 context = WorkspaceTarget(work, binding, token, disk, rows, root)
                 actions = {"1": "simulation.sample", "2": "verify.offline",
                            "3": "experiment.inject", "5": "snapshot.save",
-                           "6": "snapshot.restore", "7": "disk.publish"}
+                           "6": "snapshot.restore", "7": "disk.publish", "8": "disk.apply"}
                 if key == "4":
                     from treatment import on_copy
                     on_copy(work, disk, rows, root, mode="workspace")

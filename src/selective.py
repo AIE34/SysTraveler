@@ -1,0 +1,63 @@
+"""Recompute a verified repair on the registered disk. Never replay file bytes."""
+from reports import history
+from remedies import INDEX
+from repair import digest, mounted
+from skills import REGISTRY
+from skills.operations import RepairTarget
+from treatment import evaluate, has_kernel
+
+
+def eligible(folder, simulated, original, rows, root, kernel):
+    found = {}
+    for event in reversed(history(folder)):
+        skill = event.get("skill", "")
+        key = skill.removeprefix("repair.")
+        if event["action"] != "repair-verified" or key not in INDEX or key in found:
+            continue
+        rule = INDEX[key]
+        try:
+            if digest(rule.file(simulated).read_bytes()) != event["after"]:
+                continue
+            proposal = evaluate(rule, original, rows, root, kernel)
+            if (proposal and digest(proposal.before) == event["before"]
+                    and digest(proposal.after) == event["after"]):
+                found[key] = proposal
+        except (ValueError, OSError, KeyError):
+            continue
+    return list(found.values())
+
+
+def apply_one(ctx):
+    import labdisk as lab
+    root, _, rows = lab.inspect_target(ctx.binding, ctx.token)
+
+    def kernel(row):
+        with lab.partition(row) as path:
+            return has_kernel(path)
+
+    with mounted(ctx.disk, ctx.root) as simulated, lab.partition(root) as original:
+        plans = eligible(ctx.folder, simulated, original, rows, root, kernel)
+    if not plans:
+        print("  没有与原盘匹配的已验证修复。")
+        return
+    print("  应用到原盘 ·", root["path"])
+    for i, p in enumerate(plans, 1):
+        print(f"  [{i}] {INDEX[p.key].label}")
+    key = input("  选择一项，0 返回 > ").strip()
+    if key not in {str(i + 1) for i in range(len(plans))}:
+        return
+    plan = plans[int(key)-1]
+
+    def recheck():
+        again, _, group = lab.inspect_target(ctx.binding, ctx.token)
+        lab.require(again["device"] == root["device"] and
+                    [(r["device"], r["uuid"]) for r in rows] ==
+                    [(r["device"], r["uuid"]) for r in group], "原盘已变化")
+        with mounted(ctx.disk, ctx.root) as path:
+            lab.require(INDEX[plan.key].file(path).read_bytes() == plan.after, "副本已变化")
+        lab.verified_backup(ctx.binding, again)
+
+    target = RepairTarget("registered", lab.LAB, rows, root,
+                          lambda write: lab.partition(root, write), kernel, recheck, False, plan)
+    if REGISTRY.invoke("repair." + plan.key, "registered", context=target) and plan.key == "boot":
+        lab.verify(root, lab.current(root))

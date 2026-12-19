@@ -22,7 +22,7 @@ class OperationTests(unittest.TestCase):
         json.dumps(catalog)
         self.assertEqual(len(catalog), len({s["id"] for s in catalog}))
         self.assertEqual({"repair." + k for k in INDEX},
-                         {s["id"] for s in catalog if s["actions"] == ["repair"]})
+                         {s["id"] for s in catalog if s["actions"] == ["repair"] and s["id"].startswith("repair.")})
         for skill in catalog:
             if not skill["read_only"]:
                 self.assertNotIn("host", skill["modes"])

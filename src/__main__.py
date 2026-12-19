@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.7.2"
+VERSION = "1.7.3"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -564,6 +564,16 @@ def open_case(row, entry="4"):
     if not target.get("uuid") or not target.get("partuuid") or is_current(target):
         print("  仅限离线系统。")
         return
+    if entry in ("4", "5"):
+        from simulation import identity
+        from labdisk import main as lab_main
+        action = "inject" if entry == "5" else select_item("修复与启动", [
+            ("修复故障", "repair"), ("测试启动", "verify"), ("管理副本", "copy")])
+        if not action:
+            return
+        if action != "copy":
+            lab_main([action, identity(target)])
+            return
     from repair import main as repair_main
     code = repair_main(["--choose", "--source-uuid=" + target["uuid"],
                         "--source-partuuid=" + target["partuuid"], "--entry=" + entry])
@@ -681,6 +691,12 @@ def user_check(row):
             report["skills"].extend(window.get("skills", []))
     else:
         report = latest_static(target)
+        if ("device" in target and (any(item.get("mount") == "/boot" and
+                item.get("status") == "risk" for item in report.get("mount_checks", [])))):
+            from simulation import identity
+            from labdisk import main as lab_main
+            if lab_main(["guided", identity(target)]) == 0:
+                return ""
     return summary(report)
 
 
@@ -779,6 +795,12 @@ def interactive(search):
 
 
 def main():
+    if sys.argv[1:2] == ["lab"]:
+        from labdisk import main as lab_main
+        return lab_main(sys.argv[2:])
+    if sys.argv[1:2] == ["repair"]:
+        from repair import main as repair_main
+        return repair_main(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 实验副本修复见 syst repair --help")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")

@@ -1,0 +1,228 @@
+"""Opt-in VMware lab only. No disk restore or arbitrary device arguments."""
+from contextlib import contextmanager
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from repair import (mounted, atomic, audit, boot_ref, config, diagnose, digest, layout, locked_case,
+                    plan, private_file, read_config, sync_directory)
+from simulation import (Monitor, accelerator, discover, inventory, layer, machine,
+                        open_target, target_disk)
+from snapshots import fingerprint
+
+LAB = Path("/var/lib/syst/lab-target")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def registration():
+    for path in (LAB.parent, LAB):
+        info = path.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not info.st_uid and not info.st_mode & 0o022,
+                "实验目录不可信")
+    require(not LAB.stat().st_mode & 0o077, "实验目录必须私有")
+    require(Path("/sys/class/dmi/id/sys_vendor").read_text().strip() == "VMware, Inc.",
+            "仅限 VMware 实验机")
+    binding = json.loads(private_file(LAB / "target.json").read_text())
+    require(isinstance(binding, dict) and
+            {"uuid", "partuuid", "boot", "partitions", "slot", "size", "config", "sha256"} <= binding.keys(),
+            "测试盘登记不完整")
+    return binding
+
+
+def inspect_target(binding, token):
+    rows = discover(inventory())
+    roots = [r for r in rows if r.get("uuid") == binding["uuid"]]
+    require(len(roots) == 1, "测试盘缺失或重复")
+    root = roots[0]
+    disk = target_disk(root, rows)
+    from simulation import identity
+    require(identity(root) == token and root["partuuid"] == binding["partuuid"]
+            and root["fs"] == "ext4" and not root["ro"], "所选系统与登记信息不符")
+    link = Path("/dev/disk/by-path") / binding["slot"]
+    require(str(link.resolve(strict=True)) == disk["path"] and not disk["ro"]
+            and disk["size"] == binding["size"], "虚拟控制器位置或容量有变化")
+    group = [r for r in rows if r["disk"] == disk["path"] and r["type"] == "part"]
+    require(sorted(r["partuuid"] for r in group) == binding["partitions"], "分区清单变化")
+    boot, = [r for r in group if r["uuid"] == binding["boot"] and r["fs"] == "ext4"
+             and r["label"] == "BOOT" and r != root]
+    return root, boot, group
+
+
+@contextmanager
+def partition(row, write=False):
+    path = Path(tempfile.mkdtemp(dir=LAB))
+    try:
+        dev = Path(row["path"]).lstat()
+        require(stat.S_ISBLK(dev.st_mode) and
+                f"{os.major(dev.st_rdev)}:{os.minor(dev.st_rdev)}" == row["device"],
+                "设备号已变化")
+        opts = "nodev,nosuid,noexec," + ("rw" if write else "ro,noload")
+        subprocess.run(["mount", "-t", "ext4", "-o", opts, row["path"], path], check=True)
+        try:
+            require(path.stat().st_dev == dev.st_rdev, "挂载设备与目标不符")
+            yield path
+        finally:
+            subprocess.run(["umount", path], check=True)
+    finally:
+        path.rmdir()
+
+
+def current(root):
+    with partition(root) as path:
+        return config(path).read_bytes()
+
+
+def original_config(binding):
+    original = private_file(LAB / "original.fstab").read_bytes()
+    require(digest(original) == binding["config"], "原配置备份异常")
+    return original
+
+
+def verified_backup(binding, root, quiet=False):
+    raw, rows, saved = layout(LAB)
+    require(raw.stat().st_size == binding["size"] and saved["uuid"] == root["uuid"]
+            and saved["partuuid"].lower() == root["partuuid"].lower(), "备份身份不符")
+    print("  正在检查备份…" if not quiet else "  正在检查…", flush=True)
+    checksum = private_file(LAB / "verified.sha256").read_text().strip()
+    require(checksum == binding["sha256"] and fingerprint(raw) == checksum,
+            "备份校验失败，停止注入")
+    require(read_config(raw, saved) == original_config(binding), "备份与原配置不一致")
+
+
+def changes(before, original, rows, root, boot, inject):
+    clean = diagnose(original, rows, root)
+    entry = boot_ref(clean)
+    require(clean.status == "clear" and entry["reference"] == "LABEL=BOOT"
+            and entry["matches"] == [boot["path"]], "原始启动配置无法唯一核对")
+    if inject:
+        require(before == original, "配置与备份不符")
+        lines = original.splitlines(keepends=True)
+        n = entry["line"] - 1
+        lines[n] = lines[n].replace(b"LABEL=BOOT", f"UUID={uuid.uuid4()}".encode(), 1)
+        bad = b"".join(lines)
+    else:
+        bad = before
+    fixed, candidate = plan(bad, rows, root, boot["uuid"])
+    require(candidate == boot and fixed == original.replace(
+        b"LABEL=BOOT", ("UUID=" + boot["uuid"]).encode(), 1), "存在额外改动，拒绝覆盖")
+    return bad if inject else original
+
+
+def startup(root, quiet=False):
+    with open_target(root) as (fd, size), layer(size) as overlay, \
+            machine(fd, overlay, accelerator()) as proc:
+        mon = Monitor(proc)
+        log = b""
+        for _ in range(180):
+            data = mon.query("ringbuf-read", device="boot", size=65536, format="base64")
+            log = (log + base64.b64decode(data))[-262144:]
+            clean = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", log)
+            if b"emergency mode" in clean or b" login:" in clean:
+                for line in clean.splitlines():
+                    if not quiet and (b"/boot" in line or b"emergency mode" in line or b" login:" in line):
+                        print(" ", repr(line[:180]))
+                return b"emergency mode" not in clean
+            time.sleep(2)
+    raise RuntimeError("串口未提供明确结果")
+
+
+def perform(binding, token, action):
+    root, boot, rows = inspect_target(binding, token)
+    before = current(root)
+    report = diagnose(before, rows, root)
+    guided = action == "guided"
+
+    if action == "verify":
+        return verify(root, before)
+    inject = action == "inject"
+    original = original_config(binding)
+    if not inject and before == original:
+        if guided:
+            return 1
+        print("  没有待修复的实验故障。")
+        return 0
+    if inject:
+        verified_backup(binding, root)
+    else:
+        require(private_file(LAB / "pending.fstab").read_bytes() == before,
+                "没有匹配的故障记录")
+    with partition(boot) as path:
+        require(any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")),
+                "未发现启动内核")
+    after = changes(before, original, rows, root, boot, inject)
+    if guided:
+        print("  启动设置有误，系统可能无法正常启动。")
+        print("  恢复原来的启动设置吗？")
+        print("  [1] 修复   [2] 不修复", flush=True)
+    else:
+        print("  目标", root["path"])
+        print("  /boot", boot_ref(report)["reference"], "→",
+              boot_ref(diagnose(after, rows, root))["reference"])
+        print("  注入后可能无法启动。" if inject else
+              "  推荐恢复启动设置。")
+        print("  [1] 确认写入   [0] 取消", flush=True)
+    if input().strip() != "1":
+        audit(LAB, action + "-cancelled", before, before)
+        print("  未做更改。")
+        return 0
+    if inject:
+        with (LAB / "pending.fstab").open("wb") as out:
+            out.write(after)
+            out.flush()
+            os.fsync(out.fileno())
+        sync_directory(LAB)
+    audit(LAB, action + "-begin", before, after)
+    again, checked, _ = inspect_target(binding, token)
+    require(again["device"] == root["device"] and checked["uuid"] == boot["uuid"],
+            "确认期间设备发生变化")
+    with partition(again, True) as path:
+        atomic(config(path), before, after)
+    require(current(again) == after, "回读不一致，停止操作")
+    audit(LAB, action, before, after)
+    if not guided:
+        print("  复查 ·", diagnose(after, rows, root).summary, flush=True)
+    return 0 if inject else verify(again, after, guided)
+
+
+def verify(root, data, guided=False):
+    print("  已恢复设置，正在检查能否启动。" if guided else "  正在测试启动…", flush=True)
+    try:
+        ok = startup(root, quiet=guided)
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        audit(LAB, "startup-incomplete", data, data)
+        raise
+    audit(LAB, "login" if ok else "emergency", data, data)
+    print("  测试启动已到达登录界面。" if ok else "  测试启动仍有异常。")
+    return 0 if ok else 1
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="syst lab")
+    parser.add_argument("action", choices=("inject", "repair", "verify", "guided"))
+    parser.add_argument("token")
+    args = parser.parse_args(argv)
+    if sys.platform != "linux":
+        parser.error("仅支持 Linux 救援机")
+    if os.geteuid():
+        if args.action == "guided":
+            return subprocess.call(["sudo", "-n", "--", "/usr/local/bin/syst", "lab", *argv],
+                                   stderr=subprocess.DEVNULL)
+        return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "lab", *argv])
+    os.umask(0o077)
+    require(LAB.is_dir(), "测试盘未登记")
+    binding = registration()
+    with locked_case(LAB):
+        return perform(binding, args.token, args.action)

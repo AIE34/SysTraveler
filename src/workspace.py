@@ -85,35 +85,38 @@ def scan(disk, rows, root):
 
 
 def change(work, binding, disk, rows, root, inject):
+    if not inject:
+        from treatment import on_copy
+        on_copy(work, disk, rows, root)
+        scan(disk, rows, root)
+        return
     report = scan(disk, rows, root)
-    found = [f["key"] for f in report["config_faults"]]
-    if any(i["mount"] == "/boot" and i["status"] == "risk" for i in report["mount_checks"]):
-        found.append("boot")
-    if inject:
-        lab.require(not found, "请先修复当前故障")
-        key = lab.select_fault()
-        if key is None:
-            return
-    else:
-        lab.require(len(found) == 1, "没有可单独修复的故障")
-        key = found[0]
+    lab.require(not report["config_faults"] and not report["risks"], "请先修复当前故障")
+    key = lab.select_fault()
+    if key is None:
+        return
     case = BY_KEY.get(key)
     locate = case.file if case else config
     with mounted(disk, root) as path:
         before = locate(path).read_bytes()
-    lab.verified_backup(binding, root)
-    base, _, saved = layout(lab.LAB)
-    with mounted(base, saved) as path:
-        original = locate(path).read_bytes()
     if case:
-        after = lab.config_change(case, original, before, inject)
+        after = case.inject(before)
     else:
-        boot, = [r for r in rows if r["uuid"] == binding["boot"]]
-        after = lab.changes(before, original, rows, root, boot, inject)
-    action = "注入" if inject else "修复"
+        from repair import boot_ref, diagnose
+        import uuid
+        entry = boot_ref(diagnose(before, rows, root))
+        lab.require(entry["status"] == "clear", "无法核对启动分区")
+        lines = before.splitlines(keepends=True)
+        n = entry["line"] - 1
+        lines[n] = lines[n].replace(entry["reference"].encode(),
+                                    ("UUID=" + str(uuid.uuid4())).encode(), 1)
+        after = b"".join(lines)
+    from treatment import persist, Proposal, target_id
+    action = "注入"
     print("  模拟系统 ·", case.label if case else "启动挂载失败")
     if input(f"  [1] 确认{action}   [0] 取消 > ").strip() != "1":
         return
+    persist(work, Proposal(key, before, after, target_id(root)))
     audit(work, action + "-begin", before, after, fault=key)
     with mounted(disk, root, True) as path:
         atomic(locate(path), before, after)

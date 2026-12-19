@@ -142,7 +142,8 @@ class SelectionTests(unittest.TestCase):
         with (
             patch.object(cli, "client_devices", return_value=[self.root]),
             patch("offline.debug_read") as raw,
-            patch("offline.directory_text", return_value="UUID=abc / ext4 defaults 0 1") as read
+            patch("offline.directory_text", side_effect=lambda root, name:
+                  "UUID=abc / ext4 defaults 0 1" if name == "etc/fstab" else None) as read
         ):
             report = cli.latest_static(self.root)
             self.assertEqual(report["mode"], "local_static")

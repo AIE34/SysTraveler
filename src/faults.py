@@ -53,7 +53,7 @@ CASES = (
           r"^URIs:[ \t]+https?://archive\.ubuntu\.com/ubuntu/?[ \t]*$", "URIs: invalid-source",
           r"^URIs:[ \t]+[A-Za-z0-9_.-]+[ \t]*$", "软件更新可能失败。", "恢复软件源地址"),
     Fault("clock", "时间同步异常", "etc/systemd/timesyncd.conf",
-          r"^#NTP=$", "NTP=clock.invalid",
+          r"^#NTP=.*$", "NTP=clock.invalid",
           r"^NTP=[ \t]*[a-zA-Z0-9.-]+\.invalid[ \t]*$", "系统时间可能无法同步。", "恢复时间服务器设置"),
     Fault("logs", "日志轮转异常", "etc/logrotate.conf",
           r"^rotate[ \t]+[0-9]+[ \t]*$", "rotate invalid",

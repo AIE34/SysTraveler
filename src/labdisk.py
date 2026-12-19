@@ -226,6 +226,28 @@ def select_fault():
     return dict(zip(map(str, range(1, len(choices)+1)), choices)).get(key)
 
 
+def independent(binding, token, root, rows, guided):
+    from treatment import has_kernel, run
+
+    def kernel(row):
+        with partition(row) as path:
+            return has_kernel(path)
+
+    def recheck():
+        again, _, group = inspect_target(binding, token)
+        require(again["device"] == root["device"] and
+                [(r["device"], r["uuid"]) for r in group] ==
+                [(r["device"], r["uuid"]) for r in rows], "分区已变化")
+        verified_backup(binding, root, quiet=guided)
+
+    if not guided:
+        print("  原盘 ·", root["path"])
+    result = run(LAB, rows, root, lambda write: partition(root, write), kernel, recheck, guided)
+    if result == "boot":
+        return verify(root, current(root), guided)
+    return int(guided and result is None)
+
+
 def perform(binding, token, action, key="boot"):
     root, boot, rows = inspect_target(binding, token)
     before = current(root)
@@ -243,16 +265,11 @@ def perform(binding, token, action, key="boot"):
             return config_task(binding, token, root, BY_KEY[key], action)
     elif pending:
         return config_task(binding, token, root, pending, action)
-    if not inject and before == original:
-        if guided:
-            return 1
-        print("  没有待修复的实验故障。")
-        return 0
     if inject:
         verified_backup(binding, root)
-    else:
-        require(private_file(LAB / "pending.fstab").read_bytes() == before,
-                "没有匹配的故障记录")
+    elif (before == original or not (LAB / "pending.fstab").exists()
+          or private_file(LAB / "pending.fstab").read_bytes() != before):
+        return independent(binding, token, root, rows, guided)
     with partition(boot) as path:
         require(any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")),
                 "未发现启动内核")

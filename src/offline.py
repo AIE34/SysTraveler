@@ -1,7 +1,7 @@
 """Offline evidence, never process statistics from the rescue host."""
 import re
 import subprocess
-from faults import inspect as inspect_configs
+from remedies import inspect as inspect_configs
 from history import journal_history
 from unitfiles import static_unit, validate
 from datetime import datetime

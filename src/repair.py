@@ -72,11 +72,20 @@ def mounted(disk, row, write=False):
     opts = f"loop,offset={row['offset']},sizelimit={row['size']},nodev,nosuid,noexec,{mode}"
     path = Path(tempfile.mkdtemp(dir=disk.parent))
     try:
-        subprocess.run(["mount", "-t", "ext4", "-o", opts, disk, path], check=True)
-        try:
-            yield path
-        finally:
-            subprocess.run(["umount", path], check=True)
+        # A just-detached read-only loop can briefly be reused by mount.
+        for attempt in range(6):
+            subprocess.run(["mount", "-t", "ext4", "-o", opts, disk, path], check=True)
+            try:
+                readonly = bool(os.statvfs(path).f_flag & os.ST_RDONLY)
+                if readonly == (not write):
+                    yield path
+                    return
+                if not write:
+                    raise ValueError("未能只读挂载")
+            finally:
+                subprocess.run(["umount", path], check=True)
+            time.sleep(0.1 * (attempt + 1))
+        raise ValueError("副本仍为只读，请稍后重试")
     finally:
         path.rmdir()
 
@@ -510,11 +519,12 @@ def choose_case(source, part=None, injection=False):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="syst repair", description="仅处理受信实验副本的 /boot UUID")
+    parser = argparse.ArgumentParser(prog="syst repair", description="诊断和修复受信实验副本")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--case", help="实验副本名")
     target.add_argument("--choose", action="store_true", help="编号选择已准备的实验副本")
     action = parser.add_mutually_exclusive_group()
+    action.add_argument("--blind", action="store_true", help="仅根据当前副本诊断，配合 --apply 交互修复")
     action.add_argument("--simple", action="store_true", help=argparse.SUPPRESS)
     action.add_argument("--demo", action="store_true", help="专业模式 · 进入 demo 副本交互演示")
     action.add_argument("--source-uuid", help="核对来源根分区后进入副本交互")
@@ -527,10 +537,10 @@ def main(argv):
     args = parser.parse_args(argv)
     if (args.entry or args.source_partuuid) and not (args.choose and args.source_uuid and args.source_partuuid):
         parser.error("缺少所选系统的分区身份")
-    if args.choose and (args.demo or args.simple or args.uuid or args.rollback or args.verify or args.apply):
+    if args.choose and (args.blind or args.demo or args.simple or args.uuid or args.rollback or args.verify or args.apply):
         parser.error("--choose 仅用于查看副本列表")
-    if args.apply and not (args.uuid or args.rollback):
-        parser.error("--apply 需要 --uuid 或 --rollback")
+    if args.apply and not (args.blind or args.uuid or args.rollback):
+        parser.error("--apply 需要 --blind、--uuid 或 --rollback")
     if sys.platform != "linux":
         parser.error("仅支持 Linux 实验环境")
     if os.geteuid():
@@ -546,6 +556,10 @@ def main(argv):
         args.case, args.source_uuid = choice
     directory = case_path(args.case)
     with locked_case(directory):
+        if args.blind:
+            from treatment import on_copy
+            on_copy(directory, *layout(directory), preview=not args.apply)
+            return 0
         if args.simple:
             return simple_case(directory)
         if args.demo or args.source_uuid:

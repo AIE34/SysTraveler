@@ -1,4 +1,4 @@
-"""Summarize a bounded copy of the offline system journal with the host tool."""
+"""使用救援机的 journalctl 读取受限大小的离线日志副本。"""
 import json
 from pathlib import Path
 import re
@@ -13,6 +13,7 @@ LIMIT = 8*1024**2
 
 
 def read_journal(data):
+    """只向本机工具提供复制出的日志文件，不运行目标盘内的程序。"""
     if not data.startswith(b"LPKSHHRH") or len(data) > LIMIT:
         raise ValueError("journal 文件头无效或超限")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="syst-") as directory:
@@ -44,6 +45,7 @@ def read_journal(data):
 
 
 def journal_history(row, read):
+    """汇总离线日志中的异常线索。历史事件仍需结合本次检查判断。"""
     machine = (read("etc/machine-id") or "").strip()
     if not re.fullmatch("[a-f0-9]{32}", machine):
         raise ValueError("缺少有效的 machine-id")

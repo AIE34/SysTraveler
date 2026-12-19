@@ -1,4 +1,4 @@
-"""Local Linux probes. No external services or target executables."""
+"""采集救援机的硬件和运行环境，主动联网检查需要显式指定目标。"""
 import json
 import os
 import platform
@@ -16,6 +16,7 @@ def read(path):
 
 
 def release(data):
+    """只解析发行版标识字段，不把 os-release 当作脚本执行。"""
     fields = {}
     for line in data.splitlines():
         key, _, value = line.partition("=")
@@ -50,7 +51,7 @@ def network():
 
 
 def check_tls(host):
-    """Opt-in connectivity check. No HTTP request or inventory upload."""
+    """对指定主机进行一次 TLS 握手，结果仅代表此目标的连通情况。"""
     import socket
     import ssl
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host):
@@ -79,6 +80,7 @@ def windows_graphics():
 
 
 def graphics():
+    """区分当前系统可见的显示设备与实际驱动，虚拟显卡不能代表宿主机算力。"""
     devices = []
     for dev in sorted(Path("/sys/bus/pci/devices").glob("*")):
         if not read(dev / "class").startswith("0x03"):

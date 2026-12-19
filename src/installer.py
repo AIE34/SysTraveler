@@ -1,4 +1,4 @@
-"""Debian installation always uses a new sparse virtual disk, never a host device."""
+"""在断网虚拟机中安装 Debian。安装器仅接触只读介质和新建的稀疏镜像。"""
 import argparse
 import getpass
 import hashlib
@@ -50,6 +50,7 @@ d-i debian-installer/exit/poweroff boolean true
 
 
 def media(iso):
+    """用预设的官方镜像摘要验证安装介质，不接受同名的其他版本。"""
     if not iso.is_file() or iso.is_symlink():
         raise ValueError("需要官方 Debian 13.6 amd64 netinst ISO")
     with iso.open("rb") as stream:
@@ -63,6 +64,7 @@ def validate_password(password):
 
 
 def install(iso, folder, password, size=8 * 2**30):
+    """以降权进程在空白镜像上自动分区并安装，超时或救援盘空间不足时终止。"""
     from simulation import QEMU, accelerator
     import gzip
     media(iso)
@@ -138,6 +140,7 @@ def install(iso, folder, password, size=8 * 2**30):
 
 
 def root_uuid(folder):
+    """根据 GPT 分区偏移读取唯一 Linux 数据分区的文件系统标识。"""
     import json
     disk = folder / "disk.raw"
     table = json.loads(subprocess.check_output(["sfdisk", "-J", disk]))["partitiontable"]
@@ -154,6 +157,7 @@ def root_uuid(folder):
 
 
 def check_boot(folder):
+    """核对发行版和用户目录，再从临时写层试启动。串口登录提示仅证明虚拟环境通过。"""
     import base64
     from repair import layout, mounted
     from simulation import layer, machine, Monitor, accelerator
@@ -187,7 +191,7 @@ def check_boot(folder):
 
 
 def exchange(first, second):
-    """Linux RENAME_EXCHANGE keeps the old case reachable even on interruption."""
+    """用一次目录交换保留原系统，避免分步改名中断后出现目标目录缺失。"""
     import ctypes
     libc = ctypes.CDLL(None, use_errno=True)
     if not hasattr(libc, "renameat2"):
@@ -198,6 +202,7 @@ def exchange(first, second):
 
 
 def activate(stage, dest, previous):
+    """发布新副本。替换现有副本时先加锁并复核文件状态，返回保留旧系统的目录。"""
     from repair import locked_case, private_file, sync_directory
     from snapshots import stamp
     sync_directory(stage)

@@ -1,9 +1,12 @@
+"""静态核对 GRUB 中的内核、初始内存盘及根分区引用。"""
+
 import re
 
 from .core import Finding, Skill
 
 
 def inspect(facts):
+    """仅检查可解析的字面路径。动态变量或不完整条目保留为未知，不能据此认定文件丢失。"""
     data = facts.get("artifacts")
     if not data:
         return Finding("unknown", facts.get("gap", "缺少启动文件"), [], "核对固件、独立启动分区和引导器")
@@ -16,6 +19,7 @@ def inspect(facts):
         if len(parts) < 2:
             gaps.append(line)
             continue
+        # 内核路径后面是启动参数，initrd 后面则可能依次列出多个镜像。
         for arg in (parts[1:2] if kernel else parts[1:]):
             if arg.startswith("#"):
                 break

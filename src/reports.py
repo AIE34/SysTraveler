@@ -1,4 +1,4 @@
-"""Export a bounded, redacted summary of a trusted target's audit log."""
+"""从可信目录的审计日志生成救援报告，限量读取并只展示允许的字段。"""
 import argparse
 from collections import deque
 from datetime import datetime, timezone
@@ -18,6 +18,7 @@ LABELS = {"blank-install-ok": "空盘安装已回读校验，待启动验证",
 
 
 def history(folder):
+    """从最近的记录中提取操作结果和摘要，供报告及按文件应用修复使用。"""
     path = folder / "audit.jsonl"
     events = deque(maxlen=100)
     if not path.exists():
@@ -42,6 +43,7 @@ def history(folder):
 
 
 def export(folder):
+    """从同一批事件生成 Markdown 与 JSON，分别通过临时文件替换旧报告。"""
     events = history(folder)
     report = dict(target=folder.name, events=events, scope="最近 100 条操作，配置复查不代表服务已恢复")
     lines = ["# 救援报告 · " + folder.name, "", report["scope"], ""]

@@ -1,4 +1,4 @@
-"""Plain-language results, with previous events kept separate from current checks."""
+"""将技术证据转成面向用户的影响说明，分开呈现本次发现和历史记录。"""
 import re
 
 MESSAGES = {
@@ -40,11 +40,12 @@ HISTORY = {
 
 
 def history_lines(events):
+    """保留日志本身的时间信息，避免把历史异常误报为当前故障。"""
     groups = {}
     for event in events:
         label = HISTORY.get(event["signal"], "系统运行异常")
         stamps = groups.setdefault(label, [])
-        # Preserve the original date. A yearless log entry cannot establish a year.
+        # 日志未记录年份时保留原日期，避免把往年的故障误报为近期事件。
         stamp = event.get("last", "")
         match = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})", stamp or "")
         if match:
@@ -54,6 +55,7 @@ def history_lines(events):
 
 
 def summary(report):
+    """根据本次检测和历史线索组织说明，不向用户展示原始配置或日志。"""
     findings = report.get("skills", [])
     issues = [item["symptom"] for item in report.get("config_faults", [])]
     for level in ("risk", "clue"):

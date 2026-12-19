@@ -1,4 +1,12 @@
-# tests
+# 测试记录
+
+仓库根目录运行 `python3 -B -m unittest discover -s tests -v`。测试使用模拟设备，不需要 root 或网络。
+
+[VMware 环境与镜像测试](../lab/README.md) · [启动故障复现](../doc/plan.md)
+
+## 版本记录
+
+2026-12-20，v1.12.1 通过 189 项单测。在 VMware 临时目录用 `python3 -I tests/upgrade_image.py dist/syst` 验证程序包原子替换。旧进程延迟导入原版本模块，新进程加载新版。另验证无色菜单与 JSON 扫描。
 
 2026-12-20，v1.12.0 通过 188 项单测。VMware 内对 24 GiB 待验盘只读检查全盘并验证菜单取消。另用 8 GiB 临时镜像离线安装 Debian 13.6，更新程序包导致旧进程加载失败，改用新版单独验证启动。临时 loop 设备测试替代候选匹配和手工输入，实际执行两轮验空、写入与整盘回读，写入后的系统隔离启动至登录提示。未写入已接入的 VMware 磁盘，未验证裸机启动。
 
@@ -57,8 +65,6 @@ v1.8.1 通过 138 项单测。独立 Ubuntu 镜像在无注入记录和无预先
 v1.1.0 通过 27 项单元测试。openEuler 上实测启停、重启、拒绝授权、普通用户扫描及 CLI 退出后服务继续运行。接入和移除只读 loop 设备后手动刷新，日志分别记录 added、removed。
 
 v1.0.1 在 Windows 运行 21 项单元测试，并识别当前系统和两份 VMware 配置。openEuler 使用临时目录验证 Windows 标识、VMX 手选和编号确认，未实测裸 NTFS 分区读取。
-
-仓库根目录运行 `python3 -B -m unittest discover -s tests -v`。测试使用模拟设备，不需要 root 或网络。
 
 2026-12-17 在 VMware 的 openEuler 24.03 LTS SP3 上验证了系统盘保护、空白盘排除和 CLI 交互。另用 32 MiB 临时 ext4 文件放置模拟系统标识，绑定只读 loop 后执行选择、确认，前后 SHA-256 一致。
 

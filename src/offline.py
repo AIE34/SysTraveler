@@ -1,4 +1,4 @@
-"""Offline evidence, never process statistics from the rescue host."""
+"""从目标系统文件提取离线证据，不将救援机当前负载归给被救援系统。"""
 import re
 import subprocess
 from remedies import RULES
@@ -59,6 +59,7 @@ def filesystem(text, report):
 
 
 def apply_skills(text, rows, report):
+    """将挂载检查明细并入报告，分别保留异常和缺少证据的条目。"""
     mode = report.get("mode", "offline")
     results = REGISTRY.run(mode, fstab=text, rows=rows, target=report["target"],
                            local=mode == "local_static", filesystem=report.get("filesystem", {}))
@@ -77,6 +78,7 @@ def apply_skills(text, rows, report):
 
 
 def assess(row, rows, unit=None):
+    """分区需重新匹配设备并核对文件系统标识，目录模式只能使用可读取的文件。"""
     if unit is not None:
         validate(unit)
     if not row["selectable"] or not row["os"] or row["os"]["id"] == "windows":
@@ -131,6 +133,7 @@ def new_report(mode, path, name):
 
 
 def local_static(row, rows):
+    """只检查当前系统的静态配置与日志，不把它当成可写的离线目标。"""
     if "/" not in row["mounts"]:
         raise ValueError("未确认当前根分区")
     report = new_report("local_static", row["path"], (row["os"] or {}).get("name", "Linux"))
@@ -138,6 +141,7 @@ def local_static(row, rows):
 
 
 def collect(report, rows, read):
+    """通过调用方提供的读取函数汇总证据，使目录、分区和副本共用检查规则。"""
     fstab = None
     for name in ("etc/fstab", *LOGS):
         try:

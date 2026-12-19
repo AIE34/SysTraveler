@@ -1,4 +1,4 @@
-"""SysTraveler terminal and JSON front ends."""
+"""syst 的命令行、交互菜单和 JSON 输出共用同一套目标识别与诊断入口。"""
 import argparse
 import json
 import os
@@ -9,6 +9,14 @@ import subprocess
 import sys
 import unicodedata
 
+# 延迟导入时 zipimport 会重新打开程序包。通过文件描述符保留旧版本，
+# 避免升级替换路径后，同一任务混用两个版本的模块。
+_archive = getattr(globals().get("__loader__"), "archive", None)
+if (sys.platform == "linux" and _archive and sys.path[0] == _archive
+        and os.path.isdir("/proc/self/fd")):
+    _running_package = open(_archive, "rb")
+    sys.path[0] = f"/proc/self/fd/{_running_package.fileno()}"
+
 from host import sense, windows_graphics
 from observe import INTERVAL, WINDOW, RollingSampler
 from check import check
@@ -17,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.12.0"
+VERSION = "1.12.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -76,6 +84,7 @@ def show_host(host):
 
 
 def scan(search=None):
+    """只给本轮扫描结果编号，后续操作还需重新确认设备身份。"""
     devices = client_devices()
     files, notes = extras(devices, search)
     for n, row in enumerate(devices + files, 1):
@@ -160,6 +169,7 @@ def show_target(row):
 
 
 def choose(value, report):
+    """在当前清单中解析编号或路径。设备路径不能绕过清单检查。"""
     value = value.strip().strip('"')
     if not value:
         raise ValueError("请输入编号或路径")
@@ -367,6 +377,7 @@ def is_current(row):
 
 
 def system_root(row, report):
+    """整盘仅有一个系统时可代选根分区，多系统保留用户选择权。"""
     systems = row.get("systems", [])
     if len(systems) == 1:
         root = choose(systems[0]["root"], report)
@@ -377,9 +388,10 @@ def system_root(row, report):
 
 
 def lock_target(row, devices=None):
+    """重新扫描并匹配目标。当前根分区仅允许作为本机检查对象。"""
     if not is_current(row):
         return confirm(row)
-    # A protected live root can be observed, never promoted to an offline candidate.
+    # 当前根分区只允许观察，不能作为离线写入目标。
     if "device" not in row:
         current = path_row(row["path"], [])
         if is_current(current) and current["identity"][:2] == row["identity"][:2]:
@@ -393,6 +405,7 @@ def lock_target(row, devices=None):
 
 
 def mode_for(row):
+    """按目标实际挂载关系选择检测方式，发行版名称相同并不代表是本机。"""
     if is_current(row):
         return "live"
     if row["selectable"] and row["os"] and row["os"]["id"] != "windows":
@@ -581,6 +594,7 @@ def open_case(row, entry="repair"):
 
 
 def results(row, mode):
+    """管理本页诊断和复查，只在离开时停止本页创建的采样器。"""
     if mode == "3":
         from simulation import simulate
         return simulate(confirm(row), select_item)
@@ -648,6 +662,7 @@ def results(row, mode):
 
 
 def detection(row):
+    """绑定选定目标并分派专业菜单操作。写权限仍由具体操作复核。"""
     choices = modes(row)
     while True:
         heading("04  " + system_label(row) + " · " + row["path"])
@@ -694,6 +709,7 @@ def detection(row):
 
 
 def user_check(row):
+    """将检查结果转成用户可读的影响说明，符合条件时进入确认修复流程。"""
     from simple import summary
     target = lock_target(row)
     if is_current(target):
@@ -714,9 +730,10 @@ def user_check(row):
     return summary(report)
 
 
-def page(title):
+def page(title, *, brand=False):
     width = min(68, max(24, shutil.get_terminal_size().columns - 5))
-    print("\n  " + paint("系统旅人", "36") + "   /   " + paint(title, "37"))
+    name = paint(">_", "36") + " SysTraveler · 系统旅人" if brand else paint("系统旅人", "36")
+    print("\n  " + name + "   /   " + paint(title, "37"))
     print("  " + paint("─" * width, "36"))
 
 
@@ -755,7 +772,7 @@ def user_mode():
 
 def start_menu(search):
     while True:
-        page("选择模式")
+        page("选择模式", brand=True)
         print("  [1]  用户模式       系统检查与修复")
         print("  [2]  专业模式       诊断与实验")
         key = input("\n  [0]  退出\n  > ").strip().lower()

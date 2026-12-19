@@ -1,4 +1,4 @@
-"""Only inspect literal dependency names, never commands or environment variables."""
+"""静态读取服务单元中的依赖名称，不解释命令或环境变量。"""
 import re
 
 UNIT = re.compile(r"[A-Za-z0-9_@.][A-Za-z0-9_@.:-]{0,220}\.(service|mount|socket|timer|target|path|swap)")
@@ -11,6 +11,7 @@ def validate(name):
 
 
 def static_unit(name, read, history):
+    """只根据可读取的单元文件提取依赖，不推断离线服务当前是否运行。"""
     validate(name)
     result = {"unit": name, "source": None, "links": {}, "runtime": "unknown",
               "history": [item for item in history if item["device"] == name],

@@ -1,4 +1,4 @@
-"""Point-in-time checks of the running Linux host, under the CLI user's identity."""
+"""汇总当前 Linux 系统的资源、挂载及服务状态，使用调用者的权限。"""
 from datetime import datetime
 from pathlib import Path
 import subprocess
@@ -30,6 +30,7 @@ def failed_units():
 
 
 def filesystems():
+    """同时检查磁盘空间和 inode，剩余字节充足时仍可能无法创建文件。"""
     lines = command("/usr/bin/df", "--local", "--output=target,fstype,pcent,ipcent")
     rows = []
     for line in lines[1:]:
@@ -70,6 +71,7 @@ def psi(resource):
 
 
 def check():
+    """汇总一次初筛的结果和不可用项目，供命令行及后续专项诊断使用。"""
     if sys.platform != "linux":
         raise ValueError("本机快速检查需要 Linux")
     facts, gaps = {}, {}

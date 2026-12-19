@@ -1,4 +1,4 @@
-"""Inventory and read-only Linux root discovery. Never mount or run target code."""
+"""枚举块设备并只读识别系统。运行中的系统及其底层磁盘受保护。"""
 import json
 import os
 import re
@@ -19,6 +19,7 @@ COLUMNS = "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,PARTUUID,LABEL,PARTLABEL,MOUNTPOINTS,
 
 
 def inventory():
+    """获取设备树。旧版 lsblk 不支持扩展列时仍允许扫描，但不提供空盘安装。"""
     for columns in (COLUMNS + ",PTTYPE,LOG-SEC,DISK-SEQ", COLUMNS):
         proc = subprocess.run(["/usr/bin/lsblk", "-Jb", "-o", columns],
                               capture_output=True, timeout=12)
@@ -28,7 +29,7 @@ def inventory():
 
 
 def debug_read(device, request, *, log_tail=False, binary_data=False):
-    """Read with debugfs using fixed commands and validated journal IDs."""
+    """限制 debugfs 的执行时间与输出大小，防止异常文件拖住整个扫描。"""
     binary = next((p for p in ("/usr/sbin/debugfs", "/sbin/debugfs") if Path(p).is_file()), None)
     if not binary:
         raise OSError("缺少 debugfs")
@@ -78,7 +79,7 @@ def dev_id(number):
 
 
 def mounted_release(root, expected):
-    """Read only a read-only mount, without following marker or directory links."""
+    """逐层打开只读挂载内的系统标识文件，拒绝符号链接和跨设备路径。"""
     base = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if dev_id(os.fstat(base).st_dev) != expected:
@@ -162,7 +163,7 @@ def flatten(node, disk, depth=0):
 
 
 def empty_candidate(row):
-    """A hint for the menu, never permission to write."""
+    """仅用于展示待验磁盘。无分区表不能证明磁盘上没有数据。"""
     return (row["type"] == "disk" and row["depth"] == 0 and row["leaf"]
             and row["path"] == row["disk"] and row["size"] >= 8 * 2**30
             and row["size"] % 512 == 0 and row["sector"] == 512
@@ -173,10 +174,11 @@ def empty_candidate(row):
 
 
 def discover(tree, reader=probe):
+    """先汇总根设备和重复标识，再探测系统，避免扫描顺序影响保护判断。"""
     rows = [r for disk in tree for r in flatten(disk, disk["path"])]
     protected = {r["disk"] for r in rows if SYSTEM.intersection(r["mounts"])}
     root_known = any("/" in r["mounts"] for r in rows)
-    # A mapped device may appear below more than one physical parent.
+    # 同一映射设备可能同时出现在多块物理盘下。
     for key in ("uuid", "partuuid"):
         counts = Counter(r[key] for r in rows if r[key])
         for r in rows:
@@ -220,7 +222,7 @@ def discover(tree, reader=probe):
 
 
 def summarize_disks(rows, running_os):
-    """Group roots under their backing disks without changing selection permissions."""
+    """将分区结果归到整盘，汇总信息不改变单个分区的操作权限。"""
     disks = {r["path"]: r for r in rows if r["depth"] == 0}
     for disk in disks.values():
         disk["systems"] = []
@@ -243,6 +245,7 @@ def summarize_disks(rows, running_os):
 
 
 def recheck(selected, rows):
+    """按设备号、分区标识、挂载和系统信息重新匹配，只接受唯一结果。"""
     keys = ("path", "device", "uuid", "partuuid", "fs", "size", "mounts", "os")
     matches = [r for r in rows if r["selectable"] and selected["selectable"]
                and all(selected[k] == r[k] for k in keys)]

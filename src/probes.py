@@ -1,4 +1,4 @@
-"""Read-only Linux probes. Collect counters and names, never process arguments."""
+"""读取本机进程、磁盘和网络计数。进程证据只记录名称，不采集命令行参数。"""
 from pathlib import Path
 import os
 import re
@@ -17,17 +17,19 @@ def processes():
             continue
         try:
             line = (path / "stat").read_text(errors="replace")
+            # 进程名本身可含空格和右括号，最后一个右括号才是名称的结束位置。
             head, tail = line.rsplit(")", 1)
-            f = tail.split()  # state starts at field 3
+            f = tail.split()  # 剩余字段从第 3 列 state 开始
             result[int(path.name)] = (head.partition("(")[2], int(f[19]), int(f[11])+int(f[12]), int(f[21]))
         except (OSError, ValueError, IndexError):
-            continue  # Process exited or is hidden.
+            continue  # 进程已退出或当前无权读取。
     if not result:
         raise ValueError("无可见进程")
     return result
 
 
 def process_rates(before, after, seconds):
+    """按进程启动时间排除 PID 复用，CPU 占用按单核折算。"""
     hz, page = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
     rows = []
     for pid, (name, start, ticks, pages) in after.items():
@@ -55,6 +57,7 @@ def disks():
 
 
 def disk_rates(before, after, seconds):
+    """从累计读写量和计时差计算速率，等待时间只在有操作时有意义。"""
     rows = []
     for name in before.keys() & after.keys():
         delta = [b-a for a, b in zip(before[name], after[name])]
@@ -92,6 +95,7 @@ def counters(facts, gaps):
 
 
 def connectivity():
+    """查看本机接口、路由及解析配置，不向外部地址发送请求。"""
     info = network()
     try:
         lines = Path("/etc/resolv.conf").read_text(errors="replace").splitlines()

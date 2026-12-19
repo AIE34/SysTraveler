@@ -1,8 +1,9 @@
-"""fstab references are compared only with the supplied inventory."""
+"""只用本次可见的设备清单核对挂载配置，不推测未接入磁盘的身份。"""
 from .core import Finding, Skill
 
 
 def inspect(text, rows, target, local):
+    """按原始行号产出匹配结果，区分必需挂载、可选挂载和无法解析的引用。"""
     for number, line in enumerate(text.splitlines(), 1):
         parts = line.split()
         if not parts or parts[0].startswith("#"):
@@ -39,6 +40,7 @@ def inspect(text, rows, target, local):
 
 
 def detect(facts):
+    """保留各行证据，并单独检查多个条目指向同一挂载点的冲突。"""
     text = facts.get("fstab")
     if text is None:
         return Finding("unknown", "无法读取 fstab", [], "核对文件和读取权限")

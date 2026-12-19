@@ -1,4 +1,4 @@
-"""Explicit allowlist. No plugin lookup on target filesystems."""
+"""集中登记内置检测规则与操作，不从目标磁盘搜索或加载插件。"""
 from .boot import BOOT
 from .health import CHECKS
 from .triage import TRIAGE
@@ -44,6 +44,7 @@ def boot(facts):
 
 
 def configurations(facts):
+    """把配置检查结果转为诊断证据，候选项本身不授权修改文件。"""
     from remedies import inspect
     files = facts["files"]
     issues = inspect(files.get)

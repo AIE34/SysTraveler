@@ -1,3 +1,5 @@
+"""将内核、服务与启动日志中的已知错误归类为诊断线索。"""
+
 from collections import Counter
 import re
 
@@ -22,6 +24,7 @@ SIGNALS = {
 
 
 def log_signals(lines):
+    """按错误特征计数。匹配次数不等于独立故障数，也不能证明故障仍在持续。"""
     counts = Counter()
     for line in lines:
         for signal, pattern in SIGNALS.items():

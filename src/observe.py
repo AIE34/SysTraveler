@@ -1,4 +1,4 @@
-"""Time series measured strictly in the OS running this process."""
+"""采集当前操作系统的计数器，使用相邻快照计算各采样区间的变化。"""
 from collections import deque
 import threading
 import os
@@ -19,8 +19,9 @@ def vm_counters():
 
 
 def linux_snapshot():
+    """读取 Linux 资源计数，两次采样的差值用于计算区间占用率。"""
     fields = Path("/proc/stat").read_text().splitlines()[0].split()
-    # guest and guest_nice are already counted in user and nice.
+    # user 和 nice 已分别包含 guest 和 guest_nice，求和时只取前八项。
     ticks = list(map(int, fields[1:9]))
     mem = {k: int(v.split()[0]) for k, v in
            (line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())}
@@ -51,6 +52,7 @@ def windows_snapshot():
 
 
 def sample(prev, curr):
+    """根据前后快照计算 CPU 占比和内存状态，单份快照无法表示区间负载。"""
     total = curr["total"] - prev["total"]
     delta = {k: curr[k] - prev[k] for k in ("idle", "wait", "steal") if k in curr}
     if total <= 0 or min(delta.values()) < 0 or sum(delta.values()) > total:
@@ -84,6 +86,7 @@ def summarize(rows):
 
 
 def pressure(rows):
+    """区分瞬时峰值与连续高负载，阈值只用于提示进一步排查。"""
     signals = []
     for metric, limit in (("cpu_pct", 90), ("memory_pct", 90), ("iowait_pct", 20)):
         if metric not in rows[0]:
@@ -142,7 +145,7 @@ def clock():
 
 
 class RollingSampler:
-    """One local worker per service, with a bounded in-memory window."""
+    """保存最近半小时的内存样本，采样线程与读取者通过锁交换数据。"""
     def __init__(self):
         self.rows = deque(maxlen=WINDOW // INTERVAL)
         self.lock = threading.Lock()
@@ -161,12 +164,14 @@ class RollingSampler:
             self.worker.join()
 
     def run(self):
+        """相邻采样间隔过长时重置基线，避免把休眠或故障期间的变化当成短时峰值。"""
         snapshot = windows_snapshot if os.name == "nt" else linux_snapshot
         previous = None
         while not self.stop_event.is_set():
             try:
                 current = snapshot()
                 now = clock()
+                # 长时间中断后重新建立基线，避免把中断前后的计数差当成一次采样。
                 if previous is not None and now - last > INTERVAL * 2:
                     with self.lock:
                         self.rows.clear()
@@ -187,6 +192,7 @@ class RollingSampler:
             self.stop_event.wait(INTERVAL)
 
     def read(self):
+        """按时间淘汰过期样本，复制后再计算相对时间，避免修改共享窗口。"""
         with self.lock:
             cutoff = clock() - WINDOW
             while self.rows and self.rows[0][0] <= cutoff:

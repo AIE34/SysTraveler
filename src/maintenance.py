@@ -1,4 +1,4 @@
-"""Maintenance for a locked VMware target or its persistent simulation."""
+"""在锁定的测试盘或模拟系统上协调迁移与重装，共用镜像准备流程。"""
 from datetime import datetime
 import getpass
 import json
@@ -24,6 +24,7 @@ def profile(rows, root):
 
 
 def simulated(work, binding, disk, rows, root):
+    """普通副本要匹配原分区，重装后的副本按新记录核验，二者的回写权限不同。"""
     require(disk.stat().st_size == binding["size"], "副本容量不匹配")
     marker = work / "installed.json"
     fresh = marker.exists()
@@ -39,7 +40,8 @@ def simulated(work, binding, disk, rows, root):
 
 
 def inspect(binding, token):
-    # A reinstall creates fresh partition IDs. Never relax the Ubuntu experiment binding.
+    # 重装会生成新分区标识，不能沿用旧 Ubuntu 测试盘的授权。
+    """只接受与用户选择和登记信息一致的设备；新装系统使用独立的分区标识记录。"""
     require(lab.registration() == binding, "登记信息已变化")
     record = lab.LAB / "installed.json"
     if record.exists():
@@ -63,6 +65,7 @@ def record(folder, binding, rows, root):
 
 
 def selected(select, section, token):
+    """先锁定登记盘，再提供每次挂载前都会复核设备的访问函数。"""
     require(sys.stdin.isatty(), "请在终端操作")
     require(section in ("transfer", "install") and token, "请重新选择系统")
     binding = lab.registration()
@@ -77,6 +80,7 @@ def selected(select, section, token):
 
 
 def local_menu(select, work, binding, key):
+    """限定到当前模拟目录，避免从副本菜单误入原盘维护路径。"""
     require(key in ("9", "10") and work == lab.LAB / "simulation", "无效的模拟系统操作")
     disk, rows, root = layout(work)
     simulated(work, binding, disk, rows, root)
@@ -120,6 +124,7 @@ def export(folder, access, scope="all"):
 
 
 def import_data(folder, access, bundle, select, new=False):
+    """将完整资料归档到新目录，按需另存一个用户的文件，随后只读重挂并核对内容。"""
     index = migrate.verify(bundle)
     checksum = (bundle / "index.json").read_bytes()
     user = None
@@ -144,6 +149,7 @@ def import_data(folder, access, bundle, select, new=False):
 
 
 def backup(binding, token, folder):
+    """从独占读取的目标创建整盘备份，返回写入前复核所需的原盘摘要。"""
     from workspace import clone
     row = inspect(binding, token)
     with simulation.open_target(row) as (fd, size):
@@ -187,6 +193,7 @@ def transfer(select, folder, label, access, original=None):
 
 
 def commit_disk(binding, token, stage, original):
+    """最终确认后比对备份和原盘，整盘回读一致才登记新系统。失败时保留备份。"""
     from workspace import read_disk, replace_bytes
     disk, rows, root = layout(stage)
     expected = fingerprint(disk)
@@ -215,6 +222,7 @@ def commit_disk(binding, token, stage, original):
 
 
 def build_system(select, stage, iso, password, size, bundle=None):
+    """在临时盘上安装并验证启动。如导入资料，还要再次启动验证修改后的镜像。"""
     installer.install(iso, stage, password, size)
     uuid = installer.check_boot(stage)
     disk, rows, root = layout(stage)
@@ -235,6 +243,7 @@ def build_system(select, stage, iso, password, size, bundle=None):
 
 
 def reinstall(select, folder, binding, access, token=None):
+    """根据入口区分登记盘与模拟目录。前者必须先备份整盘，后者只交换工作目录。"""
     require(sys.stdin.isatty(), "请在终端确认安装")
     real = token is not None
     size = binding["size"]

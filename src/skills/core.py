@@ -1,4 +1,4 @@
-"""Bundled skills. Fact-only detection and explicit operations are separate paths."""
+"""定义诊断结果、检测规则和受控操作的接口，分开处理检测与执行。"""
 from dataclasses import asdict, dataclass
 from typing import Callable, Literal
 
@@ -7,6 +7,7 @@ MODES = {"configuration", "offline_boot", "check", "local_static", "offline", "l
 
 @dataclass(frozen=True)
 class Finding:
+    """记录判断、依据和后续建议。未知表示证据不足，不代表检查通过。"""
     status: Literal["risk", "clue", "unknown", "clear"]
     summary: str
     evidence: list
@@ -15,6 +16,7 @@ class Finding:
 
 @dataclass(frozen=True)
 class Skill:
+    """只读检测器仅处理采集到的事实，由注册表根据模式筛选。"""
     id: str
     name: str
     modes: tuple[str, ...]
@@ -24,6 +26,7 @@ class Skill:
 
 @dataclass(frozen=True)
 class Operation:
+    """描述显式操作所需的上下文、允许的参数和写入后的验证方式。"""
     id: str
     name: str
     modes: tuple[str, ...]
@@ -39,6 +42,7 @@ class Operation:
 
 class Registry:
     def __init__(self, *skills, operations=()):
+        """注册时核对 ID、风险与适用模式，防止写操作被误列为只读检测。"""
         self._operations = {}
         self._skills = {}
         for skill in skills:
@@ -65,6 +69,7 @@ class Registry:
             self._operations[op.id] = op
 
     def catalog(self, *, detect_only=False):
+        """导出可展示的能力描述，不把内部可调用对象交给外部调用者。"""
         result = [dict(id=s.id, name=s.name, modes=s.modes, sources=s.sources,
                        actions=["detect"], read_only=True, risk="read", parameters=[],
                        systems=["linux"], approval="none", verification="", rollback="")
@@ -80,6 +85,7 @@ class Registry:
         return result
 
     def invoke(self, skill_id, mode, *, context=None, **params):
+        """只分派已登记的操作；参数名和目标模式必须匹配，具体值由适配器复核。"""
         op = self._operations.get(skill_id) if isinstance(skill_id, str) else None
         if not op or mode not in op.modes or set(params) != set(op.parameters):
             raise ValueError("操作未注册、模式不符或参数无效")
@@ -90,6 +96,7 @@ class Registry:
         return op.execute(context, **params)
 
     def run(self, mode, **facts):
+        """在适用模式下执行检测。单项失败仅使该项未知，其余证据仍然可用。"""
         if mode not in MODES:
             raise ValueError("不支持的检测模式")
         results = []
@@ -102,7 +109,7 @@ class Registry:
                     raise ValueError("检测结果无效")
                 if finding.status != "unknown" and not finding.evidence:
                     raise ValueError("缺少证据")
-            except Exception as exc:  # One detector must not suppress unrelated findings.
+            except Exception as exc:  # 单个探针失败后仍要收集其他探针的结果。
                 finding = Finding("unknown", "检测未完成", [], "检查采集数据 · " + type(exc).__name__)
             results.append(dict(id=skill.id, name=skill.name, mode=mode, **asdict(finding)))
         return results

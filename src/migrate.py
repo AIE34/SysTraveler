@@ -1,4 +1,4 @@
-"""Verified offline transfer bundles. Restore into a fresh private directory only."""
+"""导出离线系统的普通文件和配置清单，导入时只创建新目录。"""
 import argparse
 import hashlib
 import json
@@ -36,6 +36,7 @@ def hash_file(path):
 
 
 def files(root, skipped):
+    """不跨文件系统，不跟随符号链接；硬链接与特殊文件一并记入跳过清单。"""
     def fail(error):
         raise error
 
@@ -77,6 +78,7 @@ def manifest(root):
 
 
 def verify(folder):
+    """比较完整文件集合及逐文件摘要，防止遗漏文件或混入清单外的内容。"""
     check_dir(folder)
     if not regular(folder, "index.json") or not (folder / "data").exists():
         raise ValueError("迁移包不完整")
@@ -91,6 +93,7 @@ def verify(folder):
 
 
 def collect(root, folder, scope="all"):
+    """根据所选范围导出根分区内的用户资料、配置或软件清单，不执行旧系统程序。"""
     if scope not in ("all", "home", "config", "software"):
         raise ValueError("请选择要导出的资料")
     data = folder / "data"
@@ -139,6 +142,7 @@ def collect(root, folder, scope="all"):
 
 
 def export(root, destination, scope="all"):
+    """在同一文件系统内暂存并校验，只有完整迁移包才会出现在正式目录。"""
     if destination.exists() or destination.is_symlink():
         raise ValueError("迁移包已存在")
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
@@ -152,6 +156,7 @@ def export(root, destination, scope="all"):
 
 
 def restore(folder, root):
+    """将校验通过的迁移包写入独立归档，目标已存在时拒绝合并或覆盖。"""
     index = verify(folder)
     parent = root / "srv"
     if parent.is_symlink():
@@ -174,7 +179,7 @@ def restore(folder, root):
 
 
 def personal(bundle, root, user):
-    """Copy one explicitly chosen profile into a new, inactive documents folder."""
+    """仅将明确选择的用户文件交给新账号，使用新系统的属主和权限，不启用旧配置。"""
     index = verify(bundle)
     prefix = "home/" + user + "/"
     expected = {k[len(prefix):]: v for k, v in index["files"].items() if k.startswith(prefix)}

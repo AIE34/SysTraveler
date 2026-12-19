@@ -1,4 +1,4 @@
-"""Trusted local adapters. Only IDs and validated parameters can come from CLI."""
+"""将已登记的操作映射到本地实现，区分副本、模拟系统与登记盘的权限。"""
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -10,6 +10,7 @@ from .core import Operation
 
 @dataclass(frozen=True)
 class RepairTarget:
+    """把本次方案与访问、复核和确认函数绑定，避免执行时重新接受任意路径。"""
     mode: str
     folder: Path
     rows: list
@@ -40,6 +41,7 @@ class RegisteredTarget:
 
 
 def registered(action, ctx):
+    """重新读取登记信息，拒绝使用已失效的测试盘上下文。"""
     import labdisk
     if not isinstance(ctx, RegisteredTarget) or labdisk.registration() != ctx.binding:
         raise ValueError("登记信息已变化")
@@ -62,6 +64,7 @@ def probe(context, **params):
 
 
 def repair(key, context):
+    """复核方案类型及规则编号，再交给统一的写前检查与复查流程。"""
     from treatment import confirm, execute, Proposal
     if (not isinstance(context, RepairTarget) or not isinstance(context.proposal, Proposal)
             or key != context.proposal.key):
@@ -72,6 +75,7 @@ def repair(key, context):
 
 
 def workspace(action, ctx):
+    """核对工作目录及分区布局后再分派，避免快照回滚后继续使用旧布局。"""
     import workspace as work
     from repair import layout
     if (not isinstance(ctx, WorkspaceTarget) or ctx.folder != work.lab.LAB / "simulation"

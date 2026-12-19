@@ -1,4 +1,4 @@
-# VMware 双盘实验
+# VMware 救援环境与验证步骤
 
 [镜像来源](../catalog/sources.json) · [测试记录](../tests/README.md) · [故障对照方案](../doc/plan.md)
 
@@ -37,7 +37,6 @@ sudo unshare -m python3 -I tests/prepare_labdisk.py <根分区> <根文件系统
 按 [介质清单](../catalog/README.md) 准备 ISO。执行 `sudo unshare -m python3 -I tests/install_image.py`，全程使用临时虚拟盘。先离线安装并验证串口登录，再构造含测试文档的旧系统副本，验证交换后旧盘摘要不变，随后恢复文件并重挂复核。此脚本不会使用现有实验副本作为覆盖目标。
 
 `sudo unshare -m python3 -I tests/maintenance_image.py` 使用临时 GPT 镜像验证模拟系统交换、资料导入和重入。该测试替代了安装器与启动检查，实际安装由 `tests/install_image.py` 单独验证。测试均不写已登记原盘。
-
 
 ## 空盘安装实验
 

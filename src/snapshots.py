@@ -1,4 +1,4 @@
-"""Whole-disk restore points for a locked, trusted SysTraveler case."""
+"""按副本及分区身份保存整盘快照，回滚前保留当前工作盘。"""
 from datetime import datetime
 import hashlib
 import os
@@ -11,6 +11,7 @@ from repair import audit, private_file, sync_directory
 
 
 def identity(directory, root):
+    """将副本名称与根分区的两种标识绑定，防止同名目录混用其他系统的快照。"""
     parts = directory.name, root["uuid"], root["partuuid"].lower()
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
@@ -26,7 +27,8 @@ def stamp(path):
 
 
 def copy_verified(source, dest, expected=None):
-    # Keep holes sparse while hashing every logical byte, including zero ranges.
+    # 副本保留稀疏区域，校验时仍要把这些零字节计入摘要。
+    """复制时保留稀疏区，按完整逻辑内容计算摘要并回读校验。"""
     original = stamp(source)
     if shutil.disk_usage(dest.parent).free < original[2] + 512 * 1024**2:
         raise ValueError("空间不足，需预留整盘容量和 512 MiB")
@@ -64,6 +66,7 @@ def describe(path):
 
 
 def save_point(directory, root, kind="manual"):
+    """先生成并校验临时镜像，再按当前分区身份和摘要命名快照。"""
     disk = private_file(directory / "disk.raw")
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         staged = Path(tmp) / "snapshot"
@@ -78,6 +81,7 @@ def save_point(directory, root, kind="manual"):
 
 
 def restore(directory, root, point):
+    """复核快照归属和摘要，保存当前状态后再替换工作盘，允许撤销这次回滚。"""
     disk = private_file(directory / "disk.raw")
     original = stamp(disk)
     if point not in points(directory, root) or private_file(point).stat().st_size != original[2]:
@@ -85,6 +89,7 @@ def restore(directory, root, point):
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         staged = Path(tmp) / "restore"
         copy_verified(point, staged, point.name.split(".")[3])
+        # 先保留回滚前的状态。如果保存失败，就在替换副本之前停止。
         safety = save_point(directory, root, "auto")
         audit(directory, "restore-begin", safety.name.encode(), point.name.encode(),
               safety=safety.name, snapshot=point.name)

@@ -1,4 +1,4 @@
-"""Read a bounded set of boot artifacts. Never expand commands from GRUB."""
+"""根据挂载配置查找引导文件，仅核对静态引用，不执行 GRUB 命令。"""
 from pathlib import Path
 import re
 
@@ -7,6 +7,7 @@ from targets import regular
 
 
 def boot_device(row, rows, checks):
+    """区分根分区内的 boot 目录与独立启动分区，无法唯一确认时停止探测。"""
     entries = [c for c in checks if c["mount"] == "/boot"]
     if not entries:
         return row, "boot/"
@@ -27,6 +28,7 @@ def boot_device(row, rows, checks):
 
 
 def artifacts(row, rows, checks, read):
+    """收集引导配置和文件信息，供后续规则核对内核与初始内存盘。"""
     files = {}
     if "device" in row:
         dev, prefix = boot_device(row, rows, checks)

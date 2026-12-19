@@ -1,4 +1,4 @@
-"""Focused current-host diagnostics. No shell, target binaries or raw log output."""
+"""对本机启动、指定服务或进程进一步排查，只返回筛选后的证据。"""
 from datetime import datetime
 import os
 from pathlib import Path
@@ -35,6 +35,7 @@ def properties(name):
 
 
 def unit_report(name, failed):
+    """结合服务状态、直接依赖和日志特征给出下一步排查建议。"""
     if not UNIT.fullmatch(name):
         raise ValueError("单元名称无效或类型不受支持")
     result = {"unit": name, "gaps": {}}
@@ -70,6 +71,7 @@ def pid_snapshot(pid):
 
 
 def process_report(pid):
+    """两次取样核对进程启动时间，防止把复用同一 PID 的两个进程合并。"""
     if not 0 < pid < 2**31:
         raise ValueError("PID 必须为正整数")
     path = Path("/proc") / str(pid)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="SysTraveler">
+  <title>SysTraveler</title>
+  <g transform="translate(5 5) scale(.895833)">
+    <path d="M82.17 44.10 A38 38 0 1 1 52.90 14.83" fill="none" stroke="#F5FBFF" stroke-width="8"/>
+    <path d="M22 36H34L50 52L34 68H22L38 52Z" fill="#F5FBFF"/>
+    <path d="M46 60H70V68H46Z" fill="#50E2C7"/>
+    <path d="M74 5L78.5 18.5L92 23L78.5 27.5L74 41L69.5 27.5L56 23L69.5 18.5Z" fill="#50E2C7"/>
+  </g>
+</svg>

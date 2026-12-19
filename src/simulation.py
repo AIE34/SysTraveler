@@ -1,4 +1,4 @@
-"""Single-session x86 BIOS boot. No raw write handles, guest network or merge."""
+"""在隔离的 QEMU 会话中观察启动和资源使用，试启动的临时写入不合并到基础盘。"""
 import base64
 from collections import deque
 from contextlib import contextmanager
@@ -42,11 +42,13 @@ def reason(row):
 
 
 def identity(row):
+    """将选择时的设备、分区和系统信息绑定，供提权后的会话重新定位。"""
     keys = ("path", "disk", "device", "size", "uuid", "partuuid", "fs", "os")
     return hashlib.sha256(json.dumps([row[k] for k in keys], sort_keys=True).encode()).hexdigest()
 
 
 def target_disk(row, rows):
+    """复核整盘的所有子设备，排除多系统、已挂载、受保护或映射关系复杂的磁盘。"""
     root = recheck(row, rows)
     if reason(root):
         raise ValueError(reason(root))
@@ -86,6 +88,7 @@ def command(base, overlay, accel, block=True):
 
 @contextmanager
 def layer(size):
+    """给本次启动创建临时写层，关闭会话后不保留客机产生的更改。"""
     if os.stat("/var/tmp").st_dev != os.stat("/").st_dev:
         raise ValueError("暂存区需位于救援根分区")
     if shutil.disk_usage("/var/tmp").free < LIMIT + 1024**3:
@@ -101,6 +104,7 @@ def layer(size):
 
 @contextmanager
 def machine(base, overlay, accel, block=True):
+    """将磁盘句柄交给降权后的 QEMU，离开上下文时终止并回收进程。"""
     import resource
     from pwd import getpwnam
     account = getpwnam("nobody")
@@ -134,6 +138,7 @@ def machine(base, overlay, accel, block=True):
 
 
 class Monitor:
+    """通过 QMP 请求启动和磁盘数据，区分异步事件与命令响应。"""
     def __init__(self, proc):
         self.proc = proc
         self.buffer = b""
@@ -168,6 +173,7 @@ class Monitor:
 
 @contextmanager
 def open_target(row, *, write=False):
+    """复核路径和已打开设备的身份与容量。试启动只读，覆盖流程需显式请求写入。"""
     disk = target_disk(row, discover(inventory()))
     fd = os.open(disk["path"], (os.O_RDWR if write else os.O_RDONLY) | os.O_EXCL | os.O_NOFOLLOW)
     try:
@@ -201,6 +207,7 @@ def resources(pid):
 
 
 def session(proc, overlay, token=None):
+    """分开记录串口证据、客机内部指标和 QEMU 开销，过期的客机样本不作为实时结果。"""
     from guest import parse
     guest_samples = deque(maxlen=WINDOW // INTERVAL)
     tail = b""
@@ -273,6 +280,7 @@ def session(proc, overlay, token=None):
 
 
 def launch(token, select_item):
+    """提权后重新扫描目标并匹配令牌，不直接接受外部指定的设备路径。"""
     if not sys.platform.startswith("linux") or os.geteuid() != 0 or not sys.stdin.isatty():
         raise ValueError("虚拟启动需要本地交互授权")
     matches = [r for r in discover(inventory()) if identity(r) == token]

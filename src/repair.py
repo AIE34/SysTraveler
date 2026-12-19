@@ -1,4 +1,4 @@
-"""Manual fstab repair confined to trusted, private experimental copies."""
+"""管理可信 GPT 副本的布局、挂载、配置修改、回滚和启动验证。"""
 import argparse
 import base64
 from contextlib import contextmanager
@@ -21,6 +21,7 @@ CASES = Path("/var/lib/syst/cases")
 
 
 def private_file(path):
+    """拒绝符号链接、多重硬链接和非管理员可改写的副本文件。"""
     info = path.lstat()
     if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1
             or info.st_mode & 0o022):
@@ -42,6 +43,7 @@ def case_path(name):
 
 
 def layout(directory):
+    """从分区表计算字节范围，排除越界与重叠，再按保存的 UUID 选出唯一 ext4 根分区。"""
     disk = private_file(directory / "disk.raw")
     root_id = private_file(directory / "root.uuid").read_text().strip()
     table = json.loads(subprocess.check_output(["sfdisk", "-J", disk]))["partitiontable"]
@@ -68,11 +70,12 @@ def layout(directory):
 
 @contextmanager
 def mounted(disk, row, write=False):
+    """在临时目录挂载指定分区。只读模式禁用日志回放，读写状态不符时不交给调用方。"""
     mode = "rw" if write else "ro,noload"
     opts = f"loop,offset={row['offset']},sizelimit={row['size']},nodev,nosuid,noexec,{mode}"
     path = Path(tempfile.mkdtemp(dir=disk.parent))
     try:
-        # A just-detached read-only loop can briefly be reused by mount.
+        # 只读 loop 解绑后可能被 mount 短暂复用。
         for attempt in range(6):
             subprocess.run(["mount", "-t", "ext4", "-o", opts, disk, path], check=True)
             try:
@@ -100,6 +103,7 @@ def config(path):
 
 
 def boot(disk, expected, quiet=False):
+    """通过临时写层启动副本。仅同时看到登录提示和预期启动分区的挂载证据才判定通过。"""
     from simulation import layer, machine, accelerator, Monitor
     with disk.open("rb") as stream, layer(disk.stat().st_size) as overlay, \
             machine(stream.fileno(), overlay, accelerator(), False) as proc:
@@ -136,6 +140,7 @@ def boot_ref(report):
 
 
 def plan(data, rows, root, uid):
+    """限定为一次启动引用修改，先在内存中检查整份新配置，再交给写入流程。"""
     report = diagnose(data, rows, root)
     entry = boot_ref(report)
     if (entry["status"] != "risk" or entry["matches"] or
@@ -170,6 +175,7 @@ def sync_directory(path):
 
 
 def atomic(file, before, after):
+    """核对当前内容后在同目录写临时文件并替换。调用方负责独占目标和保存备份。"""
     if file.read_bytes() != before:
         raise ValueError("配置已变化，请重新检查")
     fd, name = tempfile.mkstemp(dir=file.parent)
@@ -193,6 +199,7 @@ def read_config(disk, root):
 
 
 def audit(directory, action, before, after, **details):
+    """记录前后摘要和操作结果，报告生成失败时仍保留审计日志。"""
     with (directory / "audit.jsonl").open("a") as out:
         print(json.dumps(dict(time=time.time(), action=action, user=os.getenv("SUDO_UID", "0"),
                               before=digest(before), after=digest(after), **details)), file=out)
@@ -227,6 +234,7 @@ def check_kernel(disk, candidate):
 
 
 def candidate_rows(data, rows, root):
+    """根据分区布局和已有挂载引用缩小候选集，最终选择仍需核对内核文件。"""
     options = []
     for row in rows:
         if row["uuid"]:
@@ -579,6 +587,7 @@ def main(argv):
 
 @contextmanager
 def locked_case(directory):
+    """非阻塞地独占副本，并在私有挂载命名空间内操作，避免传播挂载变更。"""
     import fcntl
     import ctypes
     with (directory / ".case.lock").open("a") as stream:

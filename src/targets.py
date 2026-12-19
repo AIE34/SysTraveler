@@ -1,4 +1,4 @@
-"""Read-only local directories, Windows volumes and virtual machine metadata."""
+"""只读定位系统目录、Windows 卷和虚拟机文件，不启动目标程序。"""
 import os
 import re
 import stat
@@ -13,7 +13,7 @@ WIN = {"id": "windows", "name": "Windows", "version": ""}
 
 
 def regular(root, relative):
-    """Do not follow a link or cross a mount while looking up OS markers."""
+    """检查目标文件路径的每一级，拒绝链接和跨挂载点访问。"""
     path = root
     device = root.stat().st_dev
     for part in relative.split("/"):
@@ -53,6 +53,7 @@ def vm_text(data):
 
 
 def vm_info(path):
+    """读取虚拟机配置中的定位线索，不据此判断客机能否启动。"""
     ext = path.suffix.lower()
     with path.open("rb") as stream:
         data = stream.read(65536 if ext in CONFIGS else 512)
@@ -81,6 +82,7 @@ def vm_info(path):
 
 
 def path_row(value, devices):
+    """为手选路径构造候选项。识别出镜像格式不代表已核实内部系统。"""
     path = Path(value).expanduser().absolute()
     if path.is_symlink():
         raise ValueError("请指定真实路径，不使用链接")
@@ -181,6 +183,7 @@ def files_under(base, notes):
 
 
 def extras(devices, search):
+    """合并默认搜索与指定路径的结果，和块设备清单分开返回。"""
     notes, results, seen = [], [], set()
     automatic = search is None
     bases = known_paths(devices) if automatic else [Path(s).expanduser() for s in search]

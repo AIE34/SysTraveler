@@ -1,4 +1,4 @@
-"""Local systemd controller and a fixed-operation read-only disk monitor."""
+"""通过本机套接字提供只读设备清单、离线评估和本机采样。"""
 import json
 import logging
 import os
@@ -42,6 +42,7 @@ def control(action):
 
 
 def client_devices(target=None, *, live=None, unit=None):
+    """通过后台服务读取证据。服务不可用时，普通扫描沿用当前用户的权限。"""
     from offline import assess
     if os.name == "nt":
         return None if live else []
@@ -71,6 +72,7 @@ def client_devices(target=None, *, live=None, unit=None):
 
 
 def response(request, rows):
+    """用最新清单核实客户端提交的设备，不能直接信任请求里的路径。"""
     if not request:
         return rows
     from offline import assess
@@ -85,7 +87,8 @@ def response(request, rows):
 
 
 def serve():
-    # Only a freshly matched inventory entry can reach the device reader.
+    # 设备名可能被复用，仅读取本次重新枚举并匹配的设备。
+    """持有共享采样窗口，定期检查设备变化。关闭前台菜单不会停止服务。"""
     if os.environ.get("RUNTIME_DIRECTORY") != "/run/syst" or os.geteuid() != 0:
         raise RuntimeError("请用 syst start 启动服务")
     from observe import RollingSampler

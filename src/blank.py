@@ -1,4 +1,4 @@
-"""Interactive installation to a verified all-zero Linux whole disk."""
+"""仅对两次全盘检查均为零的 Linux 整盘提供交互安装。"""
 from contextlib import contextmanager
 import getpass
 import hashlib
@@ -22,11 +22,13 @@ from workspace import replace_bytes
 
 
 def identity(row):
+    """将设备号与本次接入序号一起绑定，防止更换磁盘后沿用相同盘符。"""
     fields = ("device", "path", "size", "model", "sector", "sequence")
     return hashlib.sha256(json.dumps([row[k] for k in fields]).encode()).hexdigest()
 
 
 def resolve(token):
+    """从新的设备树中查找唯一候选，拒绝已占用、分层或身份不明的设备。"""
     rows = storage.discover(storage.inventory(), reader=lambda row: None)
     matches = [r for r in rows if r.get("install_candidate") and identity(r) == token]
     require(len(matches) == 1, "磁盘已变化或不再符合安装条件，请刷新。")
@@ -36,6 +38,7 @@ def resolve(token):
 
 
 def check_device(fd, row):
+    """核实已打开的文件描述符指向所选块设备，并检查扇区、容量和占用状态。"""
     import fcntl
     info = os.fstat(fd)
     require(stat.S_ISBLK(info.st_mode) and storage.dev_id(info.st_rdev) == row["device"],
@@ -54,6 +57,7 @@ def check_device(fd, row):
 
 @contextmanager
 def exclusive(row, write=False):
+    """独占打开整盘，默认只读；只有最终确认后才允许请求读写句柄。"""
     flags = os.O_EXCL | os.O_NOFOLLOW | (os.O_RDWR if write else os.O_RDONLY)
     fd = os.open(row["path"], flags)
     try:
@@ -64,6 +68,7 @@ def exclusive(row, write=False):
 
 
 def check_zero(fd, size):
+    """按块读取全部字节。遇到非零内容或短读立即停止，不能只检查分区表。"""
     require(size > 0 and os.lseek(fd, 0, os.SEEK_END) == size, "容量不匹配。")
     os.lseek(fd, 0, os.SEEK_SET)
     zero = bytes(4 * 1024**2)
@@ -81,6 +86,7 @@ def check_zero(fd, size):
 
 
 def write_verified(stage, disk, row):
+    """确认盘名后重新验空，在同一独占句柄上写入并回读整盘。中断时磁盘可能仅部分写入。"""
     token = identity(row)
     size = row["size"]
     require(private_file(disk).stat().st_size == size, "系统镜像大小不匹配。")
@@ -90,6 +96,7 @@ def write_verified(stage, disk, row):
     if input(f"  输入 {phrase} 确认写入，回车取消 > ").strip() != phrase:
         print("  已取消，目标盘未写入。")
         return 0
+    # 准备安装镜像期间可能发生换盘，写入前按原标识重新定位并独占设备。
     with exclusive(resolve(token), write=True) as fd:
         check_zero(fd, size)
         check_device(fd, resolve(token))
@@ -111,6 +118,7 @@ def write_verified(stage, disk, row):
 
 
 def run(token, select):
+    """将耗时的安装和试启动放在救援盘上，全部通过后才进入目标盘写入确认。"""
     require(sys.platform == "linux" and platform.machine() == "x86_64"
             and os.geteuid() == 0 and sys.stdin.isatty(), "需要 x86_64 Linux 本地终端授权。")
     os.umask(0o077)

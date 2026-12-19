@@ -1,43 +1,45 @@
-# 核心引擎
+# 安装与源码导航
 
-`__main__.py` 负责终端与 JSON，`host.py` 读取主机信息，`storage.py` 识别设备、保护系统盘并复核候选。
+## 在 openEuler 上安装
 
-`observe.py` 采样本机资源，`offline.py` 分析目标证据。`service.py` 负责本地扫盘、经清单复核的设备评估和本机滚动采样，手选目录由客户端读取。`simulation.py` 负责可选的隔离启动。openEuler 24.03 LTS SP3 使用发行版的 qemu、qemu-img 和 util-linux。普通用户确认后通过 sudo 调用固定路径 `/usr/local/bin/syst`，升级时需同步替换该文件。
-
-`check.py` 负责 Linux 快照，依赖系统提供的 systemctl、GNU df 和 procps 的 ps。`probes.py` 读取进程、整盘、网络及 journalctl 数据，`symptoms.py` 共享日志特征。初筛规则见 `skills/health.py` 和 `skills/triage.py`。
-
-`diagnose.py` 负责本机专项诊断。`bootfiles.py`、`skills/boot.py` 和 `unitfiles.py` 分别负责启动文件定位、引用核对与单元依赖。`history.py` 在 /dev/shm 私有临时目录通过 journalctl 读取日志副本，最多抽查 120 条警告及以上记录。
-
-扩展检测时在 `skills/` 下编写接收采集数据并返回 `Finding` 的函数，在 `skills/__init__.py` 显式注册唯一 ID、名称、模式和证据来源，并补正常、异常、缺证测试。仅打包可信代码，目标盘的脚本和插件不会加载。
-
-以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级前先等安装、迁移和模拟会话结束，再替换程序并运行 `syst restart`。长任务运行中替换 zipapp 会使旧进程无法继续加载模块。
+在仓库根目录执行以下命令。需要 x86_64 Linux、Python 3.11 或更高版本、systemd 和 util-linux。首次安装需要管理员权限，服务默认允许 wheel 组连接。
 
 ```sh
 mkdir -p dist
 python3 -m zipapp src -p '/usr/bin/python3 -I' -o dist/syst
-sudo install -m 0755 dist/syst /usr/local/bin/syst
+sudo install -m 0755 dist/syst /usr/local/bin/syst.next
+sudo mv -f /usr/local/bin/syst.next /usr/local/bin/syst
 sudo install -m 0644 packaging/syst.service /etc/systemd/system/syst.service
 sudo systemctl daemon-reload
+syst --version
 syst start
-syst
+syst scan
 ```
 
-`repair.py` 单独处理实验副本的挂载、手动修改、回滚和启动验证。首次准备实验故障用 tests/repair_lab.py，测试盘的登记、备份和还原预检见 tests/prepare_labdisk.py。
+升级前请结束 1.12.0 及更早版本的长任务。按上面步骤构建后在同目录替换文件，服务已运行时将 `syst start` 改为 `syst restart`。从 1.12.1 起，Linux 进程通过 `/proc/self/fd` 保留启动时的程序包，不能直接覆盖原文件内容。
 
-`simple.py` 把检查结果转换成用户能直接理解的问题描述，原始证据保留在专业模式。
+## 按需准备的依赖
 
-`snapshots.py` 在已锁定的实验副本内保存整盘快照，校验并回滚，独立于 fstab 文件备份。
+| 功能 | 所需工具和条件 |
+|---|---|
+| 本机诊断 | systemctl、journalctl、GNU df、procps 的 ps |
+| 离线识别 | ext 文件系统使用 e2fsprogs 的 debugfs。未挂载 NTFS 可选用 ntfsls |
+| 模拟启动 | QEMU、qemu-img、setpriv，至少 1.5 GiB 可用内存和 3 GiB 救援根分区空间。持久副本和快照另计 |
+| 离线安装 | 另需 openssl、cpio、[已校验的 ISO](../catalog/README.md) 和至少 2 GiB 可用内存。空盘安装至少预留 9 GiB，重装需预留整盘容量加 1 GiB，备份和迁移包另计 |
+| 空盘识别 | lsblk 提供 PTTYPE、LOG-SEC、DISK-SEQ，内核支持 BLKGETDISKSEQ。缺少所需列时不显示空盘入口 |
 
-`labdisk.py` 只操作已登记的 VMware Ubuntu 盘。复核整盘身份与备份，确认后才修改选定的故障配置。
+## 从哪里读代码
 
-`workspace.py` 管理模拟系统的持久副本、检测、故障实验、快照和覆盖。实时采样通过 `simulation.py` 在临时写层启动。
+| 模块 | 实现 |
+|---|---|
+| 交互与服务 | [命令入口](__main__.py) · [用户模式说明](simple.py) · [后台监测](service.py) |
+| 主机与选盘 | [主机信息](host.py) · [块设备](storage.py) · [目录与虚拟磁盘](targets.py) |
+| 运行状态 | [初筛](check.py) · [资源采样](observe.py) · [进程与磁盘](probes.py) · [专项诊断](diagnose.py) |
+| 离线证据 | [离线检查](offline.py) · [引导文件](bootfiles.py) · [服务依赖](unitfiles.py) · [历史日志](history.py) · [日志特征](symptoms.py) |
+| 执行修复 | [方案生成](remedies.py) · [备份、复查与恢复](treatment.py) · [独立副本](repair.py) · [登记盘](labdisk.py) |
+| 模拟系统 | [工作副本](workspace.py) · [隔离启动](simulation.py) · [客机采样](guest.py) · [快照](snapshots.py) · [应用单项修复](selective.py) |
+| 资料与安装 | [操作入口](maintenance.py) · [迁移](migrate.py) · [安装器](installer.py) · [空盘检查](blank.py) |
 
-`remedies.py` 根据现有配置提出修复方案。`treatment.py` 管理备份、确认、复查和失败恢复。`skills/operations.py` 注册操作及适用范围。
+新增只读检查时，在 `skills/` 编写返回 `Finding` 的函数，通过[注册表](skills/__init__.py)声明唯一 ID、运行模式和证据来源，并测试正常、异常和证据不足三种情况。修改系统的操作需在[操作清单](skills/operations.py)中另行注册，明确确认、验证与回滚方式。
 
-`migrate.py` 使用根分区内的用户文件和配置清单生成私有迁移包。`installer.py` 需要 Linux x86_64、QEMU、setpriv、openssl、cpio 和 util-linux。空盘安装使用稀疏镜像，至少预留 9 GiB 安装空间，重装按整盘容量另留 1 GiB。还需备份及迁移包空间和至少 2 GiB 可用内存，安装器只获得校验过的只读 ISO 和新建的虚拟盘。
-
-
-`maintenance.py` 处理选定系统的迁移与重装。模拟环境只交换目录。VMware 登记盘需独立备份、输入盘名确认并回读整盘。
-
-
-`blank.py` 实现专业模式的空盘安装。需要 lsblk 提供 PTTYPE、LOG-SEC、DISK-SEQ，内核支持 BLKGETDISKSEQ。缺少这些列时保留只读扫盘，关闭空盘入口。升级后重启监测服务以刷新设备字段。
+[使用手册](../doc/usage.md) · [VMware 环境](../lab/README.md) · [测试记录](../tests/README.md)

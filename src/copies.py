@@ -1,4 +1,4 @@
-"""Route selected-system actions separately from standalone case management."""
+"""将当前所选系统的维护操作与独立副本管理分开，避免跨目标写入。"""
 import os
 import subprocess
 import sys
@@ -11,6 +11,7 @@ from repair import CASES, private_file, case_path, locked_case, layout
 
 
 def choices(folder, marker):
+    """仅列出名称、目录和标识文件均通过检查的副本或迁移包。"""
     if not folder.exists():
         return []
     migrate.check_dir(folder)
@@ -73,6 +74,7 @@ def run(select, action, token=None):
 
 
 def main(select, section="all", token=None):
+    """按入口保留选盘令牌，提权后仍须在维护流程内重新核实目标。"""
     if section not in ("all", "transfer", "install", "report") or (
             (section != "all") != bool(token)):
         raise ValueError("请重新选择系统")

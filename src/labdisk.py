@@ -1,4 +1,4 @@
-"""Opt-in VMware lab only. No disk restore or arbitrary device arguments."""
+"""仅操作已登记的 VMware 实验盘，设备位置、分区标识及整盘备份需独立核对。"""
 from contextlib import contextmanager
 import argparse
 import base64
@@ -29,6 +29,7 @@ def require(ok, message):
 
 
 def registration():
+    """从管理员控制的私有目录加载登记记录，普通设备不能仅凭路径参与实验。"""
     for path in (LAB.parent, LAB):
         info = path.lstat()
         require(stat.S_ISDIR(info.st_mode) and not info.st_uid and not info.st_mode & 0o022,
@@ -44,6 +45,7 @@ def registration():
 
 
 def inspect_target(binding, token, *, installed=False):
+    """用本次选择、控制器位置和分区清单交叉验证。新装系统不沿用旧的独立启动分区。"""
     rows = discover(inventory())
     roots = [r for r in rows if r.get("uuid") == binding["uuid"]]
     require(len(roots) == 1, "测试盘缺失或重复")
@@ -66,6 +68,7 @@ def inspect_target(binding, token, *, installed=False):
 
 @contextmanager
 def partition(row, write=False):
+    """按已核对的设备号挂载 ext4，挂载后再确认实际文件系统确属所选设备。"""
     path = Path(tempfile.mkdtemp(dir=LAB))
     try:
         dev = Path(row["path"]).lstat()
@@ -95,6 +98,7 @@ def original_config(binding):
 
 
 def verified_backup(binding, root, quiet=False):
+    """对照原登记记录检查备份身份、整盘摘要和启动配置，避免把错误副本当作恢复来源。"""
     raw, rows, saved = layout(LAB)
     require(raw.stat().st_size == binding["size"] and saved["uuid"] == root["uuid"]
             and saved["partuuid"].lower() == root["partuuid"].lower(), "备份身份不符")
@@ -175,6 +179,7 @@ def config_change(case, original, before, inject):
 
 
 def config_task(binding, token, root, case, action):
+    """注入或撤销一次非启动配置实验，撤销时不得覆盖注入后出现的其他改动。"""
     inject = action == "inject"
     with partition(root) as path:
         before = case.file(path).read_bytes()
@@ -221,6 +226,7 @@ def select_fault():
 
 
 def independent(binding, token, root, rows, guided):
+    """根据现场证据执行通用修复，只有启动挂载修复才追加隔离启动检查。"""
     from treatment import has_kernel, run
 
     def kernel(row):
@@ -243,6 +249,7 @@ def independent(binding, token, root, rows, guided):
 
 
 def perform(binding, token, action, key="boot"):
+    """区分按现场证据修复与按注入记录撤销。已变化的实验配置不得直接还原。"""
     root, boot, rows = inspect_target(binding, token)
     if action in ("guided", "repair"):
         return independent(binding, token, root, rows, action == "guided")
@@ -298,6 +305,7 @@ def perform(binding, token, action, key="boot"):
 
 
 def verify(root, data, guided=False):
+    """将启动检查中断、进入登录界面和仍有启动异常分别写入审计记录。"""
     print("  已恢复设置，正在检查能否启动。" if guided else "  正在测试启动…", flush=True)
     try:
         ok = startup(root, quiet=guided)

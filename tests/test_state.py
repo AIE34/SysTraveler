@@ -231,6 +231,15 @@ class SelectionTests(unittest.TestCase):
         self.assertLess(text.index("本次检查"), text.index("历史记录"))
         self.assertNotIn("以前", text)
 
+    def test_brand_only_on_mode_selection(self):
+        with (patch("builtins.input", return_value="0"),
+              patch.object(cli, "COLOR", False),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            self.assertEqual(cli.start_menu(None), 0)
+            cli.page("用户模式")
+            self.assertEqual(out.getvalue().count(">_ SysTraveler"), 1)
+            self.assertIn("系统旅人   /   用户模式", out.getvalue())
+
     def test_actions_follow_selection(self):
         with (patch.object(cli.sys, "platform", "linux"),
               patch.object(cli, "open_case") as enter,

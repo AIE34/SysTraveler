@@ -1,4 +1,4 @@
-"""Interpret native Linux observations without executing target code."""
+"""将本机 Linux 状态转换为服务、存储、进程与资源等待方面的检测结果。"""
 from .core import Finding, Skill
 
 
@@ -27,6 +27,7 @@ def units(facts):
 
 
 def space(facts):
+    """分别核对容量和 inode 的使用情况，指标缺失时不假设仍有余量。"""
     rows = facts.get("mounts")
     if not rows:
         return Finding("unknown", "无法读取本地挂载点", [], "核对 df 和文件系统状态")
@@ -62,6 +63,7 @@ def blocked(facts):
 
 
 def stalls(facts):
+    """判断近期是否存在资源等待。等待比例描述任务受阻时间，不等于资源利用率。"""
     values = {name: facts[name] for name in ("cpu", "memory", "io") if name in facts}
     summary = "  ".join(f"{name} {val:.2f}%" for name, val in values.items())
     if any(val >= 10 for val in values.values()):

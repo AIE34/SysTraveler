@@ -1,4 +1,4 @@
-"""Plan, confirm and revalidate one change against a locked offline target."""
+"""为锁定的离线系统生成单项修复方案，执行确认、备份、复查及必要的恢复。"""
 from dataclasses import dataclass
 import os
 import re
@@ -14,6 +14,7 @@ from repair import (atomic, audit, candidate_rows, diagnose, digest, mounted, pl
 
 @dataclass(frozen=True)
 class Proposal:
+    """同时保留目标身份和修改前后字节，确认后可重新计算并比对完整方案。"""
     key: str
     before: bytes
     after: bytes
@@ -25,6 +26,7 @@ def target_id(root):
 
 
 def boot_change(data, rows, root, kernel):
+    """仅当根分区匹配、启动分区候选唯一且确有内核时，才提出修改启动引用。"""
     report = diagnose(data, rows, root)
     if not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence):
         return None
@@ -39,6 +41,7 @@ def boot_change(data, rows, root, kernel):
 
 
 def evaluate(rule, path, rows, root, kernel):
+    """返回可执行方案、无须修复的 False，或证据不足的 None。三者不能混用。"""
     try:
         data = rule.file(path).read_bytes()
         text = data.decode()
@@ -52,6 +55,7 @@ def evaluate(rule, path, rows, root, kernel):
             fixed = propose(rule.key, text, read)
             if fixed is False:
                 return False
+            # 修复后的内容必须明确通过同一规则。无法判断时也要放弃方案。
             if not fixed or propose(rule.key, fixed, read) is not False:
                 return None
             after = fixed.encode()
@@ -63,6 +67,7 @@ def evaluate(rule, path, rows, root, kernel):
 
 
 def persist(folder, item):
+    """按原文摘要保存修改前的文件，复用已有备份时仍需逐字节验证。"""
     backup = folder / (digest(item.before) + ".before")
     if not backup.exists():
         with backup.open("xb") as out:
@@ -76,6 +81,7 @@ def persist(folder, item):
 
 
 def execute(folder, item, rows, root, access, kernel, approve, recheck):
+    """只执行重新核对后与用户确认内容相同的单项方案。复查失败时尝试恢复并回读。"""
     rule = INDEX[item.key]
     if item.target != target_id(root):
         raise ValueError("修复目标已变化")
@@ -85,6 +91,7 @@ def execute(folder, item, rows, root, access, kernel, approve, recheck):
         return False
     recheck()
     with access(False) as path:
+        # 等待用户确认期间文件可能已变化，重新生成的方案必须与预览完全一致。
         if evaluate(rule, path, rows, root, kernel) != item:
             raise ValueError("证据已变化，请重新检测")
     backup = persist(folder, item)
@@ -99,6 +106,7 @@ def execute(folder, item, rows, root, access, kernel, approve, recheck):
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         recheck()
         with access(True) as path:
+            # 仅当文件仍是本次写入的内容时才回退，避免覆盖并发修改。
             atomic(rule.file(path), item.after, item.before)
         with access(False) as path:
             if rule.file(path).read_bytes() != item.before:
@@ -120,7 +128,7 @@ def confirm(item, guided):
         print("  建议 · " + rule.explanation)
     for a, b in zip(item.before.splitlines(), item.after.splitlines()):
         if a != b:
-            # Never print arbitrary original lines, which may contain credentials.
+            # 原配置行可能含凭据，预览只展示允许公开的字段。
             if not guided and item.key != "clock":
                 print("  修改后", ascii(b.decode().split("#")[0])[:160])
             break
@@ -130,6 +138,7 @@ def confirm(item, guided):
 
 def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False,
         mode="registered", selected=None):
+    """先只读列出候选，预览模式不写入。一次最多确认执行一项，避免后续方案依赖旧证据。"""
     available = []
     with access(False) as path:
         for rule in RULES:
@@ -171,6 +180,7 @@ def has_kernel(path):
 
 
 def on_copy(folder, disk, rows, root, preview=False, mode="copy", selected=None):
+    """将副本挂载与分区复核封装为操作，复用登记盘相同的修复判断。"""
     from repair import layout
     def kernel(row):
         with mounted(disk, row) as path:

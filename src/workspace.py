@@ -1,4 +1,4 @@
-"""Persistent simulation disk for the registered Ubuntu lab."""
+"""管理登记盘的持久模拟副本，只有明确选择覆盖时才写回整盘。"""
 import hashlib
 import os
 import shutil
@@ -20,6 +20,7 @@ BLOCK = 2**20
 
 
 def read_disk(fd, size, dest=None):
+    """从盘首读取指定容量并计算摘要，复制时可以跳过全零块的实际分配。"""
     os.lseek(fd, 0, os.SEEK_SET)
     check = hashlib.sha256()
     remaining = size
@@ -42,6 +43,7 @@ def read_disk(fd, size, dest=None):
 
 
 def clone(fd, size, path, expected=None):
+    """将源盘复制到新文件并回读校验，提供预期摘要时同时检查原盘有无变化。"""
     lab.require(shutil.disk_usage(path.parent).free > size + 512 * BLOCK, "空间不足")
     with path.open("xb") as out:
         value = read_disk(fd, size, out)
@@ -52,6 +54,7 @@ def clone(fd, size, path, expected=None):
 
 
 def prepare(home, row):
+    """首次进入时从原盘创建副本并保存来源摘要，之后沿用工作盘上的修复进度。"""
     work = home / "simulation"
     if not work.exists():
         print("  首次使用，正在复制原盘…", flush=True)
@@ -87,6 +90,7 @@ def scan(disk, rows, root):
 
 
 def inject(work, disk, rows, root):
+    """在模拟副本中构造一项故障，保存修改前内容并重新检测。"""
     report = scan(disk, rows, root)
     lab.require(not report["config_faults"] and not report["risks"], "请先修复当前故障")
     key = lab.select_fault()
@@ -125,10 +129,12 @@ def inject(work, disk, rows, root):
 
 
 def replace_bytes(fd, disk, size, expected, *, empty=False):
+    """覆盖前核对镜像，写完同步并回读整盘。仅调用方已验证全盘为零时可传 empty=True。"""
     lab.require(disk.stat().st_size == size and fingerprint(disk) == expected, "副本已变化")
     os.lseek(fd, 0, os.SEEK_SET)
     with disk.open("rb") as src:
         remaining = size
+        # 跳过写入不会清除旧数据，只有已确认全零的目标盘才能跳过零块。
         zero = bytes(BLOCK) if empty else None
         while remaining:
             block = src.read(min(BLOCK, remaining))
@@ -148,6 +154,7 @@ def replace_bytes(fd, disk, size, expected, *, empty=False):
 
 
 def publish(work, binding, token, disk, rows, root):
+    """先备份并确认原盘未偏离副本创建时的状态，再覆盖整盘。写入中断需用备份人工恢复。"""
     row, _, _ = lab.inspect_target(binding, token)
     source = private_file(work / "source.sha256").read_text().strip()
     report = scan(disk, rows, root)
@@ -197,6 +204,7 @@ def publish(work, binding, token, disk, rows, root):
 
 
 def enter(row, token, select_item):
+    """锁定工作区并在每轮操作前重读布局。重装改变分区身份后禁止将新布局写回原盘。"""
     os.umask(0o077)
     try:
         binding = lab.registration()

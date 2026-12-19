@@ -1,4 +1,4 @@
-"""Collect only numeric guest metrics from a disposable systemd copy."""
+"""从一次性系统副本中的采样服务读取数值，避免把救援机负载当作客机负载。"""
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
@@ -33,6 +33,7 @@ done
 
 
 def parse(raw, token):
+    """按本次会话标识和数值范围筛选串口数据，结果仅作诊断线索。"""
     matches = re.findall(b"SYST_" + token.encode() + rb":(\d{1,3}):(\d{1,3}):(\d{1,7}):(\d{1,6}):END", raw)
     if matches:
         cpu, mem, processes, failed = map(int, matches[-1])
@@ -41,6 +42,7 @@ def parse(raw, token):
 
 
 def setup(root, token):
+    """仅在临时副本中放置采样服务，逐级检查路径且不覆盖已有文件。"""
     path = root
     for part in ("etc", "systemd", "system", "multi-user.target.wants"):
         path = path / part
@@ -54,6 +56,7 @@ def setup(root, token):
 
 @contextmanager
 def temporary(disk, root):
+    """为采样单独复制工作盘，退出时一并清理服务和客机临时文件。"""
     from repair import mounted
     if shutil.disk_usage(disk.parent).free < disk.stat().st_size + 3 * 2**30:
         raise ValueError("需要额外一份整盘空间和 3 GiB 临时空间")
@@ -69,6 +72,7 @@ def temporary(disk, root):
 
 
 def sample(disk, root):
+    """准备临时服务失败时退回虚拟机进程指标，避免把两种口径混用。"""
     from simulation import sample as launch
     with ExitStack() as cleanup:
         try:

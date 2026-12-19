@@ -1,4 +1,4 @@
-"""Offline repair proposals from current evidence only. No injection metadata."""
+"""根据当前配置和目标系统线索提出修复建议，不依赖故障注入历史。"""
 from dataclasses import dataclass
 import codecs
 import re
@@ -53,6 +53,7 @@ def hostname(value, read):
 
 
 def archive(text, pos, read):
+    """核对软件源和发行版线索，不能确认适用的仓库时不猜测替换地址。"""
     release = read("usr/lib/os-release") or read("etc/os-release") or ""
     values = dict(re.findall(r'^(ID|VERSION_CODENAME)=["\x27]?([a-z0-9]+)["\x27]?[ \t]*$', release, re.M))
     code = values.get("VERSION_CODENAME")
@@ -75,7 +76,7 @@ def archive(text, pos, read):
 
 
 def replacement(key, value, text, pos, read):
-    """False means no proven defect. None means unsafe to propose a fix."""
+    """按字段和上下文判断是否需要替换，保留已有的合法配置。"""
     if key == "hostname":
         if HOST.fullmatch(value) or "?" in value or "/" in value or "=" in value:
             return False
@@ -123,7 +124,7 @@ def replacement(key, value, text, pos, read):
 
 
 def propose(key, text, read):
-    """Return False, None or a complete updated configuration."""
+    """仅在可以唯一定位修改位置时返回完整新配置。False 表示无须改动，None 表示无法安全判断。"""
     if not text:
         return False
     if "\x00" in text or "\ufffd" in text or len(text) > 65536 or any(
@@ -156,6 +157,7 @@ def propose(key, text, read):
 
 
 def inspect(read):
+    """收集异常项供初筛展示，写入前还需重新读取文件并生成方案。"""
     findings = []
     for rule in RULES[1:]:
         try:

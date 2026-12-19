@@ -1,4 +1,4 @@
-"""Recompute a verified repair on the registered disk. Never replay file bytes."""
+"""在登记盘上重算单项修复方案，不直接把模拟系统的文件复制到原盘。"""
 from reports import history
 from remedies import INDEX
 from repair import digest, mounted
@@ -8,6 +8,7 @@ from treatment import evaluate, has_kernel
 
 
 def eligible(folder, simulated, original, rows, root, kernel):
+    """对照最近的成功记录，要求副本现状及原盘重算的修改前后摘要均与记录一致。"""
     found = {}
     for event in reversed(history(folder)):
         skill = event.get("skill", "")
@@ -28,6 +29,7 @@ def eligible(folder, simulated, original, rows, root, kernel):
 
 
 def apply_one(ctx):
+    """用户选定方案后再次核对原盘、工作副本和备份，启动配置修复后追加试启动。"""
     import labdisk as lab
     root, _, rows = lab.inspect_target(ctx.binding, ctx.token)
 

@@ -1,7 +1,10 @@
+"""根据短时间窗口筛选可疑进程、磁盘、网络和内核事件，供专项诊断追查。"""
+
 from .core import Finding, Skill
 
 
 def processes(facts):
+    """CPU 和常驻内存分别排序，两个峰值可能来自不同进程。"""
     window = facts.get("processes")
     if not window:
         return Finding("unknown", "缺少连续的进程计数", [])
@@ -14,6 +17,7 @@ def processes(facts):
 
 
 def disks(facts):
+    """短窗口内的繁忙或高延迟仅作线索，不能仅凭这一项判定硬盘损坏。"""
     window = facts.get("disks")
     if not window:
         return Finding("unknown", "缺少连续整盘计数", [])
@@ -30,6 +34,7 @@ def disks(facts):
 
 
 def network(facts):
+    """仅依据本机配置判断。缺少路由也可能是有意隔离，不能等同于联网失败。"""
     info = facts.get("network")
     if not info:
         return Finding("unknown", "缺少网络配置", [])

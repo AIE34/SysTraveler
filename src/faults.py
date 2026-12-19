@@ -1,4 +1,4 @@
-"""Fixed, reversible Ubuntu configuration exercises and read-only checks."""
+"""在受控实验中构造可撤销的配置故障，故障样本不参与通用修复决策。"""
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -20,6 +20,7 @@ class Fault:
         return bool(re.search(self.broken, text, re.M))
 
     def inject(self, data):
+        """在原始内容上构造实验数据，注入条件不满足时拒绝修改。"""
         text = data.decode("utf8")
         if self.detects(text) or len(re.findall(self.healthy, text, re.M)) != 1:
             raise ValueError("配置不适用")
@@ -29,6 +30,7 @@ class Fault:
         return changed.encode("utf8")
 
     def file(self, root):
+        """逐层检查目标配置路径，避免通过链接将实验写入其他文件。"""
         from repair import private_file
         parts = Path(self.path).parts
         path = root

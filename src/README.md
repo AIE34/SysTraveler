@@ -10,7 +10,7 @@
 
 扩展检测时在 `skills/` 下编写接收采集数据并返回 `Finding` 的函数，在 `skills/__init__.py` 显式注册唯一 ID、名称、模式和证据来源，并补正常、异常、缺证测试。仅打包可信代码，目标盘的脚本和插件不会加载。
 
-以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级后运行 `syst restart`。
+以下为 openEuler 管理员首次安装步骤，默认允许 wheel 组连接。升级前先等安装、迁移和模拟会话结束，再替换程序并运行 `syst restart`。长任务运行中替换 zipapp 会使旧进程无法继续加载模块。
 
 ```sh
 mkdir -p dist
@@ -34,7 +34,10 @@ syst
 
 `remedies.py` 根据现有配置提出修复方案。`treatment.py` 管理备份、确认、复查和失败恢复。`skills/operations.py` 注册操作及适用范围。
 
-`migrate.py` 使用根分区内的用户文件和配置清单生成私有迁移包。`installer.py` 需要 Linux x86_64、QEMU、setpriv、openssl、cpio 和 util-linux。预留目标盘容量加 1 GiB 安装空间、备份及迁移包空间和至少 2 GiB 可用内存，安装器只获得校验过的只读 ISO 和新建的虚拟盘。
+`migrate.py` 使用根分区内的用户文件和配置清单生成私有迁移包。`installer.py` 需要 Linux x86_64、QEMU、setpriv、openssl、cpio 和 util-linux。空盘安装使用稀疏镜像，至少预留 9 GiB 安装空间，重装按整盘容量另留 1 GiB。还需备份及迁移包空间和至少 2 GiB 可用内存，安装器只获得校验过的只读 ISO 和新建的虚拟盘。
 
 
 `maintenance.py` 处理选定系统的迁移与重装。模拟环境只交换目录。VMware 登记盘需独立备份、输入盘名确认并回读整盘。
+
+
+`blank.py` 实现专业模式的空盘安装。需要 lsblk 提供 PTTYPE、LOG-SEC、DISK-SEQ，内核支持 BLKGETDISKSEQ。缺少这些列时保留只读扫盘，关闭空盘入口。升级后重启监测服务以刷新设备字段。

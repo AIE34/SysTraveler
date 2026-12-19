@@ -37,3 +37,8 @@ sudo unshare -m python3 -I tests/prepare_labdisk.py <根分区> <根文件系统
 按 [介质清单](../catalog/README.md) 准备 ISO。执行 `sudo unshare -m python3 -I tests/install_image.py`，全程使用临时虚拟盘。先离线安装并验证串口登录，再构造含测试文档的旧系统副本，验证交换后旧盘摘要不变，随后恢复文件并重挂复核。此脚本不会使用现有实验副本作为覆盖目标。
 
 `sudo unshare -m python3 -I tests/maintenance_image.py` 使用临时 GPT 镜像验证模拟系统交换、资料导入和重入。该测试替代了安装器与启动检查，实际安装由 `tests/install_image.py` 单独验证。测试均不写已登记原盘。
+
+
+## 空盘安装实验
+
+`sudo unshare -m python3 -I tests/blank_image.py` 只写入本次创建的临时 loop 设备。默认用 64 MiB 测试数据验证写入和回读。可依次传入 syst 包路径和已验证的 Debian 镜像目录，追加写入后的隔离启动验证。测试仅替代设备候选匹配和输入确认，正式菜单不接受 loop 设备。

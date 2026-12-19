@@ -93,7 +93,7 @@ def store():
     migrate.check_dir(folder.parent)
     folder.mkdir(exist_ok=True, mode=0o700)
     migrate.check_dir(folder)
-    require(folder.stat().st_dev == lab.LAB.stat().st_dev, "迁移包必须放在救援盘上")
+    require(folder.stat().st_dev == folder.parent.stat().st_dev, "迁移包必须放在救援盘上")
     return folder
 
 
@@ -214,6 +214,26 @@ def commit_disk(binding, token, stage, original):
     return 11
 
 
+def build_system(select, stage, iso, password, size, bundle=None):
+    installer.install(iso, stage, password, size)
+    uuid = installer.check_boot(stage)
+    disk, rows, root = layout(stage)
+    require(root["uuid"] == uuid and disk.stat().st_size == size, "新系统身份异常")
+    with locked_case(store()):
+        options = bundles()
+        if bundle:
+            options.sort(key=lambda pair: pair[1] != bundle.name)
+        if options:
+            name = select("导入到新系统（0 跳过）", options)
+            if name:
+                print("  仅写入新目录，旧配置不会自动启用。")
+                import_data(stage, lambda write: mounted(disk, root, write),
+                            store() / migrate.safe_name(name), select, new=True)
+                require(installer.check_boot(stage) == uuid, "导入后启动验证失败")
+    audit(stage, "verified", installer.SHA512.encode(), uuid.encode())
+    return disk, rows, root
+
+
 def reinstall(select, folder, binding, access, token=None):
     require(sys.stdin.isatty(), "请在终端确认安装")
     real = token is not None
@@ -259,22 +279,7 @@ def reinstall(select, folder, binding, access, token=None):
     if real:
         original = backup(binding, token, stage)
         require(shutil.disk_usage(stage).free >= size + 2**30, "已备份，剩余安装空间不足")
-    installer.install(iso, stage, password, size)
-    uuid = installer.check_boot(stage)
-    disk, rows, root = layout(stage)
-    require(root["uuid"] == uuid and disk.stat().st_size == size, "新系统身份异常")
-    with locked_case(store()):
-        options = bundles()
-        if bundle:
-            options.sort(key=lambda pair: pair[1] != bundle.name)
-        if options:
-            name = select("导入到新系统（0 跳过）", options)
-            if name:
-                print("  仅写入新目录，旧配置不会自动启用。")
-                import_data(stage, lambda write: mounted(disk, root, write),
-                            store() / migrate.safe_name(name), select, new=True)
-                require(installer.check_boot(stage) == uuid, "导入后启动验证失败")
-    audit(stage, "verified", installer.SHA512.encode(), uuid.encode())
+    disk, rows, root = build_system(select, stage, iso, password, size, bundle)
     if real:
         return commit_disk(binding, token, stage, original)
     record(stage, binding, rows, root)

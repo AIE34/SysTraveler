@@ -1,6 +1,7 @@
 """Inventory and read-only Linux root discovery. Never mount or run target code."""
 import json
 import os
+import re
 import select
 import shutil
 import stat
@@ -18,9 +19,12 @@ COLUMNS = "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,PARTUUID,LABEL,PARTLABEL,MOUNTPOINTS,
 
 
 def inventory():
-    proc = subprocess.run(["/usr/bin/lsblk", "-Jb", "-o", COLUMNS],
-                          capture_output=True, timeout=12, check=True)
-    return json.loads(proc.stdout)["blockdevices"]
+    for columns in (COLUMNS + ",PTTYPE,LOG-SEC,DISK-SEQ", COLUMNS):
+        proc = subprocess.run(["/usr/bin/lsblk", "-Jb", "-o", columns],
+                              capture_output=True, timeout=12)
+        if not proc.returncode:
+            return json.loads(proc.stdout)["blockdevices"]
+    proc.check_returncode()
 
 
 def debug_read(device, request, *, log_tail=False, binary_data=False):
@@ -149,10 +153,23 @@ def flatten(node, disk, depth=0):
         "partuuid": node.get("partuuid") or "", "ro": bool(node.get("ro")),
         "label": node.get("label") or "", "partlabel": node.get("partlabel") or "",
         "mounts": [x for x in node.get("mountpoints", []) if x],
+        "pttype": node.get("pttype"), "sector": node.get("log-sec"),
+        "sequence": node.get("disk-seq"),
         "leaf": not node.get("children"), "os": None, "selectable": False,
     }
     for child in node.get("children", []):
         yield from flatten(child, disk, depth + 1)
+
+
+def empty_candidate(row):
+    """A hint for the menu, never permission to write."""
+    return (row["type"] == "disk" and row["depth"] == 0 and row["leaf"]
+            and row["path"] == row["disk"] and row["size"] >= 8 * 2**30
+            and row["size"] % 512 == 0 and row["sector"] == 512
+            and type(row["sequence"]) is int and row["sequence"] > 0
+            and not any(row[k] for k in ("ro", "mounts", "fs", "uuid", "partuuid",
+                                          "label", "partlabel", "pttype", "protected"))
+            and bool(re.fullmatch(r"/dev/(?:(?:sd|vd|xvd)[a-z]+|nvme[0-9]+n[0-9]+)", row["path"])))
 
 
 def discover(tree, reader=probe):
@@ -175,6 +192,9 @@ def discover(tree, reader=probe):
             status = "仅展示 · 分层设备或容器"
         elif r.get("conflict"):
             status = "暂停 · 标识重复"
+        elif empty_candidate(r):
+            r["install_candidate"] = True
+            status = "待验空盘 · 可选安装"
         elif not r["fs"]:
             status = "未识别文件系统"
         elif r["fs"].lower() in ("bitlocker", "bitlocker2"):

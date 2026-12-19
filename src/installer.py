@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 SHA512 = ("ce0eeee7b51fdcdbed1e5116668c1fee27e528767bdf488e5f115a67b225e5df"
           "d0afca1d456aaa9408ceb6b8527521ff7b6b5d62fdbe6f8c5faaf8df56a96292")
@@ -71,7 +72,7 @@ def install(iso, folder, password, size=8 * 2**30):
         raise ValueError("需要 x86_64 和至少 2 GiB 可用内存")
     if size < 8 * 2**30 or size % 512:
         raise ValueError("需要至少 8 GiB 的整盘空间")
-    if not QEMU or shutil.disk_usage(folder).free < size + 2**30:
+    if not QEMU or shutil.disk_usage(folder).free < min(size, 8 * 2**30) + 2**30:
         raise ValueError("需要 QEMU 和足够的安装空间")
     validate_password(password)
     hashed = subprocess.check_output(["openssl", "passwd", "-6", "-stdin"],
@@ -111,9 +112,28 @@ def install(iso, folder, password, size=8 * 2**30):
                     "-device", "virtio-blk-pci,drive=target",
                     "-drive", "file=/dev/fdset/2,format=raw,media=cdrom,readonly=on,if=ide"]
             print("  安装 Debian 到独立虚拟盘，进度见", log.name, flush=True)
-            subprocess.run(args, pass_fds=tuple(f.fileno() for f in (disk, cd, kernel, initrd)),
-                           user=account.pw_uid, group=account.pw_gid, extra_groups=[], cwd="/",
-                           stdin=subprocess.DEVNULL, stdout=log, stderr=log, timeout=3600, check=True)
+            with subprocess.Popen(args, pass_fds=tuple(f.fileno() for f in (disk, cd, kernel, initrd)),
+                                  user=account.pw_uid, group=account.pw_gid, extra_groups=[], cwd="/",
+                                  stdin=subprocess.DEVNULL, stdout=log, stderr=log) as proc:
+                started = time.monotonic()
+                deadline = started + 3600
+                update = started + 60
+                try:
+                    while proc.poll() is None:
+                        if time.monotonic() > deadline:
+                            raise ValueError("安装超时")
+                        if shutil.disk_usage(folder).free < 3 * 2**30:
+                            raise ValueError("救援盘剩余空间不足，已停止安装")
+                        now = time.monotonic()
+                        if now >= update:
+                            print(f"  正在安装 · 已用 {int((now - started) / 60)} 分钟", flush=True)
+                            update = now + 60
+                        time.sleep(1)
+                    if proc.returncode:
+                        raise ValueError("安装未完成，请检查安装日志")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
             os.fsync(disk.fileno())
 
 
@@ -135,7 +155,6 @@ def root_uuid(folder):
 
 def check_boot(folder):
     import base64
-    import time
     from repair import layout, mounted
     from simulation import layer, machine, Monitor, accelerator
     from offline import directory_text

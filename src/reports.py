@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-LABELS = {"migration-import": "数据导入并校验", "migration-export": "数据导出并校验",
+LABELS = {"blank-install-ok": "空盘安装已回读校验，待启动验证",
+          "migration-import": "数据导入并校验", "migration-export": "数据导出并校验",
           "install-ok": "重装整盘回读通过，等待原机启动验证",
           "repair-verified": "配置复查通过", "repair-restored": "已撤销修改",
           "login": "模拟启动到登录界面", "verified": "启动验证通过", "emergency": "启动异常",

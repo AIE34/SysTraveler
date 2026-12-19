@@ -17,7 +17,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.11.4"
+VERSION = "1.12.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -112,6 +112,10 @@ def show_disks(report):
             print(f"  [{row['number']}]", badge, paint(row["name"], color), clean(row["path"]))
             continue
         if "device" in row:
+            if row.get("install_candidate"):
+                print(f"  [{row['number']}]", paint("[待验空盘]", "36"), clean(row["path"]),
+                      gib(row["size"]), clean(row["model"]), "· 选择后检查")
+                continue
             indent = "  " * row["depth"]
             branch = "↳ " if row["depth"] else ""
             print("  " + indent + paint(f"[{row['number']}]", color),
@@ -127,7 +131,7 @@ def show_disks(report):
               clean(row.get("name") or (row["os"] or {}).get("name", "")))
     for note in report["notes"]:
         print(paint("  " + note, "33"))
-    if not any(r["selectable"] or is_current(r) for r in rows):
+    if not any(r["selectable"] or is_current(r) or r.get("install_candidate") for r in rows):
         print("\n  未找到可用系统。")
     if os.name != "nt":
         print("  仅显示本机可见的设备。")
@@ -775,7 +779,7 @@ def interactive(search):
         while True:
             if sys.platform == "linux":
                 print("  [C] 资料与独立副本")
-            print("\n  [编号] 选择系统盘   [M] 手选   [S] 搜索   [R] 刷新\n  [0] 返回   [Q] 退出")
+            print("\n  [编号] 选择磁盘   [M] 手选   [S] 搜索   [R] 刷新\n  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip()
             if key.lower() == "q":
                 return 0
@@ -797,6 +801,11 @@ def interactive(search):
                     continue
             try:
                 row = system_root(choose(key, report), report)
+                if row.get("install_candidate"):
+                    from blank import start
+                    if start(row, select_item) == 11:
+                        return 0
+                    break
                 show_target(row)
                 if not row["selectable"] and not is_current(row):
                     continue
@@ -805,12 +814,15 @@ def interactive(search):
                 if detection(lock_target(row)) == "q":
                     return 0
                 break
-            except (OSError, ValueError, RuntimeError) as exc:
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 print(paint("  " + str(exc), "33"))
                 continue
 
 
 def main():
+    if sys.argv[1:2] == ["--blank-install"] and len(sys.argv) == 3:
+        from blank import run
+        return run(sys.argv[2], select_item)
     if sys.argv[1:2] == ["copies"] and len(sys.argv) <= 4:
         from copies import main as copies_main
         return copies_main(select_item, *sys.argv[2:])

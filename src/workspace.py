@@ -124,14 +124,19 @@ def inject(work, disk, rows, root):
     scan(disk, rows, root)
 
 
-def replace_bytes(fd, disk, size, expected):
+def replace_bytes(fd, disk, size, expected, *, empty=False):
     lab.require(disk.stat().st_size == size and fingerprint(disk) == expected, "副本已变化")
     os.lseek(fd, 0, os.SEEK_SET)
     with disk.open("rb") as src:
         remaining = size
+        zero = bytes(BLOCK) if empty else None
         while remaining:
             block = src.read(min(BLOCK, remaining))
             lab.require(block, "副本读取失败")
+            if block == zero:
+                os.lseek(fd, len(block), os.SEEK_CUR)
+                remaining -= len(block)
+                continue
             view = memoryview(block)
             while view:
                 count = os.write(fd, view)

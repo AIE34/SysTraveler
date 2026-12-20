@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "1.12.1"
+VERSION = "2.0.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -281,7 +281,24 @@ def read_offline(row, unit=None):
     return client_devices(row, unit=unit) if "device" in row else assess(row, [], unit)
 
 
-def offline_report(result, machine=False, brief=False):
+def show_knowledge(knowledge, brief):
+    if knowledge["status"] == "unavailable":
+        field("本地案例", "检索不可用，已保留原始诊断")
+    for case in knowledge["cases"][:1 if brief else None]:
+        lines = "、".join(map(str, case["lines"]))
+        field("可能原因", " 或 ".join(case["causes"]))
+        field("建议核对", case["check"])
+        if not brief:
+            field("依据", "fstab.references" + (" 第 " + lines + " 行" if lines else ""))
+            field("本地案例", case["case"])
+            for event in case["history"]:
+                field("历史线索", event["signal"] + " · " + event["check"])
+
+
+def offline_report(result, machine=False, brief=False, baseline=False):
+    if not baseline:
+        from knowledge import enrich
+        result = enrich(result)
     if machine:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
@@ -290,6 +307,8 @@ def offline_report(result, machine=False, brief=False):
     field("目标", result["target"])
     if brief:
         initial(result, False)
+        if not baseline:
+            show_knowledge(result["knowledge"], True)
         return
     field("检查时间", result["checked"])
     field("判断", result["assessment"])
@@ -298,6 +317,8 @@ def offline_report(result, machine=False, brief=False):
     for key, value in result["filesystem"].items():
         field(key, str(value))
     show_findings(result)
+    if not baseline:
+        show_knowledge(result["knowledge"], False)
     for check in result["mount_checks"]:
         label = "未核验" if check.get("status") == "unknown" else "未匹配"
         field(f"fstab L{check['line']}", f"{check['mount']}  {check.get('reference', '')} → "
@@ -727,7 +748,10 @@ def user_check(row):
             from labdisk import main as lab_main
             if lab_main(["guided", identity(target)]) == 0:
                 return ""
-    return summary(report)
+    from knowledge import enrich
+    cases = enrich(report)["knowledge"]["cases"]
+    message = summary(report)
+    return message + ("\n  " + cases[0]["plain"] if cases else "")
 
 
 def page(title, *, brand=False):
@@ -863,6 +887,7 @@ def main():
     parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
+    parser.add_argument("--baseline", action="store_true", help="assess 仅输出脚本诊断，跳过本地案例检索")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
     parser.add_argument("--check-tls", metavar="HOST", help="显式测试指定主机的 TLS 443 连通性")
     parser.add_argument("--search", metavar="DIR", action="append", help="指定虚拟机搜索目录，可重复")
@@ -873,6 +898,8 @@ def main():
     focus.add_argument("--unit", help="本机或离线 systemd 单元全名")
     focus.add_argument("--pid", type=int, help="本机专项诊断的进程号")
     args = parser.parse_args()
+    if args.baseline and args.page != "assess":
+        parser.error("--baseline 仅适用于 assess")
     focused = args.unit is not None or args.pid is not None
     if focused and args.page != "diagnose":
         parser.error("--unit 与 --pid 仅用于 diagnose")
@@ -932,7 +959,7 @@ def main():
         else:
             if not args.target or args.target.isdecimal():
                 parser.error("assess 需要 --target 指定根分区或离线系统目录")
-            offline_report(read_offline(confirm(choose(args.target, scan([])))), args.json)
+            offline_report(read_offline(confirm(choose(args.target, scan([])))), args.json, baseline=args.baseline)
         return 0
     if args.serve:
         return serve()

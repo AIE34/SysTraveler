@@ -59,7 +59,12 @@ VMware 客机只显示自身可见的设备。Windows 宿主机可在仓库目�
 syst observe --duration 180 --interval 15 --json > live.json
 syst assess --target /dev/disk/by-uuid/"${ROOT_UUID:?请先设置根分区 UUID}"
 syst assess --target /mnt/offline-root --json > offline.json
+syst assess --target /mnt/offline-root --baseline --json > baseline.json
 ```
+
+专业模式下按 4 查看详情，可核对案例编号、配置行和历史线索。目录检查缺少分区清单时只提示补采。JSON 的 `knowledge` 字段包含匹配状态和案例列表。`no_match` 表示没有适用案例，`unavailable` 表示检索失败，两者都不能证明系统正常。检索不会追加修复操作。
+
+`--baseline` 仅用于 `assess`，跳过案例检索并省略 `knowledge`。两次运行会重新采集，做对照时应保存一次脚本结果，再对同一份数据调用 `knowledge.enrich`。
 
 专业模式选定系统后，按 1–3 选择诊断方式。其他入口为 4 故障修复、5 数据迁移、6 系统重装、7 故障实验、8 救援报告和 9 主机信息。不可用的操作会锁定。
 

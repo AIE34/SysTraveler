@@ -63,6 +63,7 @@ def apply_skills(text, rows, report):
     mode = report.get("mode", "offline")
     results = REGISTRY.run(mode, fstab=text, rows=rows, target=report["target"],
                            local=mode == "local_static", filesystem=report.get("filesystem", {}))
+    report["fstab_readable"] = text is not None
     report["skills"] = results
     for result in results:
         if result["id"] != "fstab.references":

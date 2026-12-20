@@ -113,12 +113,24 @@ syst search "串口无输出" --mode simulation
 
 ### 在线检索
 
-在线模式从当前进程的 `DASHSCOPE_API_KEY` 读取密钥，使用[百炼北京区接口](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/)。可通过 `SYST_BAILIAN_WORKSPACE` 指定业务空间 ID。密钥只需在运行命令的环境中配置。向量请求按量计费，进程首次检索会发送内置卡片，索引仅在本进程内复用。
+在线模式从当前进程的 `DASHSCOPE_API_KEY` 读取密钥，使用[百炼北京区接口](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/)。可通过 `SYST_BAILIAN_WORKSPACE` 指定业务空间 ID。密钥只需在运行命令的环境中配置。向量请求按量计费。查询向量每次在线计算，案例向量跨进程复用。首次仅发送当前适用的卡片，之后只补算新增、变化或损坏的卡片。
+
+本地缓存位于 `$XDG_CACHE_HOME/syst/vectors`，Linux 默认使用 `~/.cache/syst/vectors`，Windows 可用 `%LOCALAPPDATA%/syst/vectors`。可将 `SYST_VECTOR_CACHE` 设置为可写的绝对目录，或设为 `off` 禁用持久化。只读环境仍能请求在线向量。清理缓存不会删除知识库，下次使用时会重建。
+
+服务地址、模型、维度、预处理版本或 `SYST_VECTOR_REVISION` 不同时使用独立目录。如果供应商在同名模型下更换了向量空间，请更新修订标识。旧文件不会参与新查询，也不会自动清理。可以为不同救援环境指定各自的缓存目录。
 
 - `search --online` 发送手写的查询原文，请勿输入敏感信息。没有现场证据时所有结果都标为待核实。
 - `check`、`assess` 和交互诊断的在线查询只发送匹配的内置标题，不发送原始日志、路径、主机名称或分区标识。标题仍会反映故障类型。
 - `knowledge.backend` 为 `bm25-fallback` 表示向量不可用，已切回全文检索。`none` 表示没有适用的检索特征。
 - `knowledge.options` 最多给出五个方向。相关度只用于排序。置信度是证据等级，没有经过概率校准，不能当成修复成功率。原始报告及 `knowledge.evidence` 仅供本地核对，外发前应脱敏。
+
+### 新增线索的范围
+
+81 个案例都有对应的证据入口，具体可见性取决于系统、场景、采样时间和权限。线索不会自动触发写入。
+
+- 本机检查对比两次网卡错误计数，检查全局文件表、僵尸进程和已删除但仍被打开的文件。最多抽查 2048 个进程和 4096 个文件描述符，只提示占用至少 1 MiB 的已删除普通文件。
+- 实时采样跟踪换页和处理器等待。同一进程连续四次驻留内存上升且累计增长至少 32 MiB 时提示复查。启动预热也可能满足条件。
+- 离线检查结合挂载、引导引用和可读取日志。依赖日志的异常只有保留相应记录时才可发现。模拟启动从串口识别控制器与固件异常，运行满 60 秒仍无有效输出时提示核对串口。
 
 ## 专项诊断
 

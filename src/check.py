@@ -90,7 +90,23 @@ def check():
         if "gap" in item:
             gaps[item["unit"]] = item["gap"]
     counters(facts, gaps)
+    from extra_checks import proc_events, pressure_codes
+    events = list(facts.get("interface_errors", {}).get("rates", []))
+    try:
+        events.extend(proc_events())
+    except OSError:
+        gaps["proc_events"] = "unavailable"
+    window = facts.get("resources", {})
+    rates = dict(window.get("rates", {}), interval_s=window.get("seconds", 1))
+    events.extend(dict(code=k, rates=rates) for k in pressure_codes(rates))
+    try:
+        logs = journal(command)
+        from evidence import SIGNALS
+        events.extend(dict(code=SIGNALS[s], count=count) for s, count in logs.get("signals", {}).items()
+                      if s in SIGNALS and SIGNALS[s] in ("dhcp_timeout", "mtu_path", "vermagic"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        gaps["system_journal"] = "unavailable"
     results = REGISTRY.run("check", **facts)
     results.sort(key=lambda r: ("risk", "clue", "unknown", "clear").index(r["status"]))
     return {"mode": "check", "target_os": local_identity(), "checked": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "gaps": gaps, "unit_details": facts["unit_details"], "skills": results}
+            "extra_checks": events, "gaps": gaps, "unit_details": facts["unit_details"], "skills": results}

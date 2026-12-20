@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from extra_checks import ResidentTrend
 from host import local_identity
 from skills import REGISTRY
 
@@ -121,6 +122,7 @@ def observe(duration=180, interval=INTERVAL, progress=None):
     report = {"mode": "live", "target_os": local_identity(), "source": platform.system(), "hostname": platform.node(),
               "started": datetime.now().astimezone().isoformat(timespec="seconds"),
               "interval_s": interval, "samples": rows}
+    trend = ResidentTrend()
     prev = snapshot()
     start = time.monotonic()
     for elapsed in range(interval, duration + 1, interval):
@@ -129,6 +131,9 @@ def observe(duration=180, interval=INTERVAL, progress=None):
         row = sample(prev, curr)
         row.update(time=datetime.now().astimezone().isoformat(timespec="seconds"),
                    elapsed_s=round(time.monotonic() - start, 2))
+        row["interval_s"] = interval
+        if os.name != "nt" and (growth := trend.read()) is not None:
+            row["rss_growth_mib"] = growth
         rows.append(row)
         if progress:
             progress(row)
@@ -168,6 +173,7 @@ class RollingSampler:
         """相邻采样间隔过长时重置基线，避免把休眠或故障期间的变化当成短时峰值。"""
         snapshot = windows_snapshot if os.name == "nt" else linux_snapshot
         previous = None
+        trend = ResidentTrend()
         while not self.stop_event.is_set():
             try:
                 current = snapshot()
@@ -177,8 +183,12 @@ class RollingSampler:
                     with self.lock:
                         self.rows.clear()
                     previous = None
+                    trend = ResidentTrend()
                 if previous is not None:
                     row = sample(previous, current)
+                    row["interval_s"] = now - last
+                    if os.name != "nt" and (growth := trend.read()) is not None:
+                        row["rss_growth_mib"] = growth
                     row.update(time=datetime.now().astimezone().isoformat(timespec="seconds"),
                                elapsed_s=round(now - last, 2))
                     with self.lock:
@@ -187,6 +197,7 @@ class RollingSampler:
                 previous, last = current, now
             except (OSError, KeyError, ValueError, IndexError) as exc:
                 previous = None
+                trend = ResidentTrend()
                 with self.lock:
                     self.rows.clear()
                     self.error = str(exc)

@@ -87,12 +87,11 @@ class RetrievalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 embedding.normalize(v)
 
+    @patch.dict("os.environ", SYST_VECTOR_CACHE="off")
     def test_batching(self):
-        embedding.index.cache_clear()
         with patch("embedding.request", side_effect=lambda b, *_: [(1,)]*len(b)) as post:
             self.assertEqual(len(embedding.index(tuple(map(str, range(24))), "test")), 24)
             self.assertEqual([len(x.args[0]) for x in post.call_args_list], [10, 10, 4])
-        embedding.index.cache_clear()
 
     def test_response_reordered(self):
         vec = [1.0] + [0.0]*1023

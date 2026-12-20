@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -270,6 +270,13 @@ def show_summary(result):
 
 def show_check(report):
     field("本机初筛", report["checked"])
+    labels = {"rx_errors": "网卡接收错误增加", "tx_errors": "网卡发送错误增加",
+              "deleted_open": "有进程仍持有已删除文件", "zombies": "多个僵尸进程",
+              "fd_global": "系统文件表接近上限", "swap_churn": "双向换页频繁",
+              "steal": "虚拟机处理器等待偏高", "dhcp_timeout": "动态地址分配超时",
+              "mtu_path": "网络路径报文过大", "vermagic": "内核模块版本线索"}
+    for extra in report.get("extra_checks", []):
+        field("补充线索", labels.get(extra["code"], "请核对详情"))
     show_findings(report)
     for error in sorted(set(report["gaps"].values())):
         keys = [k for k, value in report["gaps"].items() if value == error]

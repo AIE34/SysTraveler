@@ -4,6 +4,16 @@ from collections import Counter
 import re
 
 SIGNALS = {
+    "传统引导分区缺失": r"no bios boot partition|no bios boot|gpt partition label contains no bios boot",
+    "ARM 启动文件缺失": r"(?:failed to (?:load|open)|not found).{0,80}bootaa64\.efi|bootaa64\.efi.{0,60}not found",
+    "模块版本冲突": r"version magic .{0,160}should be|invalid module format",
+    "动态地址分配超时": r"dhcp.{0,90}(?:timed out|timeout|no lease|no offers)|no dhcpoffers received",
+    "路径报文过大": r"fragmentation needed|packet too big.{0,50}mtu|mtu mismatch",
+    "模拟根设备不可见": r"waiting for (?:root )?device /dev/vd|virtio.blk.{0,80}(?:failed|not found)|cannot open root device .?vd",
+    "模拟未找到启动介质": r"no bootable device|no bootable option|failed to load boot[0-9a-f]{4}",
+    "启动镜像加载异常": r"initramfs unpacking failed|failed to load initrd|initrd.{0,90}not found",
+    "服务单元被屏蔽": r"unit .{1,120} is masked|failed to start .{0,100}masked",
+    "服务覆盖配置无效": r"\.service\.d/.{1,120}\.conf.{0,100}(?:unknown|invalid|failed)|(?:failed to parse|invalid).{0,100}\.service\.d/",
     "阵列降级": r"md.{0,90}array is degraded|degraded raid",
     "阵列成员故障": r"md.{0,90}disk failure on",
     "逻辑卷缺失": r"volume group .{1,90} not found|couldn.t find device with uuid",

@@ -118,6 +118,8 @@ def assess(row, rows, unit=None):
     if unit is not None:
         report["unit_detail"] = static_unit(unit, read, report["history"])
     report["skills"].extend(findings)
+    from extra_checks import static_events
+    report["extra_checks"] = static_events(report)
     for item in findings:
         if item["status"] == "risk":
             report["risks"].append(item["summary"])
@@ -178,6 +180,8 @@ def collect(report, rows, read):
                 entry["last"] = stamp[1] if stamp else "时间未知"
         report["history"].extend(groups.values())
     apply_skills(fstab, rows, report)
+    from extra_checks import static_events
+    report["extra_checks"] = static_events(report)
     files = {}
     for rule in RULES[1:]:
         try:

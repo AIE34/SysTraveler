@@ -1,5 +1,8 @@
 """百炼在线向量接口。仅显式选择时联网，密钥不进入参数、日志或索引。"""
-from functools import lru_cache
+from pathlib import Path
+import hashlib
+import struct
+import tempfile
 import http.client
 import json
 import math
@@ -53,17 +56,75 @@ def endpoint():
     return workspace + ".cn-beijing.maas.aliyuncs.com"
 
 
-@lru_cache(maxsize=2)
+def cache_root():
+    """只缓存公开诊断卡，目录不可用时仍可在内存中完成请求。"""
+    setting = os.environ.get("SYST_VECTOR_CACHE")
+    if setting == "off":
+        return None
+    if setting:
+        root = Path(setting)
+        return root if root.is_absolute() else None
+    base = os.environ.get("XDG_CACHE_HOME") or os.environ.get("LOCALAPPDATA")
+    return (Path(base) if base and Path(base).is_absolute() else Path.home() / ".cache") / "syst" / "vectors"
+
+
+def cached(path):
+    """长度或校验不一致视为缺失，只重建该条。"""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != DIM*4 + 32:
+            return None
+        with path.open("rb") as stream:
+            data = stream.read(DIM*4 + 33)
+        raw = data[32:]
+        if hashlib.sha256(path.name.encode() + raw).digest() == data[:32]:
+            return normalize(struct.unpack(f"<{DIM}f", raw))
+    except (OSError, ValueError, struct.error):
+        pass
+    return None
+
+
+def persist(path, row):
+    """每条独立原子替换，避免中断或并发时读到半个向量。"""
+    if len(row) != DIM:
+        return
+    tmp = None
+    try:
+        raw = struct.pack(f"<{DIM}f", *row)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(hashlib.sha256(path.name.encode() + raw).digest() + raw)
+        tmp.replace(path)
+    except OSError:
+        if tmp:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def index(texts, host):
-    """只在当前进程缓存公开案例。查询和现场数据不写入缓存。"""
+    """按服务、模型修订、维度、预处理和文本寻址。删除或过滤的卡片不会参与检索。"""
+    try:
+        root = cache_root()
+    except RuntimeError:
+        root = None
+    namespace = json.dumps([host, MODEL, os.getenv("SYST_VECTOR_REVISION", "1"), DIM, "card-v1"])
+    folder = root / hashlib.sha256(namespace.encode()).hexdigest() if root else None
+    paths = {t: folder / hashlib.sha256(t.encode()).hexdigest() if folder else None for t in texts}
+    found = {t: cached(p) if p else None for t, p in paths.items()}
+    missing = [t for t in paths if found[t] is None]
     end = time.monotonic() + 30
-    result = []
-    for i in range(0, len(texts), 10):
+    for i in range(0, len(missing), 10):
         remaining = end - time.monotonic()
         if remaining <= 0:
             raise TimeoutError()
-        result.extend(request(texts[i:i+10], host, min(10, remaining)))
-    return tuple(result)
+        batch = missing[i:i+10]
+        for text, row in zip(batch, request(batch, host, min(10, remaining)), strict=True):
+            found[text] = row
+            if paths[text]:
+                persist(paths[text], row)
+    return tuple(found[t] for t in texts)
 
 
 def similarity(query, texts):

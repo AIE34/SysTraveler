@@ -76,6 +76,8 @@ def disk_rates(before, after, seconds):
 def counters(facts, gaps):
     probes = {"processes": (processes, process_rates), "disks": (disks, disk_rates)}
     probes["resources"] = (linux_snapshot, lambda a, b, _: sample(a, b))
+    from extra_checks import interface_errors, error_deltas
+    probes["interface_errors"] = (interface_errors, error_deltas)
     first = {}
     for key, (read, _) in probes.items():
         try:

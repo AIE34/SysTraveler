@@ -35,7 +35,8 @@ class TriageTests(unittest.TestCase):
         self.assertEqual(disks({"disks": {"rates": rows}}).status, "clue")
         self.assertIsNone(probes.disk_rates({"a": zero}, {"a": zero}, 1)[0]["await_ms"])
 
-    def test_missing_disk_does_not_erase_processes(self):
+    @patch("extra_checks.interface_errors", return_value={})
+    def test_missing_disk_does_not_erase_processes(self, _interfaces):
         facts, gaps = {}, {}
         with patch("probes.disks", side_effect=PermissionError), patch("probes.time.sleep"), \
                 patch("probes.processes", return_value={1: ("test", 1, 1, 1)}), \

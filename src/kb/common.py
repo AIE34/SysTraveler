@@ -38,5 +38,5 @@ CARDS = (
     card('network.conntrack', 'conntrack', '连接跟踪表接近耗尽', 'nf_conntrack table full，建立新连接时丢包', '普通带宽拥塞也会丢包', '核对同一网络命名空间连接数与上限'),
     card('network.flap', 'flap', '网卡链路频繁断开', 'link down，接口反复上下线', '虚拟网卡随容器销毁不一定异常', '按接口核对链路切换与维护时间'),
     card('clock.sync', 'ntp', '时间同步服务失联', 'NTP no suitable server，系统时间漂移', '离线环境无法判断上游是否正常', '核对同步源、最后成功时间和网络'),
-    card('disk.deleted', '', '删除文件后空间未释放', 'df 和 du 相差很大，日志删了仍然满', '挂载覆盖也会隐藏原文件', '确认磁盘用量和仍被进程持有的已删除文件'),
+    card('disk.deleted', 'deleted_open', '删除文件后空间未释放', 'df 和 du 相差很大，日志删了仍然满', '挂载覆盖也会隐藏原文件', '确认磁盘用量和仍被进程持有的已删除文件'),
 )

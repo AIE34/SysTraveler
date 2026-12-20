@@ -2,6 +2,16 @@
 from casebook import CARDS
 
 SIGNALS = {
+    "传统引导分区缺失": "bios_grub",
+    "ARM 启动文件缺失": "arm_efi",
+    "模块版本冲突": "vermagic",
+    "动态地址分配超时": "dhcp_timeout",
+    "路径报文过大": "mtu_path",
+    "模拟根设备不可见": "virt_controller",
+    "模拟未找到启动介质": "virt_firmware",
+    "启动镜像加载异常": "initramfs",
+    "服务单元被屏蔽": "masked",
+    "服务覆盖配置无效": "override",
     "阵列降级": "raid",
     "阵列成员故障": "member",
     "逻辑卷缺失": "lvm",
@@ -99,11 +109,22 @@ def normalize(report):
                 codes = features(key, item) if status in ("risk", "clue") else []
                 if codes or status == "unknown":
                     record(f"{ref}/evidence/{n}", key, status, codes, scope, when)
+        for i, event in enumerate(part.get("extra_checks", [])):
+            record(f"{prefix}/extra_checks/{i}", event["code"], "clue", [event["code"]],
+                   scope, part.get("checked"))
+        if scope == "live":
+            from extra_checks import pressure_codes
+            for i, sample in enumerate(part.get("samples", [])):
+                codes = pressure_codes(sample)
+                if codes:
+                    record(f"{prefix}/samples/{i}", "sampling", "clue", codes, scope, sample.get("time"))
     if mode in ("offline", "local_static"):
         for i, entry in enumerate(report.get("history", [])):
             record(f"/history/{i}", "history", "clue", [SIGNALS.get(entry["signal"])],
                    "history", entry.get("last"))
     if mode == "simulation":
+        if report.get("silent_seconds", 0) >= 60:
+            record("/silent_seconds", "serial", "clue", ["silent"], mode, None)
         for i, signal in enumerate(report.get("serial_signals", [])):
             record(f"/serial_signals/{i}", "serial", "clue", [SIGNALS.get(signal)], mode, None)
     # 只用采集时保存的目标属性。重放历史报告时不能混入复查机器的信息。

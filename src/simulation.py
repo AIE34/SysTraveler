@@ -213,6 +213,7 @@ def session(proc, overlay, token=None):
     tail = b""
     monitor = Monitor(proc)
     last, cpu, _ = resources(proc.pid)
+    started, heard = last, False
     deadline = last + WINDOW
     samples = deque(maxlen=WINDOW // INTERVAL)
     serial = b""
@@ -236,6 +237,7 @@ def session(proc, overlay, token=None):
             raise RuntimeError("虚拟机状态异常 " + ascii(state))
         data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
         block = base64.b64decode(data)
+        heard |= bool(block.strip())
         serial = (serial[-64:] + block)[-65600:]
         if token and block:
             packet = tail + block
@@ -252,7 +254,7 @@ def session(proc, overlay, token=None):
             stats = monitor.query("query-blockstats")[0]["stats"]
             from knowledge import enrich
             findings = REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None)
-            facts = dict(mode="simulation", skills=findings, serial_signals=sorted(signals))
+            facts = dict(mode="simulation", silent_seconds=0 if heard else now-started, skills=findings, serial_signals=sorted(signals))
             for option in enrich(facts)["knowledge"].get("options", [])[:2]:
                 print("  模拟候选  " + option["title"] + " · " + option["confidence"])
             for finding in findings:

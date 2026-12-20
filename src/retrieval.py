@@ -4,7 +4,7 @@ from functools import lru_cache
 import math
 import re
 
-from casebook import CARDS
+from casebook import CARDS, eligible, reference
 from evidence import normalize
 
 
@@ -17,16 +17,16 @@ def tokens(text):
             yield from (word[i:i+2] for i in range(len(word)-1))
 
 
-@lru_cache(maxsize=1)
-def corpus():
-    docs = [Counter(tokens(c.text)) for c in CARDS]
+@lru_cache(maxsize=16)
+def corpus(cards):
+    docs = [Counter(tokens(c.text)) for c in cards]
     df = Counter(t for doc in docs for t in doc)
     lengths = [sum(doc.values()) for doc in docs]
     return docs, df, lengths, sum(lengths)/len(docs)
 
 
-def bm25(query):
-    docs, df, lengths, average = corpus()
+def bm25(query, cards=CARDS):
+    docs, df, lengths, average = corpus(cards)
     scores = []
     terms = set(tokens(query))
     for doc, size in zip(docs, lengths):
@@ -36,24 +36,27 @@ def bm25(query):
     return scores
 
 
-def search(query, online=False, evidence=None):
+def search(query, online=False, evidence=None, **context):
     """手动查询允许自由文本。诊断查询仅由内置标签生成，并强制至少一条匹配证据。"""
     if not query.strip() or len(query) > 1000:
         raise ValueError("检索内容需为 1 至 1000 字")
-    lexical = bm25(query)
+    cards = eligible(browse=evidence is None, **context)
+    if not cards:
+        return dict(backend="none", options=[])
+    lexical = bm25(query, cards)
     vectors = None
     backend = "bm25"
     if online:
         try:
             from embedding import similarity
-            vectors = similarity(query, [c.text for c in CARDS])
+            vectors = similarity(query, [c.text for c in cards])
             backend = "bm25+text-embedding-v4"
         except Exception:
             backend = "bm25-fallback"
     high = max(lexical) or 1
     options = []
     present = {tag for r in (evidence or []) for tag in r["codes"]}
-    for i, card in enumerate(CARDS):
+    for i, card in enumerate(cards):
         vec = None if vectors is None else vectors[i]
         if evidence is None and not lexical[i] and (vec is None or vec < .35):
             continue
@@ -77,7 +80,7 @@ def search(query, online=False, evidence=None):
                 or card.key in ("disk.inode", "disk.space") and card.signals[0] not in present):
             grade = "待核实"
         score = lexical[i]/high if vec is None else .45*lexical[i]/high + .55*vec
-        options.append(dict(id=card.key, title=card.title, symptoms=card.symptoms,
+        options.append(dict(id=card.key, source=reference(card.key), auto=bool(card.signals), title=card.title, symptoms=card.symptoms,
                             counter=card.counter, check=card.check, confidence=grade,
                             refs=[r["ref"] for r in matches], relevance=round(score, 4),
                             current=bool(current)))
@@ -91,6 +94,7 @@ def explain(report, online=False):
     """不发送原报告或原始标签。只将命中证据码的内置标题作为查询。"""
     pack = normalize(report)
     codes = {tag for row in pack["records"] for tag in row["codes"]}
-    query = " ".join(c.title for c in CARDS if codes.intersection(c.signals))
-    result = search(query, online, pack["records"]) if query else dict(backend="none", options=[])
+    context = dict(mode=pack["mode"], system=pack["system"], version=pack["version"], arch=pack["arch"])
+    query = " ".join(c.title for c in eligible(**context) if codes.intersection(c.signals))
+    result = search(query, online, pack["records"], **context) if query else dict(backend="none", options=[])
     return dict(evidence=pack, **result)

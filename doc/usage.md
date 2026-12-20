@@ -95,6 +95,24 @@ syst assess --target /mnt/offline-root --online --json
 syst check --baseline --json
 ```
 
+### 筛选案例和查看指引
+
+```sh
+syst search "软件源" --system ubuntu --release 24.04 --arch x86_64 --mode offline
+syst search --plan config.updates --system ubuntu --release 24.04 --mode offline
+syst search "设备树加载失败" --arch aarch64
+syst search "网卡接收错误" --mode check
+syst search "串口无输出" --mode simulation
+```
+
+`--system` 和 `--release` 使用目标系统 os-release 的 ID 和 VERSION_ID。`--arch` 支持 x86_64 与 aarch64，也接受 amd64 与 arm64。检测场景包括本机快照 check、实时采样 live、本机静态 local_static、离线 offline 和模拟启动 simulation。
+
+手动搜索省略筛选项时可浏览跨平台资料。自动诊断和指引查询缺少必要的平台信息时会跳过专属条目。离线盘未声明架构时不会借用救援机的架构。ARM64 资料仅供参考，未验证 ARM64 救援环境。
+
+专业模式选中候选后按 **1 查看修复指引**。命令行可用 `--plan` 加案例编号，平台专属指引须同时提供相关筛选项。指引仅供阅读，关联能力仍受原有目标和审批限制。JSON 中 `auto` 表示有证据码可关联，不能据此判断可以自动修复。
+
+### 在线检索
+
 在线模式从当前进程的 `DASHSCOPE_API_KEY` 读取密钥，使用[百炼北京区接口](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/)。可通过 `SYST_BAILIAN_WORKSPACE` 指定业务空间 ID。密钥只需在运行命令的环境中配置。向量请求按量计费，进程首次检索会发送内置卡片，索引仅在本进程内复用。
 
 - `search --online` 发送手写的查询原文，请勿输入敏感信息。没有现场证据时所有结果都标为待核实。

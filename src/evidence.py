@@ -2,6 +2,32 @@
 from casebook import CARDS
 
 SIGNALS = {
+    "阵列降级": "raid",
+    "阵列成员故障": "member",
+    "逻辑卷缺失": "lvm",
+    "加密卷未解锁": "luks",
+    "交换空间激活失败": "swap",
+    "网络文件系统超时": "nfs",
+    "内核无法挂载根卷": "rootfs",
+    "签名校验失败": "signature",
+    "初始化程序缺失": "init",
+    "证书有效期异常": "cert",
+    "远程登录被拒": "ssh",
+    "监听地址冲突": "port",
+    "进程崩溃": "crash",
+    "共享库加载失败": "library",
+    "服务重启限速": "loop",
+    "文件句柄不足": "fd",
+    "连接跟踪表已满": "conntrack",
+    "网络链路中断": "flap",
+    "时间源不可用": "ntp",
+    "微码更新失败": "microcode",
+    "设备树加载失败": "dtb",
+    "包配置中断": "dpkg",
+    "包管理锁冲突": "aptlock",
+    "网络配置解析异常": "netplan",
+    "仓库元数据异常": "dnf",
+    "启动镜像等待超时": "dracut",
     "内存耗尽或 OOM 终止": "oom", "存储 I/O 错误": "io_error", "文件系统错误": "fs_error",
     "空间不足": "full", "挂载或设备等待失败": "wait", "systemd 单元失败": "unit",
     "内核崩溃": "panic", "只读重挂载": "readonly", "设备超时或重置": "reset",
@@ -80,6 +106,11 @@ def normalize(report):
     if mode == "simulation":
         for i, signal in enumerate(report.get("serial_signals", [])):
             record(f"/serial_signals/{i}", "serial", "clue", [SIGNALS.get(signal)], mode, None)
+    # 只用采集时保存的目标属性。重放历史报告时不能混入复查机器的信息。
+    snapshot = report.get("check", {}) if mode == "live" else {}
+    target = report.get("target_os") or snapshot.get("target_os") or {}
+    arch = report.get("arch") or target.get("arch")
     return dict(schema="syst.evidence/1", mode=mode, target=report.get("target"),
-                os=report.get("os"), arch=report.get("arch"), checked=report.get("checked"),
+                os=report.get("os"), system=target.get("id"), version=target.get("version"),
+                arch=arch, checked=report.get("checked"),
                 records=records)

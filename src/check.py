@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from host import local_identity
 from skills import REGISTRY
 from probes import connectivity, counters, journal, readonly, unit_details
 
@@ -91,5 +92,5 @@ def check():
     counters(facts, gaps)
     results = REGISTRY.run("check", **facts)
     results.sort(key=lambda r: ("risk", "clue", "unknown", "clear").index(r["status"]))
-    return {"mode": "check", "checked": datetime.now().astimezone().isoformat(timespec="seconds"),
+    return {"mode": "check", "target_os": local_identity(), "checked": datetime.now().astimezone().isoformat(timespec="seconds"),
             "gaps": gaps, "unit_details": facts["unit_details"], "skills": results}

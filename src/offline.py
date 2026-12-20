@@ -85,6 +85,7 @@ def assess(row, rows, unit=None):
     if not row["selectable"] or not row["os"] or row["os"]["id"] == "windows":
         raise ValueError("离线评估仅支持已识别的 Linux 根目录或未挂载 ext 分区")
     report = new_report("offline", row["path"], row["os"]["name"])
+    report["target_os"] = row["os"]
     if "device" in row:
         row = recheck(row, rows)
         if row["mounts"] or row["fs"] not in EXT:
@@ -138,6 +139,8 @@ def local_static(row, rows):
     if "/" not in row["mounts"]:
         raise ValueError("未确认当前根分区")
     report = new_report("local_static", row["path"], (row["os"] or {}).get("name", "Linux"))
+    from host import local_identity
+    report["target_os"] = local_identity()
     return collect(report, rows, lambda name: directory_text(Path("/"), name))
 
 

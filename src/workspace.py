@@ -79,8 +79,14 @@ def prepare(home, row):
 
 def scan(disk, rows, root):
     with mounted(disk, root) as path:
-        report = collect(new_report("offline", root["path"], "模拟系统"), rows,
-                         lambda name: directory_text(path, name))
+        from host import release
+        from knowledge import enrich
+        report = new_report("offline", root["path"], "模拟系统")
+        report["target_os"] = release(directory_text(path, "usr/lib/os-release") or "") or release(
+            directory_text(path, "etc/os-release") or "")
+        report = enrich(collect(report, rows, lambda name: directory_text(path, name)))
+    for option in report["knowledge"].get("options", [])[:2]:
+        print("  副本静态候选 ·", option["title"], "·", option["confidence"])
     print("  " + report["assessment"])
     for item in report["history"][:3]:
         print("  历史 ·", item["signal"], "·", item["count"], "次")

@@ -20,7 +20,7 @@ def release(data):
     fields = {}
     for line in data.splitlines():
         key, _, value = line.partition("=")
-        if key in ("ID", "NAME", "VERSION_ID", "PRETTY_NAME"):
+        if key in ("ID", "NAME", "VERSION_ID", "PRETTY_NAME", "ARCHITECTURE"):
             try:
                 fields[key] = " ".join(shlex.split(value, comments=False))[:160]
             except ValueError:
@@ -30,7 +30,10 @@ def release(data):
     name = fields.get("PRETTY_NAME") or fields.get("NAME")
     if not name:
         return None
-    return {"id": fields["ID"], "name": name, "version": fields.get("VERSION_ID", "")}
+    info = {"id": fields["ID"], "name": name, "version": fields.get("VERSION_ID", "")}
+    if fields.get("ARCHITECTURE"):
+        info["arch"] = fields["ARCHITECTURE"]
+    return info
 
 
 def network():
@@ -98,6 +101,12 @@ def graphics():
 
 def system_release():
     return release(read("/etc/os-release")) or release(read("/usr/lib/os-release"))
+
+
+def local_identity():
+    """仅在本机采集时绑定平台。离线目标必须使用目标自身标识。"""
+    info = system_release() or {}
+    return dict(info, arch=platform.machine(), id=info.get("id") or platform.system().lower())
 
 
 def sense():

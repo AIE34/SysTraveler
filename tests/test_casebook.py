@@ -1,0 +1,73 @@
+"""验证目标过滤、手工浏览和只读修复指引的边界。"""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from casebook import CARDS, RUNBOOKS, eligible
+from host import release
+from kb.repair import lookup, PLANS
+from retrieval import explain, search
+from skills import REGISTRY
+from symptoms import log_signals
+
+
+def ids(**kwargs):
+    return {c.key for c in eligible(**kwargs)}
+
+
+class Cases(unittest.TestCase):
+    def test_coverage(self):
+        self.assertEqual(set(PLANS), ids(browse=True))
+        self.assertTrue(RUNBOOKS.keys() <= PLANS.keys())
+        known = {op["id"] for op in REGISTRY.catalog() if op["id"].startswith("repair.")}
+        related = {lookup(c.key, browse=True)["related_skill"] for c in CARDS}
+        self.assertEqual(related - {None}, known)
+        for c in CARDS:
+            self.assertTrue(all(PLANS[c.key]))
+
+    def test_unknown_target(self):
+        self.assertNotIn("arm.dtb", ids(mode="offline"))
+        self.assertNotIn("config.updates", ids(system="ubuntu", mode="offline"))
+        self.assertFalse(ids(system="windows"))
+        self.assertFalse(ids(mode="other"))
+
+    def test_platform(self):
+        ctx = release("ID=ubuntu\nVERSION_ID=24.04\nNAME=Ubuntu\nARCHITECTURE=arm64")
+        result = ids(system=ctx["id"], version=ctx["version"], arch=ctx["arch"], mode="offline")
+        self.assertTrue({"disk.inode", "arm.dtb", "config.updates", "deb.dpkg"} <= result)
+        self.assertFalse({"rpm.repo", "x86.grub", "guest.serial", "cpu.load"} & result)
+        self.assertIn("euler.kernel", ids(system="openEuler", mode="check"))
+        self.assertIn("x86.microcode", ids(arch="amd64"))
+        self.assertIn("guest.serial", ids(mode="simulation"))
+
+    def test_plans_fail_closed(self):
+        for kwargs in ({}, dict(system="debian", version="24.04"),
+                       dict(system="ubuntu", version="24.04", mode="live")):
+            with self.assertRaises(ValueError):
+                lookup("config.updates", **kwargs)
+        self.assertTrue(lookup("config.updates", system="ubuntu", version="24.04")["advisory_only"])
+        with self.assertRaises(ValueError):
+            lookup("unknown")
+
+    def test_filter_before_online(self):
+        with patch("embedding.similarity", side_effect=TimeoutError) as api:
+            search("启动", True, mode="offline", arch="x86_64", system="debian")
+        texts = " ".join(api.call_args.args[1])
+        self.assertIn("传统 BIOS", texts)
+        self.assertNotIn("ARM64", texts)
+        self.assertNotIn("Netplan", texts)
+
+    def test_log_from_other_os(self):
+        signals = log_signals(["dpkg was interrupted", "nf_conntrack: table full"])
+        report = dict(mode="offline", target_os={"id": "openeuler"},
+                      history=[dict(signal=label) for label in signals])
+        self.assertEqual([o["id"] for o in explain(report)["options"]], ["network.conntrack"])
+        report["target_os"]["id"] = "debian"
+        self.assertIn("deb.dpkg", {o["id"] for o in explain(report)["options"]})
+
+    def test_manual_guide_not_in_search(self):
+        for option in search("inode")["options"]:
+            self.assertNotIn("guidance", option)
+            self.assertNotIn("related_skill", option)

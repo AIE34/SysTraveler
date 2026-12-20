@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -292,7 +292,9 @@ def show_options(result, brief=False):
         if not brief:
             field("排除条件", option["counter"])
             field("下一步", option["check"])
-            field("来源", option["id"] + "  " + " ".join(option["refs"][:4]))
+            field("案例", option["id"] + "  " + " ".join(option["refs"][:4]))
+            if option.get("source", "").startswith("https://"):
+                field("参考", option["source"])
 
 
 def show_knowledge(knowledge, brief):
@@ -629,6 +631,14 @@ def open_case(row, entry="repair"):
     lab_main([entry, identity(target)])
 
 
+def show_plan(plan):
+    heading("修复指引 · 仅供参考")
+    field("前提", plan["prerequisite"])
+    field("处理", plan["guidance"])
+    field("验证", plan["verification"])
+    field("关联能力", plan["related_skill"] or "需人工处理")
+
+
 def candidate_page(report):
     """只展示同一轮证据。在线选项单独授权，选择候选不触发修复。"""
     from knowledge import enrich
@@ -653,6 +663,10 @@ def candidate_page(report):
                 field("依据", f"{record['scope']} · {record['source']} · {record['ref']}")
         field("排除条件", selected["counter"])
         field("下一步", selected["check"])
+        if input("  [1] 查看修复指引   [0] 返回  > ").strip() == "1":
+            from kb.repair import lookup
+            scope = knowledge["evidence"]
+            show_plan(lookup(selected["id"], **{k: scope[k] for k in ("mode", "system", "version", "arch")}))
 
 
 def results(row, mode):
@@ -910,12 +924,30 @@ def interactive(search):
 def search_page(argv):
     from retrieval import search
     parser = argparse.ArgumentParser(prog="syst search")
-    parser.add_argument("query", help="故障描述")
+    from casebook import MODES
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("query", nargs="?", help="故障描述")
+    choice.add_argument("--plan", metavar="ID", help="单独查看对应修复指引")
+    parser.add_argument("--system", help="目标发行版 ID")
+    parser.add_argument("--release", help="目标版本号")
+    parser.add_argument("--arch", help="目标架构")
+    parser.add_argument("--mode", choices=MODES, help="检测场景")
     parser.add_argument("--online", action="store_true", help="将查询原文发送给百炼生成向量")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = search(args.query, args.online)
+        context = dict(mode=args.mode, system=args.system, arch=args.arch, version=args.release)
+        if args.plan:
+            if args.online:
+                parser.error("修复指引仅按编号本地查询")
+            from kb.repair import lookup
+            plan = lookup(args.plan, **context)
+            if args.json:
+                print(json.dumps(plan, ensure_ascii=False, indent=2))
+            else:
+                show_plan(plan)
+            return 0
+        result = search(args.query, args.online, **context)
     except ValueError as error:
         parser.error(str(error))
     if args.json:

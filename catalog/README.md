@@ -16,4 +16,17 @@
 - [Prometheus Operator Runbooks](https://github.com/prometheus-operator/runbooks) 提供故障含义和排查步骤。以 [inode 耗尽](https://runbooks.prometheus-operator.dev/runbooks/node/nodefilesystemalmostoutoffiles/) 为例，先分清文件数量和数据块，再核对对应挂载点。离线单次读数不能用于预测耗尽时间。
 - [node_exporter](https://github.com/prometheus/node_exporter) 的 [node-mixin](https://github.com/prometheus/node_exporter/tree/master/docs/node-mixin) 提供主机告警规则。引用时应核对指标单位、持续窗口和采集前提。没有连续采样的离线盘不能套用在线告警结论。
 
+### 已整理的节点排障资料
+
+以下条目基于 Prometheus Operator Runbooks 的排查主题重新编写，保留可核查的上游链接。没有复制告警表达式或把连续监控的阈值用于离线判定。
+
+| 上游主题 | 案例编号 | 需要核对的区别 |
+|---|---|---|
+| [可用文件数](https://runbooks.prometheus-operator.dev/runbooks/node/nodefilesystemalmostoutoffiles/) 和 [可用空间](https://runbooks.prometheus-operator.dev/runbooks/node/nodefilesystemalmostoutofspace/) | disk.inode、disk.space | 文件数量与数据块 |
+| [阵列降级](https://runbooks.prometheus-operator.dev/runbooks/node/noderaiddegraded/) | disk.raid | 降级、同步和单盘错误 |
+| [时钟未同步](https://runbooks.prometheus-operator.dev/runbooks/node/nodeclocknotsynchronising/) | clock.sync | 配置异常与上游不可达 |
+| [文件描述符上限](https://runbooks.prometheus-operator.dev/runbooks/node/nodefiledescriptorlimit/) | service.fdglobal | 全机文件表与单进程限制 |
+| [连接跟踪容量](https://runbooks.prometheus-operator.dev/runbooks/node/nodehighnumberconntrackentriesused/) | network.conntrack | 新连接受阻与带宽拥塞 |
+| [接收错误](https://runbooks.prometheus-operator.dev/runbooks/node/nodenetworkreceiveerrs/) 和 [发送错误](https://runbooks.prometheus-operator.dev/runbooks/node/nodenetworktransmiterrs/) | network.rx、network.tx | 历史累计和当前增量 |
+
 新增外部材料时记录上游版本、路径、许可证和变更。每张卡保留一种可检验的原因、常见说法、报错关键词、排除条件与只读检查。第三方原文不作为项目自编内容发布。

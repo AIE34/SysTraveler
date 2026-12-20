@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from host import local_identity
 from skills import REGISTRY
 
 
@@ -117,7 +118,7 @@ def observe(duration=180, interval=INTERVAL, progress=None):
         raise ValueError("采样时长须为间隔的整数倍，范围 1–3600 秒")
     snapshot = windows_snapshot if os.name == "nt" else linux_snapshot
     rows = []
-    report = {"mode": "live", "source": platform.system(), "hostname": platform.node(),
+    report = {"mode": "live", "target_os": local_identity(), "source": platform.system(), "hostname": platform.node(),
               "started": datetime.now().astimezone().isoformat(timespec="seconds"),
               "interval_s": interval, "samples": rows}
     prev = snapshot()
@@ -204,6 +205,6 @@ class RollingSampler:
             elapsed += row["elapsed_s"]
             row["elapsed_s"] = round(elapsed, 2)
         signals = pressure(rows) if rows else []
-        return {"samples": rows, "warning": error,
+        return {"target_os": local_identity(), "samples": rows, "warning": error,
                 "summary": summarize(rows) if rows else {},
                 "signals": signals, "skills": REGISTRY.run("live", samples=rows, signals=signals)}

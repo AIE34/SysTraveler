@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-**面向 Linux 的操作系统故障诊断与修复工具** · v2.0.1
+**面向 Linux 的操作系统故障诊断与修复工具** · v2.0.2
 
 当系统无法启动时，可以从 openEuler 救援环境运行 `syst`，直接检查故障盘上的配置和日志。遇到需要修改的配置，可以先在副本上修复并试启动，再决定是否把修复应用到已登记的测试盘。
 
@@ -44,7 +44,11 @@ syst          # 进入交互界面
 
 ```sh
 syst search "磁盘还有空间却不能新建文件"
+syst search "启动失败" --system ubuntu --release 24.04 --arch x86_64 --mode offline
+syst search --plan disk.inode
 ```
+
+诊断库按目标架构、发行版、版本和检测场景筛选。修复指引按案例编号单独查看，查询不会修改设备。
 
 [在线向量检索](doc/usage.md#故障知识库)需主动选择。向量模型只参与排序，不能批准修复。用 [纯脚本模式](doc/usage.md#状态评估) 可跳过案例检索。
 

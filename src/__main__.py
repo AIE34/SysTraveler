@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -236,13 +236,16 @@ def live(duration, interval, machine=False):
         print(f"  {r['time'][11:19]}   CPU {r['cpu_pct']:5.1f}%   内存 {r['memory_pct']:5.1f}%"
               f"   可用 {r['available_mib']:.0f} MiB", flush=True)
 
+    from knowledge import enrich
     result = observe(duration, interval, None if machine else progress)
     if sys.platform == "linux":
         result["check"] = check()
+    result = enrich(result)
     if machine:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         show_summary(result)
+        show_knowledge(result["knowledge"], False)
 
 
 def show_findings(result):
@@ -281,6 +284,17 @@ def read_offline(row, unit=None):
     return client_devices(row, unit=unit) if "device" in row else assess(row, [], unit)
 
 
+def show_options(result, brief=False):
+    if result.get("backend") == "bm25-fallback":
+        field("检索", "在线向量不可用，已使用本地全文检索")
+    for i, option in enumerate(result.get("options", [])[:2 if brief else 5], 1):
+        field(f"候选 {i}", option["title"] + " · 置信度 " + option["confidence"])
+        if not brief:
+            field("排除条件", option["counter"])
+            field("下一步", option["check"])
+            field("来源", option["id"] + "  " + " ".join(option["refs"][:4]))
+
+
 def show_knowledge(knowledge, brief):
     if knowledge["status"] == "unavailable":
         field("本地案例", "检索不可用，已保留原始诊断")
@@ -293,12 +307,13 @@ def show_knowledge(knowledge, brief):
             field("本地案例", case["case"])
             for event in case["history"]:
                 field("历史线索", event["signal"] + " · " + event["check"])
+    show_options(knowledge, brief)
 
 
-def offline_report(result, machine=False, brief=False, baseline=False):
+def offline_report(result, machine=False, brief=False, baseline=False, online=False):
     if not baseline:
         from knowledge import enrich
-        result = enrich(result)
+        result = enrich(result, online)
     if machine:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
@@ -614,6 +629,32 @@ def open_case(row, entry="repair"):
     lab_main([entry, identity(target)])
 
 
+def candidate_page(report):
+    """只展示同一轮证据。在线选项单独授权，选择候选不触发修复。"""
+    from knowledge import enrich
+    choice = select_item("故障候选", [("本地检索", "local"),
+                                    ("百炼在线 · 发送内置案例和匹配标题，按量计费", "online")])
+    if not choice:
+        return
+    knowledge = enrich(report, choice == "online")["knowledge"]
+    if knowledge.get("backend") == "bm25-fallback":
+        field("检索", "在线向量不可用，已使用本地全文检索")
+    options = knowledge.get("options", [])
+    if not options:
+        field("故障候选", "证据不足或没有适用案例")
+        return
+    selected = select_item("可能原因 · 选择后查看依据", [
+        (item["title"] + " · 置信度 " + item["confidence"], item) for item in options])
+    if selected:
+        field("可能原因", selected["title"])
+        field("典型表现", selected["symptoms"])
+        for record in knowledge["evidence"]["records"]:
+            if record["ref"] in selected["refs"]:
+                field("依据", f"{record['scope']} · {record['source']} · {record['ref']}")
+        field("排除条件", selected["counter"])
+        field("下一步", selected["check"])
+
+
 def results(row, mode):
     """管理本页诊断和复查，只在离开时停止本页创建的采样器。"""
     if mode == "3":
@@ -642,7 +683,10 @@ def results(row, mode):
                 if sys.platform == "linux":
                     result["check"] = check()
                 heading("05  本机实时诊断 · " + row["path"])
+                from knowledge import enrich
+                result = enrich(result)
                 initial(result, True)
+                show_knowledge(result["knowledge"], True)
                 if result["warning"]:
                     field("采样中断", result["warning"])
                 elif result["samples"]:
@@ -656,16 +700,19 @@ def results(row, mode):
             first = False
             while True:
                 extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
-                print(f"  [1] 复查{extra}   [4] 详情   [0] 返回   [Q] 退出")
+                print(f"  [1] 复查{extra}   [4] 详情   [5] 故障候选   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 if key in ("0", "q"):
                     return key
                 if key in ("1", ""):
                     break
                 try:
-                    if key == "4":
+                    if key == "5":
+                        candidate_page(result)
+                    elif key == "4":
                         if live:
                             show_window(result)
+                            show_knowledge(result["knowledge"], False)
                         else:
                             offline_report(result)
                     elif key == "2" and sys.platform == "linux":
@@ -860,7 +907,30 @@ def interactive(search):
                 continue
 
 
+def search_page(argv):
+    from retrieval import search
+    parser = argparse.ArgumentParser(prog="syst search")
+    parser.add_argument("query", help="故障描述")
+    parser.add_argument("--online", action="store_true", help="将查询原文发送给百炼生成向量")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        result = search(args.query, args.online)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        heading("故障知识库 · " + result["backend"])
+        show_options(result)
+        if not result["options"]:
+            print("  未找到相关案例")
+    return 0
+
+
 def main():
+    if sys.argv[1:2] == ["search"]:
+        return search_page(sys.argv[2:])
     if sys.argv[1:2] == ["--blank-install"] and len(sys.argv) == 3:
         from blank import run
         return run(sys.argv[2], select_item)
@@ -882,12 +952,13 @@ def main():
     if sys.argv[1:2] == ["repair"]:
         from repair import main as repair_main
         return repair_main(sys.argv[2:])
-    parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 另见 syst repair / report / migrate / install --help")
+    parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 另见 syst search / repair / report / migrate / install --help")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
-    parser.add_argument("--baseline", action="store_true", help="assess 仅输出脚本诊断，跳过本地案例检索")
+    parser.add_argument("--online", action="store_true", help="check / assess 使用百炼在线检索")
+    parser.add_argument("--baseline", action="store_true", help="check / assess 跳过案例检索")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
     parser.add_argument("--check-tls", metavar="HOST", help="显式测试指定主机的 TLS 443 连通性")
     parser.add_argument("--search", metavar="DIR", action="append", help="指定虚拟机搜索目录，可重复")
@@ -898,8 +969,10 @@ def main():
     focus.add_argument("--unit", help="本机或离线 systemd 单元全名")
     focus.add_argument("--pid", type=int, help="本机专项诊断的进程号")
     args = parser.parse_args()
-    if args.baseline and args.page != "assess":
-        parser.error("--baseline 仅适用于 assess")
+    if (args.baseline or args.online) and args.page not in ("assess", "check"):
+        parser.error("检索选项仅适用于 assess 或 check")
+    if args.baseline and args.online:
+        parser.error("--baseline 与 --online 不能同时使用")
     focused = args.unit is not None or args.pid is not None
     if focused and args.page != "diagnose":
         parser.error("--unit 与 --pid 仅用于 diagnose")
@@ -932,10 +1005,15 @@ def main():
         if args.target or args.search or args.check_tls or args.serve:
             parser.error("check 只检查当前运行系统，仅支持 --json")
         report = check()
+        if not args.baseline:
+            from knowledge import enrich
+            report = enrich(report, args.online)
         if args.json:
             print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
             show_check(report)
+            if not args.baseline:
+                show_knowledge(report["knowledge"], False)
         return 0
     if args.page == "skills":
         if args.target or args.search or args.check_tls or args.serve:
@@ -959,7 +1037,7 @@ def main():
         else:
             if not args.target or args.target.isdecimal():
                 parser.error("assess 需要 --target 指定根分区或离线系统目录")
-            offline_report(read_offline(confirm(choose(args.target, scan([])))), args.json, baseline=args.baseline)
+            offline_report(read_offline(confirm(choose(args.target, scan([])))), args.json, baseline=args.baseline, online=args.online)
         return 0
     if args.serve:
         return serve()

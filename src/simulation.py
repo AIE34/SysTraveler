@@ -250,7 +250,12 @@ def session(proc, overlay, token=None):
         signals.update(log_signals(serial.decode(errors="replace").splitlines()))
         if refresh:
             stats = monitor.query("query-blockstats")[0]["stats"]
-            for finding in REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None):
+            from knowledge import enrich
+            findings = REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None)
+            facts = dict(mode="simulation", skills=findings, serial_signals=sorted(signals))
+            for option in enrich(facts)["knowledge"].get("options", [])[:2]:
+                print("  模拟候选  " + option["title"] + " · " + option["confidence"])
+            for finding in findings:
                 print("  启动证据  " + finding["summary"] + " · " + finding["next_check"])
             if signals:
                 print("  串口线索  " + "、".join(sorted(signals)) + " · 仅限当前模拟会话")

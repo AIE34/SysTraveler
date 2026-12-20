@@ -64,7 +64,7 @@ syst assess --target /mnt/offline-root --baseline --json > baseline.json
 
 专业模式下按 4 查看详情，可核对案例编号、配置行和历史线索。目录检查缺少分区清单时只提示补采。JSON 的 `knowledge` 字段包含匹配状态和案例列表。`no_match` 表示没有适用案例，`unavailable` 表示检索失败，两者都不能证明系统正常。检索不会追加修复操作。
 
-`--baseline` 仅用于 `assess`，跳过案例检索并省略 `knowledge`。两次运行会重新采集，做对照时应保存一次脚本结果，再对同一份数据调用 `knowledge.enrich`。
+`--baseline` 适用于 `assess` 和 `check`，跳过案例检索并省略 `knowledge`。两次运行会重新采集，做对照时应保存一次脚本结果，再对同一份数据调用 `knowledge.enrich`。
 
 专业模式选定系统后，按 1–3 选择诊断方式。其他入口为 4 故障修复、5 数据迁移、6 系统重装、7 故障实验、8 救援报告和 9 主机信息。不可用的操作会锁定。
 
@@ -83,6 +83,24 @@ syst assess --target /mnt/offline-root --baseline --json > baseline.json
 Linux 采样增加每个区间的 OOM 终止、换入换出页数和主缺页增量。CPU 使用相邻计数差，Linux 分列 I/O 等待和虚拟化偷取时间。内存使用率按总量减可用量估算。首末差按首个样本和最后一个样本计算，百分比指标以百分点表示。CPU 或内存达到 90%、I/O 等待达到 20% 时提示高值，连续至少两个区间且累计约 30 秒时提示持续偏高。这些是初始提示阈值，不能单独确定根因。
 
 离线检查读取未挂载 ext 的状态、空闲块和 inode，按当前可见设备核对 fstab。目录模式跳过容量与设备匹配。检查 syslog、messages、kern.log、boot.log 的末尾 64 KiB，ext 单文件超过 8 MiB 时跳过。另查未压缩的 .1 日志。尝试用救援机 journalctl 读取不超过 8 MiB 的 system.journal，版本不兼容时保留缺口。暂不解析压缩轮转日志和 Windows 事件。不同日志可能重复收录同一事件。原机磁盘缺席、日志缺失和时间偏差都会影响判断，启动能力保留为未知。
+
+## 故障知识库
+
+专业模式进入实时或离线诊断结果页，按 **5 故障候选**，选 **1 本地检索** 或 **2 百炼在线**，再选编号查看证据和排除条件。选中候选只显示详情。模拟启动单独展示串口线索。
+
+```sh
+syst search "磁盘还有空间却不能创建文件"
+syst search "开机等待设备后进入紧急模式" --online --json
+syst assess --target /mnt/offline-root --online --json
+syst check --baseline --json
+```
+
+在线模式从当前进程的 `DASHSCOPE_API_KEY` 读取密钥，使用[百炼北京区接口](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/)。可通过 `SYST_BAILIAN_WORKSPACE` 指定业务空间 ID。密钥只需在运行命令的环境中配置。向量请求按量计费，进程首次检索会发送内置卡片，索引仅在本进程内复用。
+
+- `search --online` 发送手写的查询原文，请勿输入敏感信息。没有现场证据时所有结果都标为待核实。
+- `check`、`assess` 和交互诊断的在线查询只发送匹配的内置标题，不发送原始日志、路径、主机名称或分区标识。标题仍会反映故障类型。
+- `knowledge.backend` 为 `bm25-fallback` 表示向量不可用，已切回全文检索。`none` 表示没有适用的检索特征。
+- `knowledge.options` 最多给出五个方向。相关度只用于排序。置信度是证据等级，没有经过概率校准，不能当成修复成功率。原始报告及 `knowledge.evidence` 仅供本地核对，外发前应脱敏。
 
 ## 专项诊断
 

@@ -1,0 +1,96 @@
+"""中英文全文检索与可选向量重排。证据置信度独立计算，任何排序都不能授权写入。"""
+from collections import Counter
+from functools import lru_cache
+import math
+import re
+
+from casebook import CARDS
+from evidence import normalize
+
+
+def tokens(text):
+    """中文用相邻双字，保留 ENOSPC、inode、systemd 等完整术语。"""
+    for word in re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", text.lower()):
+        if word.isascii() or len(word) == 1:
+            yield word
+        else:
+            yield from (word[i:i+2] for i in range(len(word)-1))
+
+
+@lru_cache(maxsize=1)
+def corpus():
+    docs = [Counter(tokens(c.text)) for c in CARDS]
+    df = Counter(t for doc in docs for t in doc)
+    lengths = [sum(doc.values()) for doc in docs]
+    return docs, df, lengths, sum(lengths)/len(docs)
+
+
+def bm25(query):
+    docs, df, lengths, average = corpus()
+    scores = []
+    terms = set(tokens(query))
+    for doc, size in zip(docs, lengths):
+        scale = 1.2 * (0.25 + 0.75 * size / average)
+        scores.append(sum(math.log(1 + (len(docs) - df[t] + .5) / (df[t] + .5))
+                          * doc[t] * 2.2 / (doc[t] + scale) for t in terms if t in doc))
+    return scores
+
+
+def search(query, online=False, evidence=None):
+    """手动查询允许自由文本。诊断查询仅由内置标签生成，并强制至少一条匹配证据。"""
+    if not query.strip() or len(query) > 1000:
+        raise ValueError("检索内容需为 1 至 1000 字")
+    lexical = bm25(query)
+    vectors = None
+    backend = "bm25"
+    if online:
+        try:
+            from embedding import similarity
+            vectors = similarity(query, [c.text for c in CARDS])
+            backend = "bm25+text-embedding-v4"
+        except Exception:
+            backend = "bm25-fallback"
+    high = max(lexical) or 1
+    options = []
+    present = {tag for r in (evidence or []) for tag in r["codes"]}
+    for i, card in enumerate(CARDS):
+        vec = None if vectors is None else vectors[i]
+        if evidence is None and not lexical[i] and (vec is None or vec < .35):
+            continue
+        matches = [r for r in (evidence or []) if set(card.signals).intersection(r["codes"])]
+        if evidence is not None:
+            if not matches:
+                continue
+            if card.key in ("disk.absent", "disk.changed") and "missing" not in present:
+                continue
+            if card.key == "config.logs" and "logs" not in present:
+                continue
+        # 同一探针的多行只计一次。历史日志和模拟启动不能证明原机当前状态。
+        current = {r["source"] for r in matches if r["scope"] not in ("history", "simulation")}
+        grade = "待核实"
+        if current:
+            grade = "中" if len(current) >= 2 or any(
+                r["status"] == "risk" and r["scope"] not in ("history", "simulation") for r in matches) else "低"
+        if len(current) >= 2 and any(r["status"] == "risk" and r["source"] in current for r in matches):
+            grade = "高"
+        if (card.key in ("disk.absent", "disk.changed", "disk.quota", "memory.limit")
+                or card.key in ("disk.inode", "disk.space") and card.signals[0] not in present):
+            grade = "待核实"
+        score = lexical[i]/high if vec is None else .45*lexical[i]/high + .55*vec
+        options.append(dict(id=card.key, title=card.title, symptoms=card.symptoms,
+                            counter=card.counter, check=card.check, confidence=grade,
+                            refs=[r["ref"] for r in matches], relevance=round(score, 4),
+                            current=bool(current)))
+    priority = {"高": 3, "中": 2, "低": 1, "待核实": 0}
+    # 先看本轮证据，再看可信程度。同一缺盘现象保留两种解释，不按相似度定因。
+    options.sort(key=lambda x: (x["current"], priority[x["confidence"]], x["relevance"]), reverse=True)
+    return dict(backend=backend, options=options[:5])
+
+
+def explain(report, online=False):
+    """不发送原报告或原始标签。只将命中证据码的内置标题作为查询。"""
+    pack = normalize(report)
+    codes = {tag for row in pack["records"] for tag in row["codes"]}
+    query = " ".join(c.title for c in CARDS if codes.intersection(c.signals))
+    result = search(query, online, pack["records"]) if query else dict(backend="none", options=[])
+    return dict(evidence=pack, **result)

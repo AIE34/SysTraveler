@@ -81,10 +81,13 @@ def retrieve(report):
     return results
 
 
-def enrich(report):
+def enrich(report, online=False):
     """检索失败时保留原始诊断，避免知识层故障中断救援。"""
     try:
+        from retrieval import explain
         cases = retrieve(report)
+        analysis = explain(report, online)
     except Exception:
         return dict(report, knowledge={"status": "unavailable", "cases": []})
-    return dict(report, knowledge={"status": "matched" if cases else "no_match", "cases": cases})
+    matched = cases or analysis["options"]
+    return dict(report, knowledge={"status": "matched" if matched else "no_match", "cases": cases, **analysis})

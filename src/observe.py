@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from extra_checks import ResidentTrend
-from host import local_identity
+from host import local_identity, read
 from skills import REGISTRY
 
 
@@ -119,7 +119,7 @@ def observe(duration=180, interval=INTERVAL, progress=None):
         raise ValueError("采样时长须为间隔的整数倍，范围 1–3600 秒")
     snapshot = windows_snapshot if os.name == "nt" else linux_snapshot
     rows = []
-    report = {"mode": "live", "target_os": local_identity(), "source": platform.system(), "hostname": platform.node(),
+    report = {"mode": "live", "boot_id": read("/proc/sys/kernel/random/boot_id"), "target_os": local_identity(), "source": platform.system(), "hostname": platform.node(),
               "started": datetime.now().astimezone().isoformat(timespec="seconds"),
               "interval_s": interval, "samples": rows}
     trend = ResidentTrend()
@@ -216,6 +216,6 @@ class RollingSampler:
             elapsed += row["elapsed_s"]
             row["elapsed_s"] = round(elapsed, 2)
         signals = pressure(rows) if rows else []
-        return {"target_os": local_identity(), "samples": rows, "warning": error,
+        return {"boot_id": read("/proc/sys/kernel/random/boot_id"), "target_os": local_identity(), "samples": rows, "warning": error,
                 "summary": summarize(rows) if rows else {},
                 "signals": signals, "skills": REGISTRY.run("live", samples=rows, signals=signals)}

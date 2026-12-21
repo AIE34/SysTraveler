@@ -5,6 +5,7 @@ import math
 import re
 
 from casebook import CARDS, eligible, reference
+from overview import overview
 from evidence import normalize
 
 
@@ -40,16 +41,26 @@ def search(query, online=False, evidence=None, **context):
     """手动查询允许自由文本。诊断查询仅由内置标签生成，并强制至少一条匹配证据。"""
     if not query.strip() or len(query) > 1000:
         raise ValueError("检索内容需为 1 至 1000 字")
+    from library import changes, overlay
+    import sqlite3
     cards = eligible(browse=evidence is None, **context)
+    warning = False
+    try:
+        data = changes()
+        cards = overlay(cards, context, evidence is None, data)
+    except (ValueError, TypeError, KeyError, OSError, sqlite3.Error, AttributeError):
+        data = {}
+        warning = True
     if not cards:
         return dict(backend="none", options=[])
     lexical = bm25(query, cards)
     vectors = None
     backend = "bm25"
-    if online:
+    public = [c for c in cards if c.key not in data]
+    if online and public:
         try:
             from embedding import similarity
-            vectors = similarity(query, [c.text for c in cards])
+            vectors = dict(zip((c.key for c in public), similarity(query, [c.text for c in public])))
             backend = "bm25+text-embedding-v4"
         except Exception:
             backend = "bm25-fallback"
@@ -57,7 +68,7 @@ def search(query, online=False, evidence=None, **context):
     options = []
     present = {tag for r in (evidence or []) for tag in r["codes"]}
     for i, card in enumerate(cards):
-        vec = None if vectors is None else vectors[i]
+        vec = None if vectors is None else vectors.get(card.key)
         if evidence is None and not lexical[i] and (vec is None or vec < .35):
             continue
         matches = [r for r in (evidence or []) if set(card.signals).intersection(r["codes"])]
@@ -76,18 +87,18 @@ def search(query, online=False, evidence=None, **context):
                 r["status"] == "risk" and r["scope"] not in ("history", "simulation") for r in matches) else "低"
         if len(current) >= 2 and any(r["status"] == "risk" and r["source"] in current for r in matches):
             grade = "高"
-        if (card.key in ("disk.absent", "disk.changed", "disk.quota", "memory.limit")
+        if (card.key.startswith("user.") or card.key in ("disk.absent", "disk.changed", "disk.quota", "memory.limit")
                 or card.key in ("disk.inode", "disk.space") and card.signals[0] not in present):
             grade = "待核实"
         score = lexical[i]/high if vec is None else .45*lexical[i]/high + .55*vec
-        options.append(dict(id=card.key, source=reference(card.key), auto=bool(card.signals), title=card.title, symptoms=card.symptoms,
+        options.append(dict(id=card.key, source="local" if card.key in data else reference(card.key), auto=bool(card.signals), title=card.title, symptoms=card.symptoms,
                             counter=card.counter, check=card.check, confidence=grade,
                             refs=[r["ref"] for r in matches], relevance=round(score, 4),
                             current=bool(current)))
     priority = {"高": 3, "中": 2, "低": 1, "待核实": 0}
     # 先看本轮证据，再看可信程度。同一缺盘现象保留两种解释，不按相似度定因。
     options.sort(key=lambda x: (x["current"], priority[x["confidence"]], x["relevance"]), reverse=True)
-    return dict(backend=backend, options=options[:5])
+    return dict(backend=backend, options=options[:5], library_error=warning)
 
 
 def explain(report, online=False):
@@ -97,4 +108,4 @@ def explain(report, online=False):
     context = dict(mode=pack["mode"], system=pack["system"], version=pack["version"], arch=pack["arch"])
     query = " ".join(c.title for c in eligible(**context) if codes.intersection(c.signals))
     result = search(query, online, pack["records"], **context) if query else dict(backend="none", options=[])
-    return dict(evidence=pack, **result)
+    return dict(evidence=pack, overview=overview(report, pack), **result)

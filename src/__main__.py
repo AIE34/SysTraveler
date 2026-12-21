@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.0.3"
+VERSION = "2.0.4"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -291,7 +291,54 @@ def read_offline(row, unit=None):
     return client_devices(row, unit=unit) if "device" in row else assess(row, [], unit)
 
 
+def show_overview(knowledge, brief=False):
+    summary = knowledge.get("overview")
+    if not summary:
+        field("证据汇总", "本轮未能生成汇总")
+        return
+    counts = summary["counts"]
+    field("证据汇总", f"风险 {counts.get('risk', 0)} · 线索 {counts.get('clue', 0)} · 缺口 {len(summary['gaps'])}")
+    for item in summary["hypotheses"][:2 if brief else None]:
+        field("待核实关联", item["hypothesis"])
+        if not brief:
+            field("依据", item["scope"] + " · " + " + ".join(item["refs"]))
+            field("补查", item["next_check"])
+    if brief:
+        return
+    labels = {"threads":"逻辑处理器", "ram_bytes":"内存字节数", "gpu_count":"显示设备数",
+              "active_interfaces":"活动网卡", "kernel":"内核", "firmware":"固件",
+              "cpu_pct":"CPU 占用 %", "memory_pct":"内存占用 %", "iowait_pct":"I/O 等待 %",
+              "steal_pct":"虚拟 CPU 等待 %", "load1":"一分钟负载", "available_mib":"可用内存 MiB",
+              "failed_units":"失败单元", "inode_pct":"inode 占用 %", "used_pct":"分区占用 %",
+              "free_blocks_pct":"可用块 %", "free_inodes_pct":"可用 inode %"}
+    for name, value in summary["hardware"].items():
+        field(labels.get(name, name), str(value))
+    stats = {"snapshot":"快照", "latest":"最新", "peak":"峰值", "samples":"样本数",
+             "max_partition":"分区最大值", "count":"数量"}
+    for name, values in summary["metrics"].items():
+        field(labels.get(name, name), "  ".join(f"{stats.get(k,k)} {v}" for k, v in values.items()))
+    for item in summary["conflicts"]:
+        field("注意", item["note"] + " · " + " / ".join(item["refs"]))
+    from evidence import SIGNALS
+    codes = {v:k for k,v in SIGNALS.items()}
+    codes.update({"space":"空间不足", "inode":"文件数量接近上限", "cpu":"CPU 偏高",
+                  "memory":"内存偏高", "missing":"分区引用无匹配", "host.units":"服务失败",
+                  "identity":"分区标识冲突", "logs":"日志轮转异常", "iowait":"读写等待偏高"})
+    scopes = {"check":"本机", "local_static":"本机配置", "live":"采样", "history":"历史",
+              "offline":"离线", "simulation":"模拟"}
+    for events, label in ((summary["timeline"], "观测时间线 · UTC"), (summary["undated"], "时间不完整")):
+        if events:
+            print("  " + label)
+        for e in events[-20:]:
+            signal = "、".join(codes.get(k,k) for k in e["codes"]) or e["source"]
+            field(e["at"] or "未排序", scopes.get(e["scope"], e["scope"]) + " · " + signal + " · " + e["ref"])
+        if len(events) > 20:
+            field("省略", f"另有 {len(events)-20} 条，完整记录见 JSON")
+
+
 def show_options(result, brief=False):
+    if result.get("library_error"):
+        field("个人卡片", "读取失败，当前仅显示内置卡")
     if result.get("backend") == "bm25-fallback":
         field("检索", "在线向量不可用，已使用本地全文检索")
     for i, option in enumerate(result.get("options", [])[:2 if brief else 5], 1):
@@ -305,6 +352,7 @@ def show_options(result, brief=False):
 
 
 def show_knowledge(knowledge, brief):
+    show_overview(knowledge, True)
     if knowledge["status"] == "unavailable":
         field("本地案例", "检索不可用，已保留原始诊断")
     for case in knowledge["cases"][:1 if brief else None]:
@@ -670,6 +718,9 @@ def candidate_page(report):
                 field("依据", f"{record['scope']} · {record['source']} · {record['ref']}")
         field("排除条件", selected["counter"])
         field("下一步", selected["check"])
+        if selected["id"].startswith("user."):
+            field("个人卡片", "仅供参考，未绑定修复操作")
+            return
         if input("  [1] 查看修复指引   [0] 返回  > ").strip() == "1":
             from kb.repair import lookup
             scope = knowledge["evidence"]
@@ -721,14 +772,17 @@ def results(row, mode):
             first = False
             while True:
                 extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
-                print(f"  [1] 复查{extra}   [4] 详情   [5] 故障候选   [0] 返回   [Q] 退出")
+                print(f"  [1] 复查{extra}   [4] 详情   [5] 故障候选   [6] 证据与时间线   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 if key in ("0", "q"):
                     return key
                 if key in ("1", ""):
                     break
                 try:
-                    if key == "5":
+                    if key == "6":
+                        from knowledge import enrich
+                        show_overview(enrich(result)["knowledge"])
+                    elif key == "5":
                         candidate_page(result)
                     elif key == "4":
                         if live:
@@ -769,12 +823,15 @@ def detection(row):
         print("  系统维护")
         print(f"  [4] 故障修复{lock}   [5] 数据迁移{lock}   [6] 系统重装{lock}")
         print("  高级功能")
-        print(f"  [7] 故障实验{lock}   [8] 救援报告{lock}   [9] 主机信息")
+        print(f"  [7] 故障实验{lock}   [8] 救援报告{lock}   [9] 主机信息   [10] 知识库")
         print("  [0] 重选系统   [Q] 退出")
         key = input("  traveler > ").strip().lower()
         if key in ("0", "q"):
             return key
-        if key == "9":
+        if key == "10":
+            from library import manage
+            manage(select_item)
+        elif key == "9":
             show_host_page(local_host())
         elif key in ("4", "5", "6", "7", "8"):
             if not available:
@@ -968,6 +1025,9 @@ def search_page(argv):
 
 
 def main():
+    if sys.argv[1:] == ["cards"]:
+        from library import manage
+        return manage(select_item)
     if sys.argv[1:2] == ["search"]:
         return search_page(sys.argv[2:])
     if sys.argv[1:2] == ["--blank-install"] and len(sys.argv) == 3:
@@ -991,7 +1051,7 @@ def main():
     if sys.argv[1:2] == ["repair"]:
         from repair import main as repair_main
         return repair_main(sys.argv[2:])
-    parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 另见 syst search / repair / report / migrate / install --help")
+    parser = argparse.ArgumentParser(prog="syst", description="主机感知与系统定位 · 另见 syst cards / search / repair / report / migrate / install --help")
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("page", nargs="?", choices=["host", "scan", "all", "observe", "assess", "skills", "check", "diagnose", *ACTIONS], help="主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理")
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")

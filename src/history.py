@@ -1,4 +1,5 @@
 """使用救援机的 journalctl 读取受限大小的离线日志副本。"""
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -21,7 +22,7 @@ def read_journal(data):
         path.write_bytes(data)
         proc = subprocess.run(["/usr/bin/journalctl", "--file=" + str(path), "--no-pager",
                                "--quiet", "--lines=120", "--priority=warning",
-                               "--output=json", "--output-fields=MESSAGE,_SYSTEMD_UNIT"],
+                               "--output=json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,_BOOT_ID,__REALTIME_TIMESTAMP"],
                               capture_output=True, timeout=5, stdin=subprocess.DEVNULL,
                               env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"})
     if proc.returncode:
@@ -37,11 +38,18 @@ def read_journal(data):
         unit = item.get("_SYSTEMD_UNIT", "")
         if not isinstance(unit, str) or not re.fullmatch(r"[\w@.:-]{1,160}", unit):
             unit = ""
+        boot = item.get("_BOOT_ID")
+        if not isinstance(boot, str) or not re.fullmatch("[0-9a-f]{32}", boot):
+            boot = None
+        try:
+            stamp = datetime.fromtimestamp(int(item["__REALTIME_TIMESTAMP"])/1e6, timezone.utc).isoformat()
+        except (ValueError, KeyError, TypeError, OverflowError, OSError):
+            stamp = None
         for signal in log_signals([message]):
-            key = signal, unit
-            counts[key] = counts.get(key, 0) + 1
-    return [{"source": "system.journal", "signal": s, "device": u,
-             "count": n, "last": "历史警告"} for (s, u), n in counts.items()]
+            entry = counts.setdefault((signal, unit, boot), dict(source="system.journal",
+                signal=signal, device=unit, boot_id=boot, count=0))
+            entry.update(count=entry["count"]+1, last=stamp or "历史警告")
+    return list(counts.values())
 
 
 def journal_history(row, read):

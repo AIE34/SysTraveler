@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from host import local_identity
+from host import local_identity, sense, read
 from skills import REGISTRY
 from probes import connectivity, counters, journal, readonly, unit_details
 
@@ -108,5 +108,13 @@ def check():
         gaps["system_journal"] = "unavailable"
     results = REGISTRY.run("check", **facts)
     results.sort(key=lambda r: ("risk", "clue", "unknown", "clear").index(r["status"]))
-    return {"mode": "check", "target_os": local_identity(), "checked": datetime.now().astimezone().isoformat(timespec="seconds"),
+    profile = {}
+    try:
+        host = sense()
+        profile = dict(threads=host["threads"], ram_bytes=host["memory"].get("MemTotal"),
+                       firmware=host["firmware"], kernel=host["kernel"], gpu_count=len(host["gpu"]),
+                       active_interfaces=len(host["network"]["up"]))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        gaps["hardware"] = type(exc).__name__
+    return {"mode": "check", "hardware": profile, "boot_id": read("/proc/sys/kernel/random/boot_id"), "target_os": local_identity(), "checked": datetime.now().astimezone().isoformat(timespec="seconds"),
             "extra_checks": events, "gaps": gaps, "unit_details": facts["unit_details"], "skills": results}

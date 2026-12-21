@@ -90,7 +90,10 @@ def normalize(report):
                             scope=scope, time=when))
 
     groups = [("", report, mode)]
-    if mode == "live" and report.get("check"):
+    linked = report.get("check") or {}
+    same = all(not report.get(k) or not linked.get(k) or report[k] == linked[k]
+               for k in ("target", "boot_id", "uuid"))
+    if mode == "live" and linked and same:
         groups.append(("/check", report["check"], "check"))
     for prefix, part, scope in groups:
         for i, finding in enumerate(part.get("skills", [])):
@@ -109,6 +112,13 @@ def normalize(report):
                 codes = features(key, item) if status in ("risk", "clue") else []
                 if codes or status == "unknown":
                     record(f"{ref}/evidence/{n}", key, status, codes, scope, when)
+        if scope == "check":
+            for i, detail in enumerate(part.get("unit_details", [])):
+                labels = detail.get("journal", {}).get("signals", {})
+                codes = [SIGNALS[label] for label in labels if label in SIGNALS]
+                if codes:
+                    record(f"{prefix}/unit_details/{i}/journal", "unit.journal", "clue",
+                           codes, scope, part.get("checked"))
         for i, event in enumerate(part.get("extra_checks", [])):
             record(f"{prefix}/extra_checks/{i}", event["code"], "clue", [event["code"]],
                    scope, part.get("checked"))
@@ -116,6 +126,11 @@ def normalize(report):
             from extra_checks import pressure_codes
             for i, sample in enumerate(part.get("samples", [])):
                 codes = pressure_codes(sample)
+                if sample.get("oom_kill", 0):
+                    codes.append("oom")
+                for name, threshold in (("cpu", 90), ("memory", 90), ("iowait", 20)):
+                    if sample.get(name+"_pct", 0) >= threshold:
+                        codes.append(name)
                 if codes:
                     record(f"{prefix}/samples/{i}", "sampling", "clue", codes, scope, sample.get("time"))
     if mode in ("offline", "local_static"):
@@ -128,10 +143,10 @@ def normalize(report):
         for i, signal in enumerate(report.get("serial_signals", [])):
             record(f"/serial_signals/{i}", "serial", "clue", [SIGNALS.get(signal)], mode, None)
     # 只用采集时保存的目标属性。重放历史报告时不能混入复查机器的信息。
-    snapshot = report.get("check", {}) if mode == "live" else {}
+    snapshot = linked if mode == "live" and same else {}
     target = report.get("target_os") or snapshot.get("target_os") or {}
     arch = report.get("arch") or target.get("arch")
-    return dict(schema="syst.evidence/1", mode=mode, target=report.get("target"),
+    return dict(excluded_check=bool(linked and not same), schema="syst.evidence/1", mode=mode, target=report.get("target"),
                 os=report.get("os"), system=target.get("id"), version=target.get("version"),
                 arch=arch, checked=report.get("checked"),
                 records=records)

@@ -55,7 +55,7 @@ def setup(root, token):
 
 
 @contextmanager
-def temporary(disk, root):
+def temporary(disk, root, feed=None):
     """为采样单独复制工作盘，退出时一并清理服务和客机临时文件。"""
     from repair import mounted
     if shutil.disk_usage(disk.parent).free < disk.stat().st_size + 3 * 2**30:
@@ -63,21 +63,34 @@ def temporary(disk, root):
     with tempfile.TemporaryDirectory(dir=disk.parent) as name:
         target = Path(name) / "guest.raw"
         token = secrets.token_hex(12)
-        print("  准备客机临时副本，结束后自动删除…", flush=True)
-        subprocess.run(["cp", "--sparse=always", "--reflink=auto", disk, target], check=True)
+        if not feed:
+            print("  准备客机临时副本，结束后自动删除…", flush=True)
+        command = ["cp", "--sparse=always", "--reflink=auto", disk, target]
+        # 用户在准备阶段退出时，不必等整份临时盘复制完成。
+        with subprocess.Popen(command) as copying:
+            while copying.poll() is None:
+                if not feed:
+                    copying.wait()
+                elif feed.stop.wait(0.25):
+                    copying.terminate()
+                    copying.wait()
+                    raise InterruptedError("已取消启动")
+            if copying.returncode:
+                raise subprocess.CalledProcessError(copying.returncode, command)
         target.chmod(0o600)
         with mounted(target, root, True) as path:
             setup(path, token)
         yield target, token
 
 
-def sample(disk, root):
+def sample(disk, root, **kwargs):
     """准备临时服务失败时退回虚拟机进程指标，避免把两种口径混用。"""
     from simulation import sample as launch
     with ExitStack() as cleanup:
         try:
-            target, token = cleanup.enter_context(temporary(disk, root))
+            target, token = cleanup.enter_context(temporary(disk, root, **kwargs))
         except (ValueError, OSError, subprocess.CalledProcessError) as exc:
-            print("  无法准备内部采样，仅显示虚拟机运行开销。", str(exc) if isinstance(exc, ValueError) else "")
-            return launch(disk=disk)
-        return launch(disk=target, token=token)
+            if not kwargs:
+                print("  无法准备内部采样，仅显示虚拟机运行开销。", str(exc) if isinstance(exc, ValueError) else "")
+            return launch(disk=disk, **kwargs)
+        return launch(disk=target, token=token, **kwargs)

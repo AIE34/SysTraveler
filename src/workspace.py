@@ -1,5 +1,6 @@
 """管理登记盘的持久模拟副本，只有明确选择覆盖时才写回整盘。"""
 import hashlib
+import time
 import os
 import shutil
 import subprocess
@@ -53,11 +54,48 @@ def clone(fd, size, path, expected=None):
     return value
 
 
-def prepare(home, row):
+def config_signature(path):
+    """只对实验涉及的配置做变化提示，不能替代覆盖原盘前的整盘校验。"""
+    result = hashlib.sha256()
+    for locate in [config, *(case.file for case in BY_KEY.values())]:
+        try:
+            value = hashlib.sha256(locate(path).read_bytes()).digest()
+        except (ValueError, OSError):
+            value = b"?"
+        result.update(value)
+    return result.hexdigest()
+
+
+def source_check(home, row, work):
+    """旧版本没有基线时直接比较两份配置，不把副本修改误判为原盘故障。"""
+    with lab.partition(row) as path:
+        current = config_signature(path)
+    marker = work / "source.config"
+    if marker.exists():
+        if private_file(marker).read_text() == current:
+            return work
+        print("  原盘配置已变化，现有副本没有同步。")
+    else:
+        disk, _, root = layout(work)
+        with mounted(disk, root) as path:
+            if config_signature(path) == current:
+                with marker.open("x") as fp:
+                    fp.write(current)
+                return work
+        print("  原盘与旧副本配置不同，无法确定哪一侧发生了修改。")
+    choice = input("  [1] 从原盘新建（保留旧副本）   [2] 继续旧副本   [0] 返回 > ").strip()
+    if choice == "1":
+        return prepare(home, row, refresh=True)
+    if choice == "2":
+        return work
+    return None
+
+
+def prepare(home, row, refresh=False):
     """首次进入时从原盘创建副本并保存来源摘要，之后沿用工作盘上的修复进度。"""
     work = home / "simulation"
-    if not work.exists():
-        print("  首次使用，正在复制原盘…", flush=True)
+    if not work.exists() or refresh:
+        print("  正在复制原盘…", flush=True)
         with tempfile.TemporaryDirectory(dir=home) as tmp:
             stage = Path(tmp) / "new"
             stage.mkdir()
@@ -68,23 +106,42 @@ def prepare(home, row):
                     out.write(text)
                     out.flush()
                     os.fsync(out.fileno())
-            layout(stage)
+            disk, _, root = layout(stage)
+            with mounted(disk, root) as path:
+                with (stage / "source.config").open("x") as fp:
+                    fp.write(config_signature(path))
             sync_directory(stage)
-            stage.rename(work)
+            archive = None
+            if work.exists():
+                archive = Path(tempfile.mkdtemp(prefix="previous-", dir=home)) / "simulation"
+                work.rename(archive)
+            try:
+                stage.rename(work)
+            except OSError:
+                if archive:
+                    archive.rename(work)
+                raise
+            if archive:
+                print("  旧副本与快照保留在", archive)
             sync_directory(home)
     lab.require(not work.is_symlink() and work.stat().st_uid == 0
                 and not work.stat().st_mode & 0o077, "副本目录异常")
-    return work
+    return work if refresh else source_check(home, row, work)
 
 
-def scan(disk, rows, root):
+def static_report(disk, rows, root):
+    """启动前只取一次工作盘证据，与客机运行读数分开。"""
     with mounted(disk, root) as path:
         from host import release
-        from knowledge import enrich
         report = new_report("offline", root["path"], "模拟系统")
         report["target_os"] = release(directory_text(path, "usr/lib/os-release") or "") or release(
             directory_text(path, "etc/os-release") or "")
-        report = enrich(collect(report, rows, lambda name: directory_text(path, name)))
+        return collect(report, rows, lambda name: directory_text(path, name))
+
+
+def scan(disk, rows, root):
+    from knowledge import enrich
+    report = enrich(static_report(disk, rows, root))
     for option in report["knowledge"].get("options", [])[:2]:
         print("  副本静态候选 ·", option["title"], "·", option["confidence"])
     print("  " + report["assessment"])
@@ -220,30 +277,62 @@ def enter(row, token, select_item):
         return simulation.sample(row=row)
     with locked_case(lab.LAB):
         work = prepare(lab.LAB, row)
+        if work is None:
+            return 0
+        return workspace_menu(work, row, binding, token, select_item)
+
+
+def workspace_menu(work, row, binding, token, select_item):
+    """启动和读取共用同一会话。修改工作盘前释放临时客机，之后从新状态启动。"""
+    session = None
+    try:
         while True:
             disk, rows, root = layout(work)
             from maintenance import simulated, local_menu
             fresh = simulated(work, binding, disk, rows, root)
+            context = WorkspaceTarget(work, binding, token, disk, rows, root)
+            if session is None:
+                session = simulation.Background(context)
             print("\n  模拟系统 ·", "Debian 13.6" if fresh else row["disk"] + " 的副本")
-            print("  [1] 实时采样   [2] 离线检测")
+            print("  后台采样中" if session.thread.is_alive() else session.latest)
+            print("  [1] 查看实时结果   [2] 离线检测")
             print("  [3] 注入故障   [4] 修复故障")
             print("  [5] 保存快照   [6] 回滚快照")
             if not fresh:
                 print("  [7] 覆盖原盘   [8] 仅应用修复")
-            print("  [9] 数据迁移   [10] 系统重装   [0] 返回   [Q] 退出")
+            print("  [9] 数据迁移   [10] 系统重装")
+            print("  [11] 从原盘新建   [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             print()
             try:
                 if key in ("q", "0"):
                     return 10 if key == "q" else 0
+                session.touched = time.monotonic()
+                if key == "1":
+                    if session.thread.is_alive():
+                        for issue in session.issues:
+                            print("  启动前配置 ·", issue if issue.isprintable() else ascii(issue))
+                        print(session.latest)
+                    else:
+                        session.close()
+                        session = None
+                    continue
+                if key == "11" and input("  [1] 保留旧副本并从原盘新建   [0] 取消 > ").strip() != "1":
+                    continue
+                if key in ("3", "4", "6", "9", "10", "11"):
+                    session.close()
+                    session = None
+                if key == "11":
+                    lab.inspect_target(binding, token)
+                    work = prepare(lab.LAB, row, refresh=True)
+                    continue
                 if key in ("9", "10"):
                     local_menu(select_item, work, binding, key)
                     continue
                 if fresh and key in ("7", "8"):
                     print("  重装后的模拟系统不能写回原盘。")
                     continue
-                context = WorkspaceTarget(work, binding, token, disk, rows, root)
-                actions = {"1": "simulation.sample", "2": "verify.offline",
+                actions = {"2": "verify.offline",
                            "3": "experiment.inject", "5": "snapshot.save",
                            "6": "snapshot.restore", "7": "disk.publish", "8": "disk.apply"}
                 if key == "4":
@@ -251,8 +340,10 @@ def enter(row, token, select_item):
                     on_copy(work, disk, rows, root, mode="workspace")
                     key = "2"
                 if key in actions:
-                    result = REGISTRY.invoke(actions[key], "workspace", context=context)
-                    if key == "1" and result == 10:
-                        return 10
+                    REGISTRY.invoke(actions[key], "workspace", context=context)
             except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 print("  操作未完成 ·", str(exc) if str(exc).isprintable() else ascii(exc))
+
+    finally:
+        if session:
+            session.close()

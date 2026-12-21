@@ -61,10 +61,13 @@ class GuestTests(unittest.TestCase):
               patch.object(w, "prepare", return_value=folder),
               patch.object(w, "layout", return_value=(disk, [root], root)),
               patch("repair.layout", return_value=(disk, [root], root)),
+              patch.object(w, "static_report", return_value={"risks": ["test"]}),
               patch("guest.sample", return_value=0) as sample,
               patch("builtins.input", side_effect=["1", "0"]),
               patch("sys.stdout", new_callable=io.StringIO) as out):
             self.assertEqual(w.enter(dict(disk="test"), "token", None), 0)
-            sample.assert_called_once_with(disk, root)
+            self.assertEqual(sample.call_args.args, (disk, root))
+            self.assertTrue(sample.call_args.kwargs["feed"].stop.is_set())
+            self.assertEqual(sample.call_args.kwargs["feed"].issues, ("test",))
             self.assertIn("[9] 数据迁移", out.getvalue())
             self.assertIn("[10] 系统重装", out.getvalue())

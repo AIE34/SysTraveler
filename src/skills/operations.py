@@ -1,4 +1,5 @@
 """将已登记的操作映射到本地实现，区分副本、模拟系统与登记盘的权限。"""
+import subprocess
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -30,6 +31,7 @@ class WorkspaceTarget:
     disk: Path
     rows: list
     root: dict
+    feed: object = None
     mode = "workspace"
 
 
@@ -84,6 +86,12 @@ def workspace(action, ctx):
     args = ctx.disk, ctx.rows, ctx.root
     if action == "sample":
         from guest import sample
+        if ctx.feed:
+            try:
+                ctx.feed.issues = tuple(work.static_report(*args)["risks"])
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                ctx.feed.issues = ("未能读取，请单独离线检查",)
+            return sample(ctx.disk, ctx.root, feed=ctx.feed)
         return sample(ctx.disk, ctx.root)
     if action == "scan":
         return work.scan(*args)

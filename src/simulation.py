@@ -1,5 +1,7 @@
 """在隔离的 QEMU 会话中观察启动和资源使用，试启动的临时写入不合并到基础盘。"""
 import base64
+import io
+import threading
 from collections import deque
 from contextlib import contextmanager
 import hashlib
@@ -206,7 +208,7 @@ def resources(pid):
     return time.monotonic(), cpu, rss
 
 
-def session(proc, overlay, token=None):
+def session(proc, overlay, token=None, feed=None):
     """分开记录串口证据、客机内部指标和 QEMU 开销，过期的客机样本不作为实时结果。"""
     from guest import parse
     guest_samples = deque(maxlen=WINDOW // INTERVAL)
@@ -219,13 +221,19 @@ def session(proc, overlay, token=None):
     serial = b""
     signals = set()
     stage = 0
-    print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 退出采样后丢弃本次启动的写入")
-    print("  实时采样 · 模拟系统" if token else "  仅显示虚拟机运行开销，无法读取系统内部数据。")
+    if feed:
+        feed.latest = "  虚拟机运行中，等待首个样本…"
+    else:
+        print("  QEMU 已连接 · 1 vCPU / 1024 MiB / 无网卡 · 退出采样后丢弃本次启动的写入")
+        print("  实时采样 · 模拟系统" if token else "  仅显示虚拟机运行开销，无法读取系统内部数据。")
     refresh = True
     while True:
         now, used, rss = resources(proc.pid)
         if now >= deadline:
-            print("  30 分钟无操作，结束虚拟启动。")
+            if feed:
+                feed.latest = "  采样已超时，请重新启动。"
+            else:
+                print("  30 分钟无操作，结束虚拟启动。")
             return "0"
         if now - last >= INTERVAL:
             samples.append((now, 100 * (used - cpu) / (now - last), rss))
@@ -251,31 +259,44 @@ def session(proc, overlay, token=None):
         stage = max(stage, evidence(serial))
         signals.update(log_signals(serial.decode(errors="replace").splitlines()))
         if refresh:
+            buffer = io.StringIO()
+            def emit(message):
+                print(message, file=buffer)
             stats = monitor.query("query-blockstats")[0]["stats"]
             from knowledge import enrich
             findings = REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None)
             facts = dict(mode="simulation", silent_seconds=0 if heard else now-started, skills=findings, serial_signals=sorted(signals))
-            for option in enrich(facts)["knowledge"].get("options", [])[:2]:
-                print("  模拟候选  " + option["title"] + " · " + option["confidence"])
+            for option in enrich(facts, False if feed else None)["knowledge"].get("options", [])[:2]:
+                emit("  模拟候选  " + option["title"] + " · " + option["confidence"])
             for finding in findings:
-                print("  启动证据  " + finding["summary"] + " · " + finding["next_check"])
+                emit("  启动证据  " + finding["summary"] + " · " + finding["next_check"])
             if signals:
-                print("  串口线索  " + "、".join(sorted(signals)) + " · 仅限当前模拟会话")
-            print(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
+                emit("  串口线索  " + "、".join(sorted(signals)) + " · 仅限当前模拟会话")
+            emit(f"  虚拟盘读 {stats['rd_bytes']/1024**2:.1f} MiB  写 {stats['wr_bytes']/1024**2:.1f} MiB"
                   f"  覆盖层 {os.fstat(overlay).st_blocks/2048:.1f} MiB")
             if guest_samples and now - guest_samples[-1][0] <= 3 * INTERVAL:
                 stamp, (cpu_pct, mem, processes, failed) = guest_samples[-1]
-                print(f"  模拟系统 CPU {cpu_pct}% · 内存 {mem}% · 进程 {processes} · 异常服务 {failed} · {int(now-stamp)} 秒前")
+                emit(f"  模拟系统 CPU {cpu_pct}% · 内存 {mem}% · 进程 {processes} · 异常服务 {failed} · {int(now-stamp)} 秒前")
             elif token:
-                print("  暂未收到系统数据，仅显示虚拟机运行开销。" if samples else "  等待模拟系统启动…")
+                emit("  暂未收到系统数据，仅显示虚拟机运行开销。" if samples else "  等待模拟系统启动…")
             if samples and (not guest_samples or now - guest_samples[-1][0] > 3 * INTERVAL):
-                print(f"  虚拟机进程 CPU {samples[-1][1]:.1f}%（单核基准）  驻留内存 {samples[-1][2]:.1f} MiB"
+                emit(f"  虚拟机进程 CPU {samples[-1][1]:.1f}%（单核基准）  驻留内存 {samples[-1][2]:.1f} MiB"
                       f"  {len(samples)} 个样本  CPU 峰值 {max(x[1] for x in samples):.1f}%")
             elif not token:
-                print(f"  等待首个 {INTERVAL} 秒样本")
-            print("  [1] 查看实时结果   [0] 停止并返回   [Q] 停止并退出\n  traveler > ", end="", flush=True)
+                emit(f"  等待首个 {INTERVAL} 秒样本")
+            if feed:
+                feed.latest = buffer.getvalue().rstrip()
+            else:
+                print(buffer.getvalue(), end="")
+                print("  [1] 查看实时结果   [0] 停止并返回   [Q] 停止并退出\n  traveler > ", end="", flush=True)
         refresh = False
         wait = max(0, min(last + INTERVAL, deadline) - time.monotonic())
+        if feed:
+            if feed.stop.wait(min(2, wait)):
+                return "0"
+            refresh = True
+            deadline = feed.touched + WINDOW
+            continue
         if select.select([sys.stdin], [], [], wait)[0]:
             line = sys.stdin.readline()
             print()
@@ -285,6 +306,29 @@ def session(proc, overlay, token=None):
                 return "0"
             deadline = time.monotonic() + WINDOW
             refresh = True
+
+
+class Background:
+    """后台独占 QMP，界面只读取完整结果。退出前等待覆盖层和子进程释放。"""
+    def __init__(self, context):
+        from dataclasses import replace
+        self.stop = threading.Event()
+        self.touched = time.monotonic()
+        self.latest = "  正在准备启动副本…"
+        self.issues = ()
+        self.context = replace(context, feed=self)
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def run(self):
+        try:
+            REGISTRY.invoke("simulation.sample", "workspace", context=self.context)
+        except Exception as exc:
+            self.latest = "  虚拟启动失败 · " + (str(exc) if str(exc).isprintable() else ascii(exc))
+
+    def close(self):
+        self.stop.set()
+        self.thread.join()
 
 
 def launch(token, select_item):
@@ -301,18 +345,22 @@ def launch(token, select_item):
     return enter(row, token, select_item)
 
 
-def sample(row=None, disk=None, token=None):
+def sample(row=None, disk=None, token=None, feed=None):
+    if feed and feed.stop.is_set():
+        return 0
     if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 1536*1024:
         raise ValueError("可用内存不足 1.5 GiB")
     accel = accelerator()
-    print(f"  BIOS · {accel.upper()} · 仅验证模拟环境中的启动表现")
+    if not feed:
+        print(f"  BIOS · {accel.upper()} · 仅验证模拟环境中的启动表现")
     from contextlib import nullcontext
     with (disk.open("rb") if disk else nullcontext()) as stream:
         source = nullcontext((stream.fileno(), disk.stat().st_size)) if disk else open_target(row)
         with source as (base, size), layer(size) as overlay:
             with machine(base, overlay, accel, disk is None) as proc:
-                result = session(proc, overlay, token)
-    print("  已停止虚拟机并释放临时覆盖层。")
+                result = session(proc, overlay, token, feed)
+    if not feed:
+        print("  已停止虚拟机并释放临时覆盖层。")
     return 10 if result == "q" else 0
 
 

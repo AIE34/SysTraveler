@@ -18,7 +18,7 @@ from repair import (mounted, atomic, audit, boot_ref, config, diagnose, digest, 
                     plan, private_file, read_config, sync_directory)
 from simulation import (Monitor, accelerator, discover, inventory, layer, machine,
                         open_target, target_disk)
-from snapshots import fingerprint
+from snapshots import fingerprint, stamp
 
 LAB = Path("/var/lib/syst/lab-target")
 
@@ -97,15 +97,34 @@ def original_config(binding):
     return original
 
 
+def verify_image(raw, checksum, quiet=False):
+    """同次开机内复用只读备份的完整校验。替换、写入或权限变化后重新计算。"""
+    cache = LAB / ".verified-image.json"
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    before = stamp(private_file(raw))
+    record = [boot, checksum, *before]
+    if boot and not raw.stat().st_mode & 0o222:
+        try:
+            if json.loads(private_file(cache).read_text()) == record:
+                return
+        except (OSError, ValueError):
+            pass
+    if not quiet:
+        print("  正在核实整盘备份…", flush=True)
+    require(fingerprint(raw) == checksum and stamp(raw) == before, "备份校验失败，停止操作")
+    with tempfile.NamedTemporaryFile("w", dir=LAB, delete=False) as out:
+        json.dump(record, out)
+    os.replace(out.name, cache)
+
+
 def verified_backup(binding, root, quiet=False):
     """对照原登记记录检查备份身份、整盘摘要和启动配置，避免把错误副本当作恢复来源。"""
     raw, rows, saved = layout(LAB)
     require(raw.stat().st_size == binding["size"] and saved["uuid"] == root["uuid"]
             and saved["partuuid"].lower() == root["partuuid"].lower(), "备份身份不符")
-    print("  正在检查备份…" if not quiet else "  正在检查…", flush=True)
     checksum = private_file(LAB / "verified.sha256").read_text().strip()
-    require(checksum == binding["sha256"] and fingerprint(raw) == checksum,
-            "备份校验失败，停止注入")
+    require(checksum == binding["sha256"], "备份登记摘要异常")
+    verify_image(raw, checksum, quiet)
     require(read_config(raw, saved) == original_config(binding), "备份与原配置不一致")
 
 

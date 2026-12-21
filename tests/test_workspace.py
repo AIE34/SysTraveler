@@ -54,7 +54,7 @@ class Publish(unittest.TestCase):
 
 
 class SourceAndSession(unittest.TestCase):
-    def test_source_difference_requires_decision(self):
+    def test_source_difference_warns_without_replacing(self):
         with tempfile.TemporaryDirectory() as d:
             work = Path(d)
             marker = work / "source.config"
@@ -62,13 +62,9 @@ class SourceAndSession(unittest.TestCase):
             with (patch.object(w.lab, "partition", return_value=nullcontext(work)),
                   patch.object(w, "config_signature", return_value="changed"),
                   patch.object(w, "private_file", side_effect=lambda p: p),
-                  patch.object(w, "prepare", return_value=work) as rebuild,
-                  patch("builtins.input", side_effect=["0", "2", "1"]), patch("sys.stdout")):
-                self.assertIsNone(w.source_check(work.parent, {}, work))
-                self.assertEqual(w.source_check(work.parent, {}, work), work)
-                rebuild.assert_not_called()
-                w.source_check(work.parent, {}, work)
-                rebuild.assert_called_once_with(work.parent, {}, refresh=True)
+                  patch("builtins.input") as ask, patch("sys.stdout")):
+                w.warn_difference(work, {})
+                ask.assert_not_called()
                 self.assertEqual(marker.read_text(), "previous")
 
     def test_starts_before_input_and_restarts_after_injection(self):

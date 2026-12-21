@@ -9,6 +9,7 @@ from pathlib import Path
 
 import labdisk as lab
 import simulation
+import saved_systems as saved
 from faults import BY_KEY
 from offline import collect, directory_text, new_report
 from repair import (atomic, audit, config, layout, locked_case, mounted,
@@ -66,67 +67,50 @@ def config_signature(path):
     return result.hexdigest()
 
 
-def source_check(home, row, work):
-    """旧版本没有基线时直接比较两份配置，不把副本修改误判为原盘故障。"""
+def prepare(home, row, source=None):
+    """读取时始终独立复制。原盘与已保存副本均不会成为当前工作盘。"""
+    work = home / "simulation"
+    if work.exists():
+        lab.require(not (saved.checked(work) / "disk.raw").exists(), "请先保留旧工作盘")
+        saved.archive(work)
+    if source:
+        saved.copy_system(source, work, loading=True)
+        return work
+    print("  正在复制原盘…", flush=True)
+    with tempfile.TemporaryDirectory(dir=home) as tmp:
+        stage = Path(tmp) / "new"
+        stage.mkdir()
+        with simulation.open_target(row) as (fd, size):
+            value = clone(fd, size, stage / "disk.raw")
+        for name, text in (("root.uuid", row["uuid"]), ("source.sha256", value)):
+            with (stage / name).open("x") as out:
+                out.write(text)
+                out.flush()
+                os.fsync(out.fileno())
+        disk, _, root = layout(stage)
+        with mounted(disk, root) as path:
+            with (stage / "source.config").open("x") as fp:
+                fp.write(config_signature(path))
+        (stage / ".temporary").touch(mode=0o600)
+        sync_directory(stage)
+        stage.rename(work)
+        sync_directory(home)
+    return work
+
+
+def warn_difference(work, row):
+    """提示来源差异，不替用户切换或覆盖选中的版本。"""
     with lab.partition(row) as path:
         current = config_signature(path)
     marker = work / "source.config"
     if marker.exists():
-        if private_file(marker).read_text() == current:
-            return work
-        print("  原盘配置已变化，现有副本没有同步。")
+        baseline = private_file(marker).read_text()
     else:
         disk, _, root = layout(work)
         with mounted(disk, root) as path:
-            if config_signature(path) == current:
-                with marker.open("x") as fp:
-                    fp.write(current)
-                return work
-        print("  原盘与旧副本配置不同，无法确定哪一侧发生了修改。")
-    choice = input("  [1] 从原盘新建（保留旧副本）   [2] 继续旧副本   [0] 返回 > ").strip()
-    if choice == "1":
-        return prepare(home, row, refresh=True)
-    if choice == "2":
-        return work
-    return None
-
-
-def prepare(home, row, refresh=False):
-    """首次进入时从原盘创建副本并保存来源摘要，之后沿用工作盘上的修复进度。"""
-    work = home / "simulation"
-    if not work.exists() or refresh:
-        print("  正在复制原盘…", flush=True)
-        with tempfile.TemporaryDirectory(dir=home) as tmp:
-            stage = Path(tmp) / "new"
-            stage.mkdir()
-            with simulation.open_target(row) as (fd, size):
-                value = clone(fd, size, stage / "disk.raw")
-            for name, text in (("root.uuid", row["uuid"]), ("source.sha256", value)):
-                with (stage / name).open("x") as out:
-                    out.write(text)
-                    out.flush()
-                    os.fsync(out.fileno())
-            disk, _, root = layout(stage)
-            with mounted(disk, root) as path:
-                with (stage / "source.config").open("x") as fp:
-                    fp.write(config_signature(path))
-            sync_directory(stage)
-            archive = None
-            if work.exists():
-                archive = Path(tempfile.mkdtemp(prefix="previous-", dir=home)) / "simulation"
-                work.rename(archive)
-            try:
-                stage.rename(work)
-            except OSError:
-                if archive:
-                    archive.rename(work)
-                raise
-            if archive:
-                print("  旧副本与快照保留在", archive)
-            sync_directory(home)
-    lab.require(not work.is_symlink() and work.stat().st_uid == 0
-                and not work.stat().st_mode & 0o077, "副本目录异常")
-    return work if refresh else source_check(home, row, work)
+            baseline = config_signature(path)
+    if current != baseline:
+        print("  副本与当前原盘的配置基线不同。要检查原盘的新故障，请返回选择新建。")
 
 
 def static_report(disk, rows, root):
@@ -276,10 +260,33 @@ def enter(row, token, select_item):
         print("  此系统仅支持临时采样。")
         return simulation.sample(row=row)
     with locked_case(lab.LAB):
-        work = prepare(lab.LAB, row)
-        if work is None:
-            return 0
-        return workspace_menu(work, row, binding, token, select_item)
+        store = saved.library(lab.LAB)
+        while True:
+            action = select_item("模拟启动", [("从原盘新建", "new"), ("读取副本", "load"),
+                                           ("管理副本", "manage")])
+            if not action:
+                return 0
+            try:
+                if action == "manage":
+                    saved.manage(store, select_item)
+                    continue
+                source = saved.choose(store, select_item) if action == "load" else None
+                if action == "load" and not source:
+                    continue
+                lab.inspect_target(binding, token)
+                work = prepare(lab.LAB, row, source)
+                try:
+                    if source:
+                        print("  读取副本 ·", source.name)
+                        warn_difference(work, row)
+                    print("  退出后丢弃临时工作盘和快照。按 11 保存工作盘。")
+                    result = workspace_menu(work, row, binding, token, select_item)
+                finally:
+                    saved.discard(work)
+                if result == 10:
+                    return result
+            except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                print("  操作未完成 ·", str(exc) if str(exc).isprintable() else ascii(exc))
 
 
 def workspace_menu(work, row, binding, token, select_item):
@@ -301,7 +308,7 @@ def workspace_menu(work, row, binding, token, select_item):
             if not fresh:
                 print("  [7] 覆盖原盘   [8] 仅应用修复")
             print("  [9] 数据迁移   [10] 系统重装")
-            print("  [11] 从原盘新建   [0] 返回   [Q] 退出")
+            print("  [11] 保存当前副本   [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             print()
             try:
@@ -317,15 +324,16 @@ def workspace_menu(work, row, binding, token, select_item):
                         session.close()
                         session = None
                     continue
-                if key == "11" and input("  [1] 保留旧副本并从原盘新建   [0] 取消 > ").strip() != "1":
+                if key == "11":
+                    name = input("  保存工作盘，不含本次快照及开机临时写入。副本名称，回车取消 > ").strip()
+                    if name:
+                        dest = saved.destination(saved.checked(lab.LAB / "saved"), name)
+                        saved.copy_system(work, dest)
+                        print("  已保存 ·", name)
                     continue
-                if key in ("3", "4", "6", "9", "10", "11"):
+                if key in ("3", "4", "6", "9", "10"):
                     session.close()
                     session = None
-                if key == "11":
-                    lab.inspect_target(binding, token)
-                    work = prepare(lab.LAB, row, refresh=True)
-                    continue
                 if key in ("9", "10"):
                     local_menu(select_item, work, binding, key)
                     continue

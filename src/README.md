@@ -37,7 +37,7 @@ syst scan
 | 运行状态 | [初筛](check.py) · [资源采样](observe.py) · [进程与磁盘](probes.py) · [专项诊断](diagnose.py) |
 | 离线证据 | [离线检查](offline.py) · [引导文件](bootfiles.py) · [服务依赖](unitfiles.py) · [历史日志](history.py) · [日志特征](symptoms.py) |
 | 执行修复 | [方案生成](remedies.py) · [备份、复查与恢复](treatment.py) · [独立副本](repair.py) · [登记盘](labdisk.py) |
-| 模拟系统 | [工作副本](workspace.py) · [隔离启动](simulation.py) · [客机采样](guest.py) · [快照](snapshots.py) · [应用单项修复](selective.py) |
+| 模拟系统 | [工作副本](workspace.py) · [副本管理](saved_systems.py) · [隔离启动](simulation.py) · [客机采样](guest.py) · [快照](snapshots.py) · [应用单项修复](selective.py) |
 | 资料与安装 | [操作入口](maintenance.py) · [迁移](migrate.py) · [安装器](installer.py) · [空盘检查](blank.py) |
 
 新增只读检查时，在 `skills/` 编写返回 `Finding` 的函数，通过[注册表](skills/__init__.py)声明唯一 ID、运行模式和证据来源，并测试正常、异常和证据不足三种情况。修改系统的操作需在[操作清单](skills/operations.py)中另行注册，明确确认、验证与回滚方式。

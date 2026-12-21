@@ -214,7 +214,7 @@ def personal(bundle, root, user):
     return dest.relative_to(root), expected
 
 
-def main(argv):
+def main(argv, select=None):
     parser = argparse.ArgumentParser(prog="syst migrate")
     parser.add_argument("action", choices=["export", "verify", "restore"])
     parser.add_argument("name", type=safe_name)
@@ -251,7 +251,14 @@ def main(argv):
                     root, _, _ = lab.inspect_target(binding, identity(row))
                     access = lambda write: lab.partition(root)
                 else:
-                    case = lock if args.case else lock / "simulation"
+                    case = lock
+                    if args.simulation:
+                        from saved_systems import library, choose
+                        if select is None:
+                            raise ValueError("请从 syst 选择模拟副本")
+                        case = choose(library(lock), select)
+                        if not case:
+                            return 0
                     check_dir(case)
                     disk, _, root = layout(case)
                     access = lambda write: mounted(disk, root, write)

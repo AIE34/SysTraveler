@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.0.7"
+VERSION = "2.0.8"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1079,7 +1079,7 @@ def main():
         return install_main(sys.argv[2:])
     if sys.argv[1:2] == ["migrate"]:
         from migrate import main as migrate_main
-        return migrate_main(sys.argv[2:])
+        return migrate_main(sys.argv[2:], select_item)
     if sys.argv[1:2] == ["report"]:
         from reports import main as report_main
         return report_main(sys.argv[2:])

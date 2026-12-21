@@ -58,6 +58,7 @@ class GuestTests(unittest.TestCase):
         binding = dict(root, partitions=["p"], size=42)
         with (patch("os.umask"), patch("labdisk.registration", return_value=binding),
               patch("labdisk.inspect_target"), patch.object(w, "locked_case", return_value=nullcontext()),
+              patch.object(w.saved, "library"), patch.object(w.saved, "discard"),
               patch.object(w, "prepare", return_value=folder),
               patch.object(w, "layout", return_value=(disk, [root], root)),
               patch("repair.layout", return_value=(disk, [root], root)),
@@ -65,7 +66,7 @@ class GuestTests(unittest.TestCase):
               patch("guest.sample", return_value=0) as sample,
               patch("builtins.input", side_effect=["1", "0"]),
               patch("sys.stdout", new_callable=io.StringIO) as out):
-            self.assertEqual(w.enter(dict(disk="test"), "token", None), 0)
+            self.assertEqual(w.enter(dict(disk="test"), "token", Mock(side_effect=["new", None])), 0)
             self.assertEqual(sample.call_args.args, (disk, root))
             self.assertTrue(sample.call_args.kwargs["feed"].stop.is_set())
             self.assertEqual(sample.call_args.kwargs["feed"].issues, ("test",))

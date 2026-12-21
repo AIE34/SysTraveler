@@ -292,6 +292,8 @@ def reinstall(select, folder, binding, access, token=None):
     if real:
         return commit_disk(binding, token, stage, original)
     record(stage, binding, rows, root)
+    if (folder / ".temporary").exists():
+        (stage / ".temporary").touch(mode=0o600)
     old = installer.activate(stage, folder, previous)
     print("  模拟系统已更新，旧系统保存在", old)
     return 0

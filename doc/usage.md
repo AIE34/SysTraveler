@@ -7,8 +7,9 @@
 [构建并安装 syst](../src/README.md)。依赖 Python 3.11 和 util-linux。扫描未挂载的 ext 分区还需要 e2fsprogs 的 `debugfs` 及设备读取权限。
 
 ```sh
-syst start         # 启动后台监测
-syst               # 交互选择，Q 只退出界面
+syst               # 自动拉起后台监测，Q 只退出界面
+syst settings      # 网络和知识检索设置
+syst start         # 也可单独启动后台监测
 syst host          # 主机详情
 syst scan          # 即时扫描
 syst check         # 当前 Linux 快速初筛
@@ -23,7 +24,15 @@ syst restart       # 重启
 syst stop          # 停止后台监测
 ```
 
-openEuler 上，普通用户交互启停时按提示授权，无需手写 sudo。服务每 60 秒检查一次设备，手动刷新立即重扫。启动基线及变化写入 `/var/log/syst/events.log`，单文件 1 MiB，保留 3 份轮转备份。默认不开机自启。服务未运行或无连接权限时，只按当前用户权限扫描。
+openEuler 上，交互入口先检查服务状态。已有权限时直接启动，否则按提示授权。单独运行扫描命令不会启动服务。服务每 60 秒检查一次设备，手动刷新立即重扫。启动基线及变化写入 `/var/log/syst/events.log`，单文件 1 MiB，保留 3 份轮转备份。默认不开机自启。服务未运行或无连接权限时，只按当前用户权限扫描。
+
+## 系统设置
+
+主菜单按 **3** 或运行 `syst settings`。选 **6 网络检查与 Wi-Fi** 查看救援机网卡、默认出口和 DNS。选择检查网络只测试向量服务能否响应，不发送密钥。接口返回 404 或 405 也可能表示网络已通，请再用 **5 测试向量接口** 验证模型和密钥。
+
+网络管理依赖 NetworkManager 和 `nmcli`。有线恢复会尝试启用空闲网卡，无线可开启无线电、按编号选择网络并按提示输入密码。操作需确认，系统可能保存连接。界面不主动断开已有连接。VMware 通常只提供虚拟有线网卡，Wi-Fi 在宿主机选择。
+
+**1 RAG 检索** 可选关闭、仅本地（初始值）或在线优先。关闭后仍保留检测结果与时间线。在线模式会自动发送匹配的内置标题和需要建索引的内置卡片，可能计费。诊断时优先展示两条候选，置信度由证据支持程度决定。没有匹配证据时不会强行给出结论。`check` 和 `assess` 沿用个人设置，`--online` 单次启用在线查询，`--baseline` 跳过检索。手动 `search` 只有显式加 `--online` 才发送查询。
 
 ## 选择系统
 
@@ -47,7 +56,7 @@ VMware 客机只显示自身可见的设备。Windows 宿主机可在仓库目�
 
 ## 状态评估
 
-`syst check` 按风险、线索、证据不足、已核对排序。先看失败服务、内核日志、网络与挂载状态，再结合约 1 秒的进程和整盘 I/O 快照判断。默认不主动联网，也不输出进程参数或原始日志。用 `syst check --json` 查看 CPU 和驻留内存各前五名、各盘计数差分结果及失败单元详情。
+`syst check` 按风险、线索、证据不足、已核对排序。先看失败服务、内核日志、网络与挂载状态，再结合约 1 秒的进程和整盘 I/O 快照判断。未启用在线检索时不主动联网，不输出进程参数或原始日志。用 `syst check --json` 查看 CPU 和驻留内存各前五名、各盘计数差分结果及失败单元详情。
 
 本机采样页每次查看会重新初筛，前台 observe 在采样结束时附带快照。离线检查读取目标配置与文本日志，虚拟启动只从本次串口记录提取异常线索。
 
@@ -110,10 +119,10 @@ syst assess --target /mnt/offline-root --json
 
 个人卡默认可选仅手动检索，关联证据后可作为待核实候选。删除个人卡须确认且不能撤销。内置卡只允许改写说明或隐藏，底层检测规则和修复指引保持独立。个人卡无法注册命令或修复操作。
 
-数据位于当前用户的 `$XDG_CONFIG_HOME/syst/cards.sqlite3`，默认使用 `~/.config/syst/cards.sqlite3` 或 Windows 的 `%APPDATA%/syst/cards.sqlite3`。本地修改和新卡只参与本地全文检索，不上传卡片内容。手工输入的在线查询仍会发送给百炼。
+数据位于当前用户的 `$XDG_CONFIG_HOME/syst/cards.sqlite3`，默认使用 `~/.config/syst/cards.sqlite3` 或 Windows 的 `%APPDATA%/syst/cards.sqlite3`。本地修改和新卡只参与本地全文检索，不上传卡片内容。手工输入的在线查询会发送给所选服务。
 
 
-专业模式进入实时或离线诊断结果页，按 **5 故障候选**，选 **1 本地检索** 或 **2 百炼在线**，再选编号查看证据和排除条件。选中候选只显示详情。模拟启动单独展示串口线索。
+专业模式进入实时或离线诊断结果页，按 **5 故障候选**，选 **1 本地检索** 或 **2 在线接口**，再选编号查看证据和排除条件。选中候选只显示详情。模拟启动单独展示串口线索。
 
 ```sh
 syst search "磁盘还有空间却不能创建文件"
@@ -140,7 +149,11 @@ syst search "串口无输出" --mode simulation
 
 ### 在线检索
 
-在线模式从当前进程的 `DASHSCOPE_API_KEY` 读取密钥，使用[百炼北京区接口](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/)。可通过 `SYST_BAILIAN_WORKSPACE` 指定业务空间 ID。密钥只需在运行命令的环境中配置。向量请求按量计费。查询向量每次在线计算，案例向量跨进程复用。首次仅发送当前适用的卡片，之后只补算新增、变化或损坏的卡片。
+默认对接[百炼北京区接口](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/)，使用 `text-embedding-v4` 和 1024 维向量。可用 `SYST_BAILIAN_WORKSPACE` 指定业务空间。自定义服务按 **2 向量 API** 填入兼容 OpenAI 的 HTTPS 完整地址，以 `/embeddings` 结尾。按 **3 向量模型** 设置模型 ID 和实际返回维度。切换接口会清除保存的密钥并切回本地检索。
+
+按 **4 密钥** 隐藏输入，输入 `-` 清除。设置保存在 `$XDG_CONFIG_HOME/syst/settings.json`，Linux 默认路径为 `~/.config/syst/settings.json`，权限 0600。密钥未加密，请勿共享配置文件或带密钥的救援盘镜像。仅内置百炼接口在未保存密钥时读取 `DASHSCOPE_API_KEY`。测试通过后再选择在线优先。
+
+向量请求按量计费。查询向量每次在线计算，案例向量跨进程复用。首次仅发送当前适用的卡片，之后只补算新增、变化或损坏的卡片。
 
 本地缓存位于 `$XDG_CACHE_HOME/syst/vectors`，Linux 默认使用 `~/.cache/syst/vectors`，Windows 可用 `%LOCALAPPDATA%/syst/vectors`。可将 `SYST_VECTOR_CACHE` 设置为可写的绝对目录，或设为 `off` 禁用持久化。只读环境仍能请求在线向量。清理缓存不会删除知识库，下次使用时会重建。
 

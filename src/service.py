@@ -16,6 +16,27 @@ UNIT = "syst.service"
 CTL = "/usr/bin/systemctl"
 
 
+def ensure_started():
+    """仅交互入口自动拉起已安装的只读服务。整套界面仍以当前用户运行。"""
+    if not sys.platform.startswith("linux") or not Path("/run/systemd/system").is_dir():
+        return
+    def attempt(command):
+        return subprocess.run(command, capture_output=True, timeout=15).returncode == 0
+    try:
+        if attempt([CTL, "is-active", "--quiet", UNIT]):
+            return
+        command = [CTL, "start", UNIT]
+        if os.geteuid():
+            command = ["/usr/bin/sudo", "-n", "--"] + command
+        if attempt(command):
+            return
+        if os.geteuid() and sys.stdin.isatty() and control("start") == 0:
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    print("只读服务未启动，部分系统可能无法识别。", file=sys.stderr)
+
+
 def control(action):
     if not sys.platform.startswith("linux") or not Path("/run/systemd/system").is_dir():
         print("服务管理需要 Linux 和 systemd。", file=sys.stderr)

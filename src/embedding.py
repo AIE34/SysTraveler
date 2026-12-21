@@ -1,5 +1,8 @@
-"""百炼在线向量接口。仅显式选择时联网，密钥不进入参数、日志或索引。"""
+"""百炼与兼容接口。按个人设置或单次授权联网，密钥不进入参数、日志或索引。"""
 from pathlib import Path
+from contextvars import ContextVar
+from urllib.parse import urlsplit
+import preferences
 import hashlib
 import struct
 import tempfile
@@ -12,11 +15,20 @@ import time
 
 MODEL = "text-embedding-v4"
 DIM = 1024
+_active = ContextVar("embedding_settings", default=None)
+
+
+def profile():
+    return _active.get() or dict(preferences.DEFAULT, model=MODEL, dim=DIM)
+
+
+def model_name():
+    return preferences.load()["model"]
 
 
 def normalize(values):
     """只接受维度一致的有限实数向量，拒绝零向量。"""
-    if len(values) != DIM or not all(type(x) in (float, int) and math.isfinite(x) for x in values):
+    if len(values) != profile()["dim"] or not all(type(x) in (float, int) and math.isfinite(x) for x in values):
         raise ValueError("invalid vector")
     length = math.hypot(*values)
     if not length or not math.isfinite(length):
@@ -25,19 +37,24 @@ def normalize(values):
 
 
 def request(batch, host, timeout):
-    key = os.environ.get("DASHSCOPE_API_KEY")
+    cfg = profile()
+    key = preferences.key_for(cfg)
     if not key:
         raise RuntimeError("missing key")
-    conn = http.client.HTTPSConnection(host, timeout=timeout)
+    url = urlsplit(host if host.startswith("https://") else "https://" + host + "/compatible-mode/v1/embeddings")
+    conn = http.client.HTTPSConnection(url.hostname, port=url.port, timeout=timeout)
     try:
-        body = json.dumps(dict(model=MODEL, dimensions=DIM, input=batch, encoding_format="float"))
-        conn.request("POST", "/compatible-mode/v1/embeddings", body=body,
+        payload = dict(model=cfg["model"], input=batch, encoding_format="float")
+        if not cfg["url"]:
+            payload["dimensions"] = cfg["dim"]
+        body = json.dumps(payload)
+        conn.request("POST", url.path, body=body,
                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         response = conn.getresponse()
         if response.status != 200:
             raise RuntimeError("HTTP " + str(response.status))
         data = json.loads(response.read(2_000_000))
-        if data.get("model", MODEL) != MODEL:
+        if not cfg["url"] and data.get("model", cfg["model"]) != cfg["model"]:
             raise ValueError("model mismatch")
         rows = sorted(data["data"], key=lambda row: row["index"])
         if [r["index"] for r in rows] != list(range(len(batch))):
@@ -48,6 +65,8 @@ def request(batch, host, timeout):
 
 
 def endpoint():
+    if profile()["url"]:
+        return profile()["url"]
     workspace = os.getenv("SYST_BAILIAN_WORKSPACE", "")
     if not workspace:
         return "dashscope.aliyuncs.com"
@@ -71,13 +90,13 @@ def cache_root():
 def cached(path):
     """长度或校验不一致视为缺失，只重建该条。"""
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size != DIM*4 + 32:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != profile()["dim"]*4 + 32:
             return None
         with path.open("rb") as stream:
-            data = stream.read(DIM*4 + 33)
+            data = stream.read(profile()["dim"]*4 + 33)
         raw = data[32:]
         if hashlib.sha256(path.name.encode() + raw).digest() == data[:32]:
-            return normalize(struct.unpack(f"<{DIM}f", raw))
+            return normalize(struct.unpack(f"<{profile()['dim']}f", raw))
     except (OSError, ValueError, struct.error):
         pass
     return None
@@ -85,11 +104,11 @@ def cached(path):
 
 def persist(path, row):
     """每条独立原子替换，避免中断或并发时读到半个向量。"""
-    if len(row) != DIM:
+    if len(row) != profile()["dim"]:
         return
     tmp = None
     try:
-        raw = struct.pack(f"<{DIM}f", *row)
+        raw = struct.pack(f"<{profile()['dim']}f", *row)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             tmp = Path(stream.name)
@@ -109,7 +128,7 @@ def index(texts, host):
         root = cache_root()
     except RuntimeError:
         root = None
-    namespace = json.dumps([host, MODEL, os.getenv("SYST_VECTOR_REVISION", "1"), DIM, "card-v1"])
+    namespace = json.dumps([host, profile()["model"], os.getenv("SYST_VECTOR_REVISION", "1"), profile()["dim"], "card-v1"])
     folder = root / hashlib.sha256(namespace.encode()).hexdigest() if root else None
     paths = {t: folder / hashlib.sha256(t.encode()).hexdigest() if folder else None for t in texts}
     found = {t: cached(p) if p else None for t, p in paths.items()}
@@ -127,7 +146,20 @@ def index(texts, host):
     return tuple(found[t] for t in texts)
 
 
+def probe():
+    token = _active.set(preferences.load())
+    try:
+        return request(["Linux disk space"], endpoint(), 10)
+    finally:
+        _active.reset(token)
+
+
 def similarity(query, texts):
-    host = endpoint()
-    vector, = request([query], host, 10)
-    return [sum(a*b for a, b in zip(vector, row)) for row in index(tuple(texts), host)]
+    """一次检索固定接口和凭据，避免并发修改配置导致密钥或向量空间串用。"""
+    token = _active.set(preferences.load())
+    try:
+        host = endpoint()
+        vector, = request([query], host, 10)
+        return [sum(a*b for a, b in zip(vector, row)) for row in index(tuple(texts), host)]
+    finally:
+        _active.reset(token)

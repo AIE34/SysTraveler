@@ -32,7 +32,7 @@ syst scan
 
 | 模块 | 实现 |
 |---|---|
-| 交互与服务 | [命令入口](__main__.py) · [用户模式说明](simple.py) · [后台监测](service.py) |
+| 交互与服务 | [命令入口](__main__.py) · [用户模式说明](simple.py) · [后台监测](service.py) · [检索设置](preferences.py) · [网络设置](net_menu.py) |
 | 主机与选盘 | [主机信息](host.py) · [块设备](storage.py) · [目录与虚拟磁盘](targets.py) |
 | 运行状态 | [初筛](check.py) · [资源采样](observe.py) · [进程与磁盘](probes.py) · [专项诊断](diagnose.py) |
 | 离线证据 | [离线检查](offline.py) · [引导文件](bootfiles.py) · [服务依赖](unitfiles.py) · [历史日志](history.py) · [日志特征](symptoms.py) |

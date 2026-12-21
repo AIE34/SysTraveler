@@ -59,9 +59,9 @@ def search(query, online=False, evidence=None, **context):
     public = [c for c in cards if c.key not in data]
     if online and public:
         try:
-            from embedding import similarity
+            from embedding import similarity, model_name
             vectors = dict(zip((c.key for c in public), similarity(query, [c.text for c in public])))
-            backend = "bm25+text-embedding-v4"
+            backend = "bm25+" + model_name()
         except Exception:
             backend = "bm25-fallback"
     high = max(lexical) or 1

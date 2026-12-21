@@ -81,10 +81,20 @@ def retrieve(report):
     return results
 
 
-def enrich(report, online=False):
+def enrich(report, online=None):
     """检索失败时保留原始诊断，避免知识层故障中断救援。"""
     try:
         from retrieval import explain
+        if online is None:
+            from preferences import load
+            mode = load()["mode"]
+            if mode == "off":
+                from evidence import normalize
+                from overview import overview
+                pack = normalize(report)
+                return dict(report, knowledge=dict(status="disabled", backend="off", cases=[],
+                            options=[], evidence=pack, overview=overview(report, pack)))
+            online = mode == "online"
         cases = retrieve(report)
         analysis = explain(report, online)
     except Exception:

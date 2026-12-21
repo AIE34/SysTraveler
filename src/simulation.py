@@ -278,6 +278,7 @@ def session(proc, overlay, token=None):
         wait = max(0, min(last + INTERVAL, deadline) - time.monotonic())
         if select.select([sys.stdin], [], [], wait)[0]:
             line = sys.stdin.readline()
+            print()
             if not line or line.strip().lower() == "q":
                 return "q"
             if line.strip() == "0":

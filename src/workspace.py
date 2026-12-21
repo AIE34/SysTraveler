@@ -232,6 +232,7 @@ def enter(row, token, select_item):
                 print("  [7] 覆盖原盘   [8] 仅应用修复")
             print("  [9] 数据迁移   [10] 系统重装   [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
+            print()
             try:
                 if key in ("q", "0"):
                     return 10 if key == "q" else 0

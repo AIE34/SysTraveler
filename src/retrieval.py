@@ -56,7 +56,18 @@ def search(query, online=False, evidence=None, **context):
     lexical = bm25(query, cards)
     vectors = None
     backend = "bm25"
-    public = [c for c in cards if c.key not in data]
+    # 向量只为有资格进入结果的内置卡排序。保留完整 BM25 语料的词频统计。
+    present = {tag for r in (evidence or []) for tag in r["codes"]}
+    def relevant(card):
+        if evidence is None:
+            return True
+        if card.key in ("disk.absent", "disk.changed") and "missing" not in present:
+            return False
+        if card.key == "config.logs" and "logs" not in present:
+            return False
+        return bool(present.intersection(card.signals))
+
+    public = [c for c in cards if c.key not in data and relevant(c)]
     if online and public:
         try:
             from embedding import similarity, model_name
@@ -66,19 +77,13 @@ def search(query, online=False, evidence=None, **context):
             backend = "bm25-fallback"
     high = max(lexical) or 1
     options = []
-    present = {tag for r in (evidence or []) for tag in r["codes"]}
     for i, card in enumerate(cards):
+        if not relevant(card):
+            continue
         vec = None if vectors is None else vectors.get(card.key)
         if evidence is None and not lexical[i] and (vec is None or vec < .35):
             continue
         matches = [r for r in (evidence or []) if set(card.signals).intersection(r["codes"])]
-        if evidence is not None:
-            if not matches:
-                continue
-            if card.key in ("disk.absent", "disk.changed") and "missing" not in present:
-                continue
-            if card.key == "config.logs" and "logs" not in present:
-                continue
         # 同一探针的多行只计一次。历史日志和模拟启动不能证明原机当前状态。
         current = {r["source"] for r in matches if r["scope"] not in ("history", "simulation")}
         grade = "待核实"

@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.0.5"
+VERSION = "2.0.6"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -589,6 +589,7 @@ def select_item(title, choices):
         more = offset + len(visible) < len(choices)
         nav = ("[11] 下一页   " if more else "") + ("[12] 上一页   " if offset else "")
         key = input(f"\n  {nav}[0] 返回\n  traveler > ").strip()
+        print()
         if key in ("0", ""):
             return None
         if key == "11" and more:
@@ -699,17 +700,14 @@ def show_plan(plan):
 
 
 def candidate_page(report):
-    """只展示同一轮证据。在线选项单独授权，选择候选不触发修复。"""
-    from knowledge import enrich
-    choice = select_item("故障候选", [("本地检索", "local"),
-                                    ("在线接口 · 发送内置案例和匹配标题，按量计费", "online")])
-    if not choice:
-        return
-    # 同一轮打开候选详情不再计费。切换检索方式或失败后重试才重新检索。
+    """直接查看当前诊断结果。关闭自动检索时仍允许单次查询。"""
     knowledge = report.get("knowledge", {})
-    backend = knowledge.get("backend", "")
-    if not ((choice == "local" and backend == "bm25") or
-            (choice == "online" and backend.startswith("bm25+"))):
+    if knowledge.get("status") in (None, "disabled", "unavailable"):
+        from knowledge import enrich
+        choice = select_item("单次查询", [("本地检索", "local"),
+                                       ("在线检索 · 发送内置案例和标题，按量计费", "online")])
+        if not choice:
+            return
         knowledge = enrich(report, choice == "online")["knowledge"]
     if knowledge.get("backend") == "bm25-fallback":
         field("检索", "在线向量不可用，已使用本地全文检索")
@@ -782,8 +780,11 @@ def results(row, mode):
             first = False
             while True:
                 extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
-                print(f"  [1] 复查{extra}   [4] 详情   [5] 故障候选   [6] 证据与时间线   [0] 返回   [Q] 退出")
+                print(f"  [1] 复查{extra}")
+                print("  [4] 详情   [5] 故障候选   [6] 证据与时间线")
+                print("  [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
+                print()
                 if key in ("0", "q"):
                     return key
                 if key in ("1", ""):
@@ -828,15 +829,23 @@ def detection(row):
                      and row.get("uuid") and row.get("partuuid") and row.get("selectable")
                      and not row.get("mounts") and not row.get("protected")
                      and not row.get("ro") and row.get("fs") == "ext4")
-        lock = "" if available else "（锁定）"
-        print("  系统维护")
-        print(f"  [4] 故障修复{lock}   [5] 数据迁移{lock}   [6] 系统重装{lock}")
-        print("  高级功能")
-        print(f"  [7] 故障实验{lock}   [8] 救援报告{lock}   [9] 主机信息   [10] 知识库")
+        print("  [4] 故障修复" + ("" if available else "  锁定 · 需可写的离线测试盘"))
+        print("  [5] 更多工具")
         print("  [0] 重选系统   [Q] 退出")
         key = input("  traveler > ").strip().lower()
+        print()
         if key in ("0", "q"):
             return key
+        if key == "5":
+            tools = [("主机信息", "9"), ("知识库", "10")]
+            if available:
+                tools += [("救援报告", "8"), ("数据迁移", "5"),
+                          ("系统重装", "6"), ("故障实验", "7")]
+            else:
+                print("  迁移、重装、报告与故障实验需要离线测试盘。")
+            key = select_item("更多工具", tools)
+        elif key not in (*choices, "4"):
+            continue
         if key == "10":
             from library import manage
             manage(select_item)
@@ -922,6 +931,7 @@ def user_mode():
         if not names:
             print("  未找到可检查的系统。")
         key = input("\n  [0] 返回模式选择    [Q] 退出\n  > ").strip().lower()
+        print()
         if key in ("0", "q"):
             return key
         if key not in [str(i) for i in range(1, len(systems)+1)]:
@@ -945,6 +955,7 @@ def start_menu(search):
         print("  [2]  专业模式       诊断与实验")
         print("  [3]  系统设置       网络与知识检索")
         key = input("\n  [0]  退出\n  > ").strip().lower()
+        print()
         if key in ("0", "q"):
             return 0
         if key == "3":
@@ -970,6 +981,7 @@ def interactive(search):
                 print("  [C] 资料与独立副本")
             print("\n  [编号] 选择磁盘   [M] 手选   [S] 搜索   [R] 刷新\n  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip()
+            print()
             if key.lower() == "q":
                 return 0
             if key.lower() in ("0", "b"):
@@ -1177,6 +1189,8 @@ def main():
     if not args.page and not args.json and not args.target and sys.stdin.isatty():
         from service import ensure_started
         ensure_started()
+        from net_menu import offer_network
+        offer_network(select_item)
         return start_menu(args.search)
     result = {"version": VERSION, "read_only": True}
     if args.target:

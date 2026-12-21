@@ -250,6 +250,7 @@ def probe_case(disk, rows, root, report, options):
     print("\n  深入探测   /   实验副本")
     print("  [1] 启动分区与内核   [2] 挂载引用   [3] 分区清单   [0] 返回")
     key = input("  traveler > ").strip()
+    print()
     if key == "1":
         matched = boot_ref(report)["matches"]
         targets = options or [r for r in rows if r["path"] in matched
@@ -347,6 +348,7 @@ def case_menu(args, directory):
             key, first_action = first_action, None
         else:
             key = input("  [0] 返回   [Q] 退出\n  traveler > ").strip().lower()
+            print()
         if key in ("0", "q"):
             return 10 if key == "q" else 0
         request = argparse.Namespace(case=args.case, apply=True, verify=False, uuid=None,
@@ -525,6 +527,7 @@ def choose_case(source, part=None, injection=False):
         print(f"  [{i}]  {name}   ·   {size / 1024**3:.1f} GiB")
     while True:
         key = input("  [0]  返回\n  traveler > ").strip()
+        print()
         if key in ("", "0"):
             return None
         if key in {str(i) for i in range(1, len(choices) + 1)}:

@@ -70,20 +70,30 @@ def configure(select):
     from embedding import probe
     from library import manage
     from net_menu import menu
+    advanced = False
     while True:
         cfg = load()
         status = {"off": "关闭", "local": "本地全文", "online": "在线向量 + 本地全文"}[cfg["mode"]]
         if cfg.get("invalid"):
             print("  设置内容或权限异常，已暂停自动检索。重新保存将覆盖旧配置。")
-        action = select("系统设置", [
-            ("RAG 检索 · " + status, "rag"),
-            ("向量 API · " + (cfg["url"] or "阿里云百炼（北京）"), "api"),
-            ("向量模型 · " + cfg["model"] + " / " + str(cfg["dim"]) + " 维", "model"),
-            ("密钥 · " + ("已配置" if key_for(cfg) else "未配置"), "key"),
-            ("测试向量接口（发送一条示例，可能计费）", "test"),
-            ("网络检查与 Wi-Fi", "network"), ("知识库", "cards")])
-        if not action:
-            return 0
+        if advanced:
+            action = select("向量服务", [
+                ("API · " + (cfg["url"] or "阿里云百炼（北京）"), "api"),
+                ("模型 · " + cfg["model"] + " / " + str(cfg["dim"]) + " 维", "model"),
+                ("密钥 · " + ("已配置" if key_for(cfg) else "未配置"), "key"),
+                ("测试连接（发送一条示例，可能计费）", "test")])
+            if not action:
+                advanced = False
+                continue
+        else:
+            action = select("系统设置", [
+                ("网络与 Wi-Fi", "network"), ("RAG 检索 · " + status, "rag"),
+                ("向量服务 · " + cfg["model"], "service"), ("知识库", "cards")])
+            if not action:
+                return 0
+            if action == "service":
+                advanced = True
+                continue
         try:
             if action == "cards":
                 manage(select)

@@ -22,6 +22,7 @@ class Tool:
     arg: object = None
     parent: str = ""
     ancestors: tuple = ()
+    reason: str = "signal"
 
 
 def safe_unit(name):
@@ -34,7 +35,7 @@ def discover(report, reader):
     if mode == "offline" and reader:
         names = [r.get("device") for r in report.get("history", []) if safe_unit(r.get("device"))]
         for name in list(dict.fromkeys(names))[:3]:
-            yield Tool("probe.offline_unit", "追查历史异常服务的静态依赖", name)
+            yield Tool("probe.offline_unit", "追查历史异常服务的静态依赖", name, reason="history")
         codes = {c for r in report["knowledge"]["evidence"]["records"] for c in r["codes"]}
         for name, label, signals in [
             ("systemd-resolved.service", "核对解析服务静态依赖", {"dns","unreachable"}),
@@ -132,7 +133,7 @@ def run(tool, reader):
             for signal in item.get("journal",{}).get("signals",{}):
                 if signal in SIGNALS:
                     codes.add(SIGNALS[signal])
-            follow.extend(Tool("probe.service","追查失败的直接依赖",n) for n in deps[:3] if safe_unit(n))
+            follow.extend(Tool("probe.service","追查失败的直接依赖",n,reason="dependency") for n in deps[:3] if safe_unit(n))
         if not codes and values["gaps"]:
             return "unknown", [], values, follow
     else:
@@ -166,42 +167,76 @@ def supplement(data, report, fact):
                                   support="专项线索"))
 
 
+def rank_tools(tools, facts):
+    """优先验证直接依赖和命中异常的探针。相同优先级按本轮编号稳定排序。"""
+    signals = {code for f in facts if f["status"] in ("risk","clue") for code in f["codes"]}
+    match = {
+        "probe.network":{"link","route","dns","unreachable","dhcp_timeout","cert","clock","ntp","flap"},
+        "probe.process":{"cpu","memory","oom","fd"},
+        "probe.startup":{"emergency","init","dependency","unit","masked"},
+        "probe.service":{"loop","crash","unit","dependency","masked","override"},
+    }
+    def priority(tool):
+        if tool.parent or tool.reason == "dependency":
+            return 0
+        if tool.skill == "probe.offline_unit":
+            return 1 if tool.reason == "history" else 2
+        if signals & match.get(tool.skill,set()):
+            return 1 if tool.skill != "probe.startup" else 2
+        return 3
+    return sorted(tools, key=lambda i: (priority(tools[i]), i))
+
+
 def loop(report, data, refs, transport, validate, reader, trace, progress):
-    """模型每轮只选一项，执行后回填证据。重复、越界或超时均中止，不回放旧计划。"""
+    """单一路径连续只读取证，每一跳独立扣预算。分叉、失败或闭环后交回模型。"""
     deadline = time.monotonic() + BUDGET
     tools = {}
-    seen = set()
+    seen = {}
     def add(options):
         for tool in options:
             key = (tool.skill, tool.arg)
             if key not in seen:
-                seen.add(key)
-                tools[len(seen)] = tool
+                seen[key] = len(seen)+1
+                tools[seen[key]] = tool
+            elif tool.parent and seen[key] in tools and not tools[seen[key]].parent:
+                # 已在历史候选中但尚未检查，此时才能补充其上游关系。
+                tools[seen[key]] = tool
     add(discover(report, reader))
-    for turn in range(MAX_PROBES+1):
+    rounds = 0
+    chained = None
+    while True:
         if time.monotonic() >= deadline:
             raise TimeoutError
-        data["tools"] = [{"id":i, "purpose":t.label} for i,t in tools.items()] if turn < MAX_PROBES else []
-        data["remaining"] = MAX_PROBES-turn
-        reply = transport(data)
-        if time.monotonic() >= deadline:
-            raise TimeoutError
-        if not isinstance(reply,dict) or "probe" not in reply:
-            result = validate(data, refs, reply)
-            if trace and (any(p["status"] == "unknown" for p in trace) or
-                          not any(ref.startswith("/agent/probes/") for ref in result["evidence"])):
-                result.update(confidence="低", skills=[])
-            return dict(result, rounds=turn+1, probes=trace)
-        choice = reply["probe"]
-        if set(reply) not in ({"probe"}, {"probe","compare"}) or type(choice) is not int or choice not in tools or turn >= MAX_PROBES:
-            raise ValueError("探针越界或重复")
-        compare = reply.get("compare", [])
-        if not isinstance(compare,list) or len(compare)>4 or any(
-                not isinstance(x,str) or not x.strip() or len(x)>80 or not x.isprintable() for x in compare):
-            raise ValueError("待验证假设格式错误")
+        turn = len(trace)
+        automatic = chained is not None
+        if automatic:
+            choice, chained = chained, None
+        else:
+            order = rank_tools(tools, data["facts"]) if turn < MAX_PROBES else []
+            data["tools"] = [{"id":i, "purpose":tools[i].label} for i in order]
+            data["remaining"] = MAX_PROBES-turn
+            rounds += 1
+            reply = transport(data)
+            if time.monotonic() >= deadline:
+                raise TimeoutError
+            if not isinstance(reply,dict) or "probe" not in reply:
+                result = validate(data, refs, reply)
+                if trace and (any(p["status"] == "unknown" for p in trace) or
+                              not any(ref.startswith("/agent/probes/") for ref in result["evidence"])):
+                    result.update(confidence="低", skills=[])
+                return dict(result, rounds=rounds, probes=trace)
+            choice = reply["probe"]
+            if (set(reply) not in ({"probe"}, {"probe","compare"}) or
+                    type(choice) is not int or choice not in order):
+                raise ValueError("探针越界或重复")
+            compare = reply.get("compare", [])
+            if not isinstance(compare,list) or len(compare)>4 or any(
+                    not isinstance(x,str) or not x.strip() or len(x)>80 or not x.isprintable() for x in compare):
+                raise ValueError("待验证假设格式错误")
         tool = tools.pop(choice)
         if progress:
-            print(f"  补查 {turn+1} · {tool.label}", flush=True)
+            action = "沿依赖继续" if automatic else "补查"
+            print(f"  {action} {turn+1}/{MAX_PROBES} · {tool.label}", flush=True)
         if tool.skill != "probe.offline_unit":
             expected = (report.get("check") or report).get("boot_id")
             if expected and expected != read("/proc/sys/kernel/random/boot_id"):
@@ -210,7 +245,15 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
             status,codes,values,follow = run(tool, reader)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, IndexError):
             status,codes,values,follow = "unknown", [], {}, []
+        if values.get("cycle_length"):
+            follow = []
         add(follow)
+        if (tool.skill == "probe.offline_unit" and turn+1 < MAX_PROBES and
+                len(follow) == 1 and not values.get("cycle_length") and status == "clear"):
+            child = follow[0]
+            candidate = seen[(child.skill,child.arg)]
+            if tools.get(candidate) == child:
+                chained = candidate
         idx = len(data["facts"])+1
         refs[idx] = f"/agent/probes/{turn}"
         fact = dict(id=idx, source=tool.skill, scope=data["mode"], status=status, codes=codes,
@@ -231,7 +274,7 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                         scope="仅已读主文件中的这条启动顺序链是否闭环"))
         if compare:
             data["pending"] = compare
-        trace.append(dict(fact, target=tool.arg, compare=compare))
+        trace.append(dict(fact, target=tool.arg, compare=compare, automatic=automatic, round=rounds))
         data["facts"].append(fact)
         supplement(data, report, fact)
         data["latest_probe"] = dict(evidence=idx, observation=values.get("finding", values),

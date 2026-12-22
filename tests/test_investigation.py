@@ -44,7 +44,7 @@ class Investigation(unittest.TestCase):
                     self.assertEqual(data["pending"], ["循环等待","独立失败"])
                 return answer
             result = agent.diagnose(self.report,model,reader=self.reader)
-            self.assertEqual(result["rounds"],4)
+            self.assertEqual(result["rounds"],2)
             self.assertIn("无法确定历史故障的原因",result["summary"])
             self.assertIn("3 个服务" if end=="private.service" else "没有闭环",result["summary"])
             h = result["hypotheses"][0]
@@ -59,9 +59,51 @@ class Investigation(unittest.TestCase):
         for a,b in zip(names,names[1:]):
             self.files[f"etc/systemd/system/{a}.service"] = f"[Unit]\nRequires={b}.service\nAfter={b}.service"
         result = agent.diagnose(self.report,self.chain,reader=self.reader)
-        self.assertEqual(result["rounds"],6)
+        self.assertEqual(result["rounds"],2)
         self.assertEqual(self.reader.call_count,5)
         self.assertEqual(self.packets[-1]["tools"],[])
+
+    def test_new_choice_at_fork(self):
+        self.files["etc/systemd/system/private.service"] = "[Unit]\nRequires=a.service db.service\nAfter=db.service a.service"
+        answers = []
+        def choose(data):
+            answers.append(data["tools"])
+            if len(answers)==1:
+                return {"probe":1}
+            if len(answers)==2:
+                return {"probe":3}
+            return self.chain(dict(data,tools=[]))
+        result = agent.diagnose(self.report,choose,reader=self.reader)
+        self.assertEqual(len(answers[1]),2)
+        self.assertEqual(result["rounds"],3)
+        self.assertFalse(any(p["automatic"] for p in result["probes"]))
+        self.assertEqual(result["probes"][-1]["target"],"db.service")
+
+    def test_rank_and_deduplicate(self):
+        tools = {1:inv.Tool("probe.startup","启动"),2:inv.Tool("probe.network","网络")}
+        self.assertEqual(inv.rank_tools(tools,[dict(status="clue", codes=["dns"])]),[2,1])
+        self.report["history"].append(dict(self.report["history"][0],device="db.service"))
+        result = agent.diagnose(self.report,self.chain,reader=self.reader)
+        self.assertEqual([p["automatic"] for p in result["probes"]],[False,True])
+        self.assertEqual(len(result["probes"]),2)
+        self.assertTrue(result["probes"][-1]["values"]["reverse_after"])
+
+    def test_time_limit_between_local_reads(self):
+        with patch("investigation.time.monotonic",side_effect=[0,0,1,121]):
+            result = agent.diagnose(self.report,self.chain,reader=self.reader)
+        self.assertEqual(result["status"], "unavailable")
+        self.reader.assert_called_once()
+        self.assertFalse(result["skills"])
+
+    def test_cannot_force_sixth_read(self):
+        names = ["private","db","c","d","e","f","g"]
+        for a,b in zip(names,names[1:]):
+            self.files[f"etc/systemd/system/{a}.service"] = f"[Unit]\nRequires={b}.service\nAfter={b}.service"
+        model = Mock(side_effect=[{"probe":1},{"probe":6}])
+        result = agent.diagnose(self.report,model,reader=self.reader)
+        self.assertEqual(result["status"],"unavailable")
+        self.assertEqual(self.reader.call_count,5)
+        self.assertEqual(model.call_count,2)
 
     def test_invalid_comparison(self):
         for bad in ("text", ["a"]*5, ["bad\n"], [123]):
@@ -71,7 +113,7 @@ class Investigation(unittest.TestCase):
 
     def test_second_probe_and_privacy(self):
         result = agent.diagnose(self.report, self.chain, reader=self.reader)
-        self.assertEqual(result["rounds"],3)
+        self.assertEqual(result["rounds"],2)
         self.assertEqual(result["evidence"],["/agent/probes/1"])
         self.assertEqual([call.args[0] for call in self.reader.call_args_list], ["private.service","db.service"])
         self.assertTrue(result["probes"][1]["values"]["reverse_after"])
@@ -95,7 +137,7 @@ class Investigation(unittest.TestCase):
         self.reader.assert_not_called()
         repeated = agent.diagnose(self.report,lambda _:{"probe":1}, reader=self.reader)
         self.assertFalse(repeated["skills"])
-        self.reader.assert_called_once()
+        self.assertEqual(self.reader.call_count,2)
 
     def test_reference_card_cannot_authorize_repair(self):
         def suggest(data):
@@ -112,7 +154,7 @@ class Investigation(unittest.TestCase):
         model = Mock(side_effect=[{"probe":1},{"probe":2},{"probe":3}])
         res = agent.diagnose(self.report,model,reader=self.reader)
         self.assertEqual(res["status"],"unavailable")
-        self.assertEqual(model.call_count,3)
+        self.assertEqual(model.call_count,2)
         self.assertEqual(self.reader.call_count,2)
 
     def test_unknown_after_read_error(self):

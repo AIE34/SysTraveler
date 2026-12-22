@@ -15,6 +15,7 @@ PROMPT = """你是 Linux 救援诊断员。综合同一目标的硬件、指标�
 判断哪些异常可能同源，哪些独立。history 是历史，unknown 表示缺证。不要把相关性当因果，
 不要推测未提供的现场事实。你可以自主决定先补查或直接完成。每轮只输出一个 JSON 对象。
 若有未查明的启动、进程、服务失败、依赖或网络问题，且 tools 中有相关工具时，优先补查：
+tools 已按与线索的关联程度排序，选择离线服务后会沿唯一依赖自动追查，遇分支停下。无关的工具不要调用。
 先考虑能解释现象的不同原因，优先选能区分它们或推翻首选解释的探针。沿依赖逐层检查直到闭环或无关联工具。
 返回 {"probe":整数工具编号,"compare":["待验证原因甲","待验证原因乙"]}，每项不超过60字，最多4项。
 服务失败先比较启动顺序环与服务自身运行失败。不要凭空加入无关故障。
@@ -24,7 +25,7 @@ latest_probe 是刚查到的现场证据，优先核对它和 facts 末尾的证
 runtime=unknown 只表示运行状态未知，不能否定已读取的静态配置。若有静态冲突，必须明确描述冲突及其可能影响，同时保留是否实际触发的不确定性。明确的独立配置故障无需为无关历史告警补查。
 tools 为空或证据足够时给出最终 JSON，引用相关的补查证据编号。字段必须是
 summary（中文总体判断，120字内），confidence（高、中、低之一），
-evidence（支持判断的整数证据编号数组），order（建议执行的卡片 ID 数组，按修复顺序），
+evidence（必填非空整数证据编号数组，至少一个 facts.id。仅有历史线索时也要引用该历史编号来说明为何无法确认，confidence 为低，order 为空），order（建议执行的卡片 ID 数组，按修复顺序），
 check（中文后续核查建议，100字内），
 hypotheses（最多4个假设对象，格式为 {"name":"原因","support":[证据编号],"against":[反证编号],"missing":"待查事项"}）。
 复杂问题应比较至少两个合理原因，明确单一故障不必凑数。独立故障分别列出。无异常可返回空数组。
@@ -264,6 +265,8 @@ def diagnose(report, transport=None, *, reader=None, progress=False):
 
 
 def display(result, guided=False):
+    if not guided and result.get("rounds"):
+        print(f"  模型请求 {result['rounds']} 次 · 只读补查 {len(result['probes'])} 次")
     for item in result.get("probes", []):
         if not guided:
             label = {"clear":"未发现明确风险", "clue":"发现线索", "unknown":"证据不足"}[item["status"]]

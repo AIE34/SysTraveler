@@ -103,7 +103,10 @@ def search(query, online=False, evidence=None, **context):
     priority = {"高": 3, "中": 2, "低": 1, "待核实": 0}
     # 先看本轮证据，再看可信程度。同一缺盘现象保留两种解释，不按相似度定因。
     options.sort(key=lambda x: (x["current"], priority[x["confidence"]], x["relevance"]), reverse=True)
-    return dict(backend=backend, options=options[:5], library_error=warning)
+    # 保留排在前五以外的当前可修复配置，让联合诊断可以覆盖同轮全部故障。
+    extra = [o for o in options[5:] if evidence is not None and o["current"] and
+             (o["id"].startswith("config.") or o["id"] == "disk.changed")]
+    return dict(backend=backend, options=options[:5]+extra, library_error=warning)
 
 
 def explain(report, online=False):

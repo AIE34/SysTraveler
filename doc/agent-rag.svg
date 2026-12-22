@@ -104,8 +104,8 @@
 <rect x="225" y="1264" width="990" height="84" rx="14" fill="#ffebc9"/>
 <text x="720" y="1300" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">返回图 01   ·   策略层独立校验目标、权限和参数</text>
 <text x="720" y="1330" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">拒绝未注册操作，任何后端切换都不撤销审批要求，也不重放写操作</text>
-<text x="720" y="1412" text-anchor="middle" font-size="21" font-weight="700" fill="#38516a">候选技术   ·   自研 Python 状态机或 DSH 适配   /   Qwen3-4B-Instruct   /   Qwen3-Embedding-0.6B</text>
+<text x="720" y="1412" text-anchor="middle" font-size="21" font-weight="700" fill="#38516a">已接入   ·   Python Agent   /   百炼 qwen-plus   /   text-embedding-v4   ·   本地模型待验证</text>
 <rect x="38" y="1462" width="1364" height="48" rx="14" fill="#e3eaf2"/>
-<text x="720" y="1493" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">推理与检索独立选择   ·   在线调用分别授权   ·   模型无目标盘写权限   ·   所有选型待实测</text>
+<text x="720" y="1493" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">推理与检索独立选择   ·   在线调用分别授权   ·   模型无目标盘写权限   ·   已接入百炼</text>
 </g>
 </svg>

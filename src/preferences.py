@@ -9,7 +9,7 @@ import stat
 import tempfile
 from urllib.parse import urlsplit
 
-DEFAULT = dict(mode="local", url="", model="text-embedding-v4", dim=1024, key="")
+DEFAULT = dict(mode="local", url="", model="text-embedding-v4", dim=1024, key="", joint=False)
 
 
 def location():
@@ -18,6 +18,8 @@ def location():
 
 
 def validate(cfg):
+    if type(cfg["joint"]) is not bool:
+        raise ValueError("联合诊断设置无效")
     if cfg["mode"] not in ("off", "local", "online"):
         raise ValueError("无效检索模式")
     if not re.fullmatch(r"[A-Za-z0-9_./:-]{1,128}", cfg["model"]) or not 1 <= cfg["dim"] <= 8192:
@@ -88,13 +90,23 @@ def configure(select):
         else:
             action = select("系统设置", [
                 ("网络与 Wi-Fi", "network"), ("RAG 检索 · " + status, "rag"),
-                ("向量服务 · " + cfg["model"], "service"), ("知识库", "cards")])
+                ("向量服务 · " + cfg["model"], "service"), ("知识库", "cards"),
+                ("用户模式 AI 联合诊断 · " + ("百炼" if cfg["joint"] else "关闭"), "joint")])
             if not action:
                 return 0
             if action == "service":
                 advanced = True
                 continue
         try:
+            if action == "joint":
+                cfg["joint"] = not cfg["joint"]
+                if cfg["joint"]:
+                    print("  用户模式每次检查会将脱敏指标、故障码、时间关系与内置卡片发送至百炼，可能计费。")
+                    if cfg["mode"] == "off":
+                        print("  请先启用本地或在线 RAG。")
+                        continue
+                else:
+                    print("  将关闭自动联合诊断。")
             if action == "cards":
                 manage(select)
                 continue
@@ -114,6 +126,8 @@ def configure(select):
                 if not value:
                     continue
                 cfg["mode"] = value
+                if value == "off":
+                    cfg["joint"] = False
             if action == "api":
                 url = input("  完整 HTTPS 向量地址，输入 1 恢复百炼，回车取消 > ").strip()
                 if not url:

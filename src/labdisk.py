@@ -244,7 +244,7 @@ def select_fault():
     return dict(zip(map(str, range(1, len(choices)+1)), choices)).get(key)
 
 
-def independent(binding, token, root, rows, guided):
+def independent(binding, token, root, rows, guided, skills=None):
     """根据现场证据执行通用修复，只有启动挂载修复才追加隔离启动检查。"""
     from treatment import has_kernel, run
 
@@ -261,6 +261,13 @@ def independent(binding, token, root, rows, guided):
 
     if not guided:
         print("  原盘 ·", root["path"])
+    if skills is not None:
+        from agent import batch
+        done = batch(LAB, rows, root, lambda write: partition(root, write), kernel,
+                     recheck, skills, "registered", guided)
+        if "repair.boot" in done:
+            return verify(root, current(root))
+        return 0
     result = run(LAB, rows, root, lambda write: partition(root, write), kernel, recheck, guided)
     if result == "boot":
         return verify(root, current(root), guided)
@@ -338,9 +345,13 @@ def verify(root, data, guided=False):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst lab")
-    parser.add_argument("action", choices=("inject", "restore", "repair", "verify", "guided"))
+    parser.add_argument("action", choices=("inject", "restore", "repair", "verify", "guided", "agent"))
     parser.add_argument("token")
+    parser.add_argument("steps", nargs="*")
+    parser.add_argument("--simple", action="store_true")
     args = parser.parse_args(argv)
+    if bool(args.steps) != (args.action == "agent") or (args.simple and args.action != "agent"):
+        parser.error("联合修复需要指定步骤")
     if sys.platform != "linux":
         parser.error("仅支持 Linux 救援机")
     if os.geteuid():
@@ -352,6 +363,9 @@ def main(argv):
     require(LAB.is_dir(), "测试盘未登记")
     binding = registration()
     with locked_case(LAB):
+        if args.action == "agent":
+            root, _, rows = inspect_target(binding, args.token)
+            return independent(binding, args.token, root, rows, args.simple, args.steps)
         from skills import REGISTRY
         from skills.operations import REGISTERED_ACTIONS, RegisteredTarget
         if args.action in REGISTERED_ACTIONS:

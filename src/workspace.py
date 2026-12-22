@@ -308,7 +308,8 @@ def workspace_menu(work, row, binding, token, select_item):
             if not fresh:
                 print("  [7] 覆盖原盘   [8] 仅应用修复")
             print("  [9] 数据迁移   [10] 系统重装")
-            print("  [11] 保存当前副本   [0] 返回   [Q] 退出")
+            print("  [11] 保存当前副本   [12] AI 联合诊断（百炼）")
+            print("  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             print()
             try:
@@ -330,6 +331,13 @@ def workspace_menu(work, row, binding, token, select_item):
                         dest = saved.destination(saved.checked(lab.LAB / "saved"), name)
                         saved.copy_system(work, dest)
                         print("  已保存 ·", name)
+                    continue
+                if key == "12":
+                    from agent import workspace_plan
+                    if input("  [1] 发送脱敏证据与内置卡片到百炼（可能计费）   [0] 返回 > ").strip() == "1":
+                        session.close()
+                        session = None
+                        workspace_plan(work, disk, rows, root)
                     continue
                 if key in ("3", "4", "6", "9", "10"):
                     session.close()

@@ -21,6 +21,7 @@ class RepairTarget:
     recheck: Callable
     guided: bool
     proposal: object
+    approved: object = None
 
 
 @dataclass(frozen=True)
@@ -71,8 +72,11 @@ def repair(key, context):
     if (not isinstance(context, RepairTarget) or not isinstance(context.proposal, Proposal)
             or key != context.proposal.key):
         raise ValueError("方案与修复项不符")
+    if context.approved is not None and context.approved != context.proposal:
+        raise ValueError("方案超出批准范围")
     return execute(context.folder, context.proposal, context.rows, context.root,
-                   context.access, context.kernel, lambda item: confirm(item, context.guided),
+                   context.access, context.kernel, lambda item: (context.approved == item
+                       if context.approved is not None else confirm(item, context.guided)),
                    context.recheck)
 
 

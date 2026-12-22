@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-**面向 Linux 的操作系统故障诊断与修复工具** · v2.1.3
+**面向 Linux 的操作系统故障诊断与修复工具** · v2.1.4
 
 当系统无法启动时，可以从 openEuler 救援环境运行 `syst`，直接检查故障盘上的配置和日志。遇到需要修改的配置，可以先在副本上修复并试启动，再决定是否把修复应用到已登记的测试盘。
 

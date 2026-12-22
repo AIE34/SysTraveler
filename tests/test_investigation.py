@@ -75,6 +75,8 @@ class Investigation(unittest.TestCase):
             return self.chain(dict(data,tools=[]))
         result = agent.diagnose(self.report,choose,reader=self.reader)
         self.assertEqual(len(answers[1]),2)
+        self.assertEqual(result["pending_units"],1)
+        self.assertTrue(all(t["parent_evidence"]==result["probes"][0]["id"] for t in answers[1]))
         self.assertEqual(result["rounds"],3)
         self.assertFalse(any(p["automatic"] for p in result["probes"]))
         self.assertEqual(result["probes"][-1]["target"],"db.service")

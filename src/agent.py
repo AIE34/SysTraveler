@@ -15,6 +15,7 @@ PROMPT = """你是 Linux 救援诊断员。综合同一目标的硬件、指标�
 判断哪些异常可能同源，哪些独立。history 是历史，unknown 表示缺证。不要把相关性当因果，
 不要推测未提供的现场事实。你可以自主决定先补查或直接完成。每轮只输出一个 JSON 对象。
 若有未查明的启动、进程、服务失败、依赖或网络问题，且 tools 中有相关工具时，优先补查：
+history_count 是历史告警次数，不能证明当前故障。parent_evidence 对应依赖的上游证据。一个分支无环不能排除其他分支；优先检查尚未排除的分支，已明确发现闭环时可停止。
 tools 已按与线索的关联程度排序，选择离线服务后会沿唯一依赖自动追查，遇分支停下。无关的工具不要调用。
 先考虑能解释现象的不同原因，优先选能区分它们或推翻首选解释的探针。沿依赖逐层检查直到闭环或无关联工具。
 返回 {"probe":整数工具编号,"compare":["待验证原因甲","待验证原因乙"]}，每项不超过60字，最多4项。
@@ -98,22 +99,32 @@ def packet(report):
     return data, {i:r for r,i in refs.items()}
 
 
-def request(data):
-    """只向百炼北京区发出非流式请求。自定义向量接口的密钥不得复用。"""
-    cfg = load()
-    key = key_for(cfg) if not cfg["url"] else os.getenv("DASHSCOPE_API_KEY")
-    if not key:
-        raise ValueError("未配置百炼密钥")
+def messages(data):
+    """云端请求与隔离盲测共用同一组脱敏输入，不接触密钥。"""
     allowed = [c["id"] for c in data["cards"] if c.get("skill")]
     prompt = PROMPT + "\norder 只能从下列可执行 ID 中选择：" + json.dumps(allowed)
     if not allowed:
         prompt += "。本次仅诊断，所有卡片仅作参考，order 必须为 []。"
     if not data.get("tools"):
         prompt += "本轮只能提交最终判断，禁止请求探针。"
+    return [dict(role="system",content=prompt),
+            dict(role="user",content=json.dumps(data,ensure_ascii=False))]
+
+
+def request(data):
+    """只向百炼北京区发出非流式请求。自定义向量接口的密钥不得复用。"""
+    return _complete(data, messages)
+
+
+def _complete(data, formatter):
+    """仅内部受控提示调用。不同盲测策略沿用相同模型、超时与输出格式。"""
+    cfg = load()
+    key = key_for(cfg) if not cfg["url"] else os.getenv("DASHSCOPE_API_KEY")
+    if not key:
+        raise ValueError("未配置百炼密钥")
     payload = dict(model=MODEL, temperature=0, enable_thinking=False, max_tokens=1500,
                    response_format={"type":"json_object"},
-                   messages=[dict(role="system", content=prompt),
-                             dict(role="user", content=json.dumps(data, ensure_ascii=False))])
+                   messages=formatter(data))
     conn = http.client.HTTPSConnection("dashscope.aliyuncs.com", timeout=35)
     try:
         conn.request("POST", "/compatible-mode/v1/chat/completions",
@@ -281,6 +292,8 @@ def display(result, guided=False):
         return
     print("  整机联合诊断 · 整体置信度 " + result["confidence"])
     print("  " + result["summary"])
+    if result.get("pending_units"):
+        print(f"  还有 {result['pending_units']} 个候选服务未检查，不能排除其他问题。")
     if not guided:
         for h in result.get("hypotheses", []):
             origin = "本地核对" if h["origin"] == "local" else "模型推测"

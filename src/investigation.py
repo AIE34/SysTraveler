@@ -167,7 +167,17 @@ def supplement(data, report, fact):
                                   support="专项线索"))
 
 
-def rank_tools(tools, facts):
+def history_counts(report):
+    """只按本地合法单元名统计，模型只看到脱敏计数。"""
+    counts = {}
+    for row in report.get("history", []):
+        name, count = row.get("device"), row.get("count",1)
+        if safe_unit(name) and type(count) is int and count > 0:
+            counts[name] = min(9999,counts.get(name,0)+count)
+    return counts
+
+
+def rank_tools(tools, facts, counts=None):
     """优先验证直接依赖和命中异常的探针。相同优先级按本轮编号稳定排序。"""
     signals = {code for f in facts if f["status"] in ("risk","clue") for code in f["codes"]}
     match = {
@@ -184,7 +194,8 @@ def rank_tools(tools, facts):
         if signals & match.get(tool.skill,set()):
             return 1 if tool.skill != "probe.startup" else 2
         return 3
-    return sorted(tools, key=lambda i: (priority(tools[i]), i))
+    counts = counts or {}
+    return sorted(tools, key=lambda i: (priority(tools[i]), -counts.get(tools[i].arg,0), i))
 
 
 def loop(report, data, refs, transport, validate, reader, trace, progress):
@@ -201,6 +212,7 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
             elif tool.parent and seen[key] in tools and not tools[seen[key]].parent:
                 # 已在历史候选中但尚未检查，此时才能补充其上游关系。
                 tools[seen[key]] = tool
+    counts = history_counts(report)
     add(discover(report, reader))
     rounds = 0
     chained = None
@@ -212,8 +224,16 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
         if automatic:
             choice, chained = chained, None
         else:
-            order = rank_tools(tools, data["facts"]) if turn < MAX_PROBES else []
-            data["tools"] = [{"id":i, "purpose":tools[i].label} for i in order]
+            order = rank_tools(tools, data["facts"], counts) if turn < MAX_PROBES else []
+            data["tools"] = []
+            for i in order:
+                t = tools[i]
+                item = dict(id=i,purpose=t.label)
+                if t.skill == "probe.offline_unit":
+                    item["history_count"] = counts.get(t.arg,0)
+                    if t.parent:
+                        item["parent_evidence"] = next(p["id"] for p in trace if p["target"] == t.parent)
+                data["tools"].append(item)
             data["remaining"] = MAX_PROBES-turn
             rounds += 1
             reply = transport(data)
@@ -224,7 +244,11 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                 if trace and (any(p["status"] == "unknown" for p in trace) or
                               not any(ref.startswith("/agent/probes/") for ref in result["evidence"])):
                     result.update(confidence="低", skills=[])
-                return dict(result, rounds=rounds, probes=trace)
+                # 模型可能在首个分支无环时提交结论，显式保留尚未核对的候选数。
+                pending = sum(t.skill == "probe.offline_unit" for t in tools.values())
+                if pending and result.get("confidence") == "高":
+                    result["confidence"] = "中"
+                return dict(result, rounds=rounds, probes=trace, pending_units=pending)
             choice = reply["probe"]
             if (set(reply) not in ({"probe"}, {"probe","compare"}) or
                     type(choice) is not int or choice not in order):
@@ -258,6 +282,8 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
         refs[idx] = f"/agent/probes/{turn}"
         fact = dict(id=idx, source=tool.skill, scope=data["mode"], status=status, codes=codes,
                     purpose=tool.label, values=values)
+        if tool.skill == "probe.offline_unit":
+            fact["history_count"] = counts.get(tool.arg,0)
         if tool.parent:
             fact["parent_evidence"] = next(p["id"] for p in trace if p["target"] == tool.parent)
             if status != "unknown":

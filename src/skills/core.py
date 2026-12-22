@@ -55,7 +55,8 @@ class Registry:
         for op in operations:
             if (not isinstance(op, Operation) or not op.id or op.id in self._skills
                     or op.id in self._operations or not callable(op.execute)
-                    or not op.modes or not set(op.modes) <= {"host", "copy", "registered", "workspace"}
+                    or not op.modes or not set(op.modes) <= {"host", "copy", "registered", "workspace", "offline"}
+                    or ("offline" in op.modes and op.action != "probe")
                     or not op.sources or not op.systems
                     or op.action not in {"probe", "repair", "verify", "rollback", "snapshot",
                                          "simulate", "inject", "publish"}

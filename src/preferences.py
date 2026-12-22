@@ -101,7 +101,7 @@ def configure(select):
             if action == "joint":
                 cfg["joint"] = not cfg["joint"]
                 if cfg["joint"]:
-                    print("  用户模式每次检查会将脱敏指标、故障码、时间关系与内置卡片发送至百炼，可能计费。")
+                    print("  用户模式每次检查可自动只读补查两次，最多请求三轮模型，将脱敏指标、故障码、时间关系与内置卡片发送至百炼，可能计费。")
                     if cfg["mode"] == "off":
                         print("  请先启用本地或在线 RAG。")
                         continue

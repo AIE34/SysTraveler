@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -537,6 +537,18 @@ def modes(row):
     }
 
 
+def unit_reader(row, report):
+    """每轮重新绑定原目标，拒绝磁盘更换后用新系统的证据解释旧报告。"""
+    if report.get("mode") != "offline":
+        return None
+    def read(name):
+        fresh = read_offline(confirm(row), name)
+        if any(report.get(k) != fresh.get(k) for k in ("mode","target","uuid")):
+            raise ValueError("离线目标已变化")
+        return fresh["unit_detail"]
+    return read
+
+
 def latest_static(row):
     if is_current(row):
         from offline import local_static
@@ -792,8 +804,8 @@ def results(row, mode):
                 try:
                     if key == "7":
                         from agent import interactive as joint
-                        if input("  [1] 发送脱敏证据和内置卡片到百炼（可能计费）   [0] 取消 > ").strip() == "1":
-                            if joint(result, row) == 0:
+                        if input("  [1] 授权只读补查并向百炼发送脱敏证据和内置卡片（最多 3 轮，可能计费）   [0] 取消 > ").strip() == "1":
+                            if joint(result, row, reader=unit_reader(row, result)) == 0:
                                 break
                     elif key == "6":
                         show_overview(result["knowledge"])
@@ -899,7 +911,7 @@ def user_check(row):
     enriched = enrich(diagnosis)
     if load()["joint"]:
         from agent import interactive as joint
-        if joint(enriched, target, guided=True) == 0:
+        if joint(enriched, target, guided=True, reader=unit_reader(target, enriched)) == 0:
             return summary(latest_static(target))
         return summary(report)
     knowledge = enriched["knowledge"]
@@ -1197,12 +1209,13 @@ def main():
         else:
             if not args.target or args.target.isdecimal():
                 parser.error("assess 需要 --target 指定根分区或离线系统目录")
-            report = read_offline(confirm(choose(args.target, scan([]))))
+            row = confirm(choose(args.target, scan([])))
+            report = read_offline(row)
             if args.agent:
                 import agent
                 from knowledge import enrich
                 report = enrich(report, args.online or None)
-                report["agent"] = agent.diagnose(report)
+                report["agent"] = agent.diagnose(report, reader=unit_reader(row, report))
             offline_report(report, args.json, baseline=args.baseline, online=args.online or None)
             if args.agent and not args.json:
                 agent.display(report["agent"])

@@ -56,6 +56,36 @@ def registered(action, ctx):
     return labdisk.perform(ctx.binding, ctx.token, action)
 
 
+@dataclass(frozen=True)
+class StaticTarget:
+    """只接受本地绑定的目标读取器，模型不能指定设备或路径。"""
+    reader: Callable
+    mode = "offline"
+
+
+def static_probe(context, unit):
+    from unitfiles import validate
+    if not isinstance(context, StaticTarget):
+        raise ValueError("离线目标未绑定")
+    return context.reader(validate(unit))
+
+
+def network_probe(context):
+    from host import network, read
+    from check import command
+    info = network()
+    values = dict(active_links=len(info["up"]), routes=len(info["default_routes"]),
+                  resolvers=sum(line.split()[:1] == ["nameserver"]
+                                for line in read("/etc/resolv.conf").splitlines()))
+    try:
+        sync = command("/usr/bin/timedatectl", "show", "-p", "NTPSynchronized", "--value")
+        if sync in (["yes"], ["no"]):
+            values["clock_synced"] = sync == ["yes"]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return values
+
+
 def probe(context, **params):
     from diagnose import diagnose
     from unitfiles import validate
@@ -122,6 +152,8 @@ OPERATIONS = (
               partial(registered, "restore"), verification="核对备份和目标", rollback="保留注入记录", systems=("ubuntu",)),
     Operation("lab.verify", "隔离启动复测", ("registered",), ("QEMU",), "verify", "read",
               partial(registered, "verify"), systems=("ubuntu",)),
+    Operation("probe.offline_unit", "离线单元依赖", ("offline",), ("systemd",), "probe", "read", static_probe, ("unit",)),
+    Operation("probe.network", "网络与时钟", ("host",), ("routes", "resolv.conf", "timedatectl"), "probe", "read", network_probe),
     Operation("probe.startup", "启动与服务", ("host",), ("systemd",), "probe", "read", probe),
     Operation("probe.service", "服务依赖", ("host",), ("systemd",), "probe", "read", probe, ("unit",)),
     Operation("probe.process", "进程资源", ("host",), ("/proc",), "probe", "read", probe, ("pid",)),

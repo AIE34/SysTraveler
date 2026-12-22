@@ -334,7 +334,7 @@ def workspace_menu(work, row, binding, token, select_item):
                     continue
                 if key == "12":
                     from agent import workspace_plan
-                    if input("  [1] 发送脱敏证据与内置卡片到百炼（可能计费）   [0] 返回 > ").strip() == "1":
+                    if input("  [1] 授权只读补查并发送脱敏证据与内置卡片到百炼（最多 3 轮，可能计费）   [0] 返回 > ").strip() == "1":
                         session.close()
                         session = None
                         workspace_plan(work, disk, rows, root)

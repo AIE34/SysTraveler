@@ -36,7 +36,7 @@ syst scan
 | 主机与选盘 | [主机信息](host.py) · [块设备](storage.py) · [目录与虚拟磁盘](targets.py) |
 | 运行状态 | [初筛](check.py) · [资源采样](observe.py) · [进程与磁盘](probes.py) · [专项诊断](diagnose.py) |
 | 离线证据 | [离线检查](offline.py) · [引导文件](bootfiles.py) · [服务依赖](unitfiles.py) · [历史日志](history.py) · [日志特征](symptoms.py) |
-| 联合诊断 | [证据筛选、百炼调用和多项审批](agent.py) |
+| 联合诊断 | [证据筛选、百炼调用和多项审批](agent.py) · [探针选择与多轮取证](investigation.py) |
 | 执行修复 | [方案生成](remedies.py) · [备份、复查与恢复](treatment.py) · [独立副本](repair.py) · [登记盘](labdisk.py) |
 | 模拟系统 | [工作副本](workspace.py) · [副本管理](saved_systems.py) · [隔离启动](simulation.py) · [客机采样](guest.py) · [快照](snapshots.py) · [应用单项修复](selective.py) |
 | 资料与安装 | [操作入口](maintenance.py) · [迁移](migrate.py) · [安装器](installer.py) · [空盘检查](blank.py) |

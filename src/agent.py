@@ -13,7 +13,13 @@ from remedies import INDEX
 MODEL = "qwen-plus"
 PROMPT = """你是 Linux 救援诊断员。综合同一目标的硬件、指标、事件时间线、冲突与检索卡片，
 判断哪些异常可能同源，哪些独立。history 是历史，unknown 表示缺证。不要把相关性当因果，
-不要推测未提供的现场事实。仅输出 JSON 对象，字段必须是
+不要推测未提供的现场事实。你可以自主决定先补查或直接完成。每轮只输出一个 JSON 对象。
+若有未查明的启动、进程、服务失败、依赖或网络问题，且 tools 中有相关工具时，优先补查：
+只返回 {"probe":整数工具编号}，不要其他字段。只能选本轮 tools，不能传参数。
+若发现服务有必须先启动的依赖，应继续检查该依赖以排除启动顺序环。离线静态证据不能证明服务正在失败。
+latest_probe 是刚查到的现场证据，优先核对它和 facts 末尾的证据，必须在最终 evidence 引用相关的专项证据编号。
+runtime=unknown 只表示运行状态未知，不能否定已读取的静态配置。若有静态冲突，必须明确描述冲突及其可能影响，同时保留是否实际触发的不确定性。明确的独立配置故障无需为无关历史告警补查。
+tools 为空或证据足够时给出最终 JSON，引用相关的补查证据编号。字段必须是
 summary（中文总体判断，120字内），confidence（高、中、低之一），
 evidence（支持判断的整数证据编号数组），order（建议执行的卡片 ID 数组，按修复顺序），
 check（中文后续核查建议，100字内）。只可选择带 skill 的卡片，选择时在 evidence 引用其支持编号。
@@ -89,9 +95,15 @@ def request(data):
     key = key_for(cfg) if not cfg["url"] else os.getenv("DASHSCOPE_API_KEY")
     if not key:
         raise ValueError("未配置百炼密钥")
+    allowed = [c["id"] for c in data["cards"] if c.get("skill")]
+    prompt = PROMPT + "\norder 只能从下列可执行 ID 中选择：" + json.dumps(allowed)
+    if not allowed:
+        prompt += "。本次仅诊断，所有卡片仅作参考，order 必须为 []。"
+    if not data.get("tools"):
+        prompt += "本轮只能提交最终判断，禁止请求探针。"
     payload = dict(model=MODEL, temperature=0, enable_thinking=False, max_tokens=800,
                    response_format={"type":"json_object"},
-                   messages=[dict(role="system", content=PROMPT),
+                   messages=[dict(role="system", content=prompt),
                              dict(role="user", content=json.dumps(data, ensure_ascii=False))])
     conn = http.client.HTTPSConnection("dashscope.aliyuncs.com", timeout=35)
     try:
@@ -148,16 +160,27 @@ def validate(data, refs, result):
                 skills=skills if grade != "低" else [], status="ok")
 
 
-def diagnose(report, transport=None):
+def diagnose(report, transport=None, *, reader=None, progress=False):
+    from investigation import loop
+    trace = []
     try:
         data, refs = packet(report)
-        return validate(data, refs, (transport or request)(data))
+        return loop(report, data, refs, transport or request, validate, reader, trace, progress)
     except (ValueError, RuntimeError, OSError, KeyError, TypeError, IndexError, AttributeError,
             http.client.HTTPException, subprocess.SubprocessError, RecursionError):
-        return dict(status="unavailable", skills=[])
+        return dict(status="unavailable", skills=[], probes=trace)
 
 
 def display(result, guided=False):
+    for item in result.get("probes", []):
+        if not guided:
+            label = {"clear":"未发现明确风险", "clue":"发现线索", "unknown":"证据不足"}[item["status"]]
+            target = " · " + str(item["target"]) if item["target"] is not None else ""
+            print("  " + item["purpose"] + target + " · " + label)
+        if item["values"].get("reverse_after") and guided:
+            print("  两个服务都在等对方先启动，可能导致启动失败。")
+        elif not guided and item["values"].get("finding"):
+            print("  " + item["values"]["finding"])
     if result["status"] != "ok":
         print("  联合诊断不可用或证据不足，保留本地诊断，不执行修复。")
         return
@@ -172,12 +195,12 @@ def display(result, guided=False):
         print("  本轮没有可自动执行的修复。")
 
 
-def interactive(report, target, guided=False):
+def interactive(report, target, guided=False, reader=None):
     """普通用户进程访问模型，提权边界只传目标令牌和受限的 Skill ID。"""
     from simulation import identity
     import labdisk
     print("  正在通过百炼分析整机证据…", flush=True)
-    result = diagnose(report)
+    result = diagnose(report, reader=reader, progress=not guided)
     display(result, guided)
     if not result["skills"] or "device" not in target or report.get("mode") != "offline":
         return
@@ -277,7 +300,14 @@ def workspace_plan(work, disk, rows, root):
             raise ValueError("副本布局变化")
 
     report = enrich(static_report(disk, rows, root), False)
-    result = diagnose(report, as_caller)
+    def read_unit(name):
+        from offline import directory_text
+        from unitfiles import static_unit
+        recheck()
+        with mounted(disk, root) as path:
+            return static_unit(name, lambda n: directory_text(path, n), report.get("history", []))
+
+    result = diagnose(report, as_caller, reader=read_unit, progress=True)
     display(result)
     if result["skills"]:
         return batch(work, rows, root, lambda write: mounted(disk, root, write), kernel,

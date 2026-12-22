@@ -1,0 +1,210 @@
+"""在本轮报告限定的目标内提供一次性探针编号。外发结果只含枚举、计数和证据码。"""
+from dataclasses import dataclass
+import math
+import subprocess
+import sys
+import time
+
+from evidence import SIGNALS, KNOWN
+from skills import REGISTRY
+from host import read
+from skills.operations import StaticTarget
+from unitfiles import UNIT
+
+MAX_PROBES = 2
+BUDGET = 120
+
+
+@dataclass(frozen=True)
+class Tool:
+    skill: str
+    label: str
+    arg: object = None
+    parent: str = ""
+
+
+def safe_unit(name):
+    return isinstance(name, str) and UNIT.fullmatch(name)
+
+
+def discover(report, reader):
+    """本机仅追查这次检查命中的服务和资源占用者。离线不得回落到本机。"""
+    mode = report["knowledge"]["evidence"]["mode"]
+    if mode == "offline" and reader:
+        names = [r.get("device") for r in report.get("history", []) if safe_unit(r.get("device"))]
+        for name in list(dict.fromkeys(names))[:3]:
+            yield Tool("probe.offline_unit", "追查历史异常服务的静态依赖", name)
+        codes = {c for r in report["knowledge"]["evidence"]["records"] for c in r["codes"]}
+        for name, label, signals in [
+            ("systemd-resolved.service", "核对解析服务静态依赖", {"dns","unreachable"}),
+            ("systemd-timesyncd.service", "核对时间服务静态依赖", {"cert","ntp","clock"}),
+            ("systemd-networkd.service", "核对网络服务静态依赖", {"dhcp_timeout","netplan","unreachable"})]:
+            if codes & signals:
+                yield Tool("probe.offline_unit", label, name)
+        return
+    if mode not in ("check","live") or sys.platform != "linux":
+        return
+    part = report.get("check", {}) if mode == "live" else report
+    if report["knowledge"]["evidence"].get("excluded_check"):
+        return
+    yield Tool("probe.startup", "检查启动状态、失败单元和直接依赖")
+    yield Tool("probe.network", "检查链路、默认路由、DNS配置和时钟同步")
+    for item in part.get("unit_details", [])[:3]:
+        if safe_unit(item.get("unit")):
+            yield Tool("probe.service", "复核初筛失败服务、日志与依赖", item["unit"])
+    for finding in part.get("skills", []):
+        if finding["id"] == "host.processes" and finding.get("evidence"):
+            rates = finding["evidence"][0].get("rates", {})
+            for metric,label in (("cpu_pct","CPU"), ("rss_mib","内存")):
+                for item in rates.get(metric, [])[:1]:
+                    if type(item.get("pid")) is int:
+                        yield Tool("probe.process", f"再次采样{label}占用最高的进程", item["pid"])
+
+
+def run(tool, reader):
+    """返回可公开的摘要及本地后续选项。服务名和 PID 始终留在执行端。"""
+    skill, arg = tool.skill, tool.arg
+    follow = []
+    codes = set()
+    if skill == "probe.offline_unit":
+        detail = REGISTRY.invoke(skill, "offline", context=StaticTarget(reader), unit=arg)
+        if detail["unit"] != arg:
+            raise ValueError("服务身份变化")
+        if not detail.get("source"):
+            return "unknown", [], {"main_file_readable":False}, []
+        links = detail["links"]
+        required = set(links.get("Requires", []) + links.get("Requisite", []))
+        after = set(links.get("After", []))
+        values = dict(main_file_readable=True, requires=len(required), after=len(after),
+                      runtime="unknown")
+        values["requires_and_after"] = len(required & after)
+        if tool.parent:
+            values["reverse_after"] = tool.parent in after
+            if values["reverse_after"]:
+                codes.add("dependency")
+                values["finding"] = "两份主文件存在启动顺序环：甲要求乙且排在乙之后，乙又排在甲之后。仅确认静态冲突，未核对覆盖片段与实际启动事务。"
+            else:
+                values["finding"] = "主文件未发现这对单元的双向 After，不能排除其他依赖问题。"
+        for name in sorted(required & after)[:3]:
+            if safe_unit(name) and name != arg:
+                follow.append(Tool(skill, "追查上一单元必须且先于它启动的依赖，检查双向 After", name, arg))
+    elif skill == "probe.process":
+        process = REGISTRY.invoke(skill, "host", pid=arg)["process"]
+        values = {k:process[k] for k in ("cpu_pct","rss_mib","rss_delta_mib","threads","open_fds")
+                  if type(process.get(k)) in (float,int) and math.isfinite(process[k])}
+        if values.get("cpu_pct",0) >= 90:
+            codes.add("cpu")
+    elif skill == "probe.network":
+        values = REGISTRY.invoke(skill, "host")
+        if not values["routes"]:
+            codes.add("unreachable")
+        if not values["resolvers"]:
+            codes.add("dns")
+    elif skill in ("probe.startup","probe.service"):
+        report = REGISTRY.invoke(skill, "host", **({"unit":arg} if arg else {}))
+        units = report["units"]
+        failed = report.get("failed")
+        values = dict(checked=len(units), failed_dependencies=0, gaps=len(report["gaps"]))
+        if failed is not None:
+            values["failed_total"] = len(failed)
+        if "startup" in report:
+            values["startup_timed"] = bool(report["startup"].get("timing"))
+        for item in units:
+            values["gaps"] += len(item.get("gaps", {}))
+            deps = item.get("failed_dependencies") or []
+            values["failed_dependencies"] += len(deps)
+            if deps:
+                codes.add("dependency")
+            if item.get("state",{}).get("ActiveState") == "failed":
+                codes.add("unit")
+            if item.get("state",{}).get("LoadState") == "masked":
+                codes.add("masked")
+            for signal in item.get("journal",{}).get("signals",{}):
+                if signal in SIGNALS:
+                    codes.add(SIGNALS[signal])
+            follow.extend(Tool("probe.service","追查失败的直接依赖",n) for n in deps[:3] if safe_unit(n))
+        if not codes and values["gaps"]:
+            return "unknown", [], values, follow
+    else:
+        raise ValueError("探针未开放")
+    return ("clue" if codes else "clear"), sorted(codes & KNOWN), values, follow
+
+
+def supplement(data, report, fact):
+    """补采后仅追加能解释新信号的内置参考卡。它们不产生新的写入权限。"""
+    if not fact["codes"]:
+        return
+    from retrieval import search
+    from casebook import eligible
+    pack = report["knowledge"]["evidence"]
+    scope = {k:pack[k] for k in ("mode","system","version","arch")}
+    query = " ".join(c.title for c in eligible(**scope) if set(c.signals).intersection(fact["codes"]))
+    if not query:
+        return
+    row = dict(fact, ref=str(fact["id"]))
+    result = search(query, False, [row], **scope)
+    for opt in result["options"][:3]:
+        if opt.get("source") == "local" or opt["id"].startswith("user."):
+            continue
+        prior = next((c for c in data["cards"] if c["id"] == opt["id"]), None)
+        if prior:
+            if not prior["skill"]:
+                prior["refs"].append(fact["id"])
+            continue
+        data["cards"].append(dict(id=opt["id"], title=opt["title"], skill=None,
+                                  refs=[fact["id"]], advice=opt["check"], exclude=opt["counter"],
+                                  support="专项线索"))
+
+
+def loop(report, data, refs, transport, validate, reader, trace, progress):
+    """模型每轮只选一项，执行后回填证据。重复、越界或超时均中止，不回放旧计划。"""
+    deadline = time.monotonic() + BUDGET
+    tools = {}
+    seen = set()
+    def add(options):
+        for tool in options:
+            key = (tool.skill, tool.arg)
+            if key not in seen:
+                seen.add(key)
+                tools[len(seen)] = tool
+    add(discover(report, reader))
+    for turn in range(MAX_PROBES+1):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        data["tools"] = [{"id":i, "purpose":t.label} for i,t in tools.items()] if turn < MAX_PROBES else []
+        data["remaining"] = MAX_PROBES-turn
+        reply = transport(data)
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        if not isinstance(reply,dict) or "probe" not in reply:
+            result = validate(data, refs, reply)
+            if trace and (any(p["status"] == "unknown" for p in trace) or
+                          not any(ref.startswith("/agent/probes/") for ref in result["evidence"])):
+                result.update(confidence="低", skills=[])
+            return dict(result, rounds=turn+1, probes=trace)
+        choice = reply["probe"]
+        if set(reply) != {"probe"} or type(choice) is not int or choice not in tools or turn >= MAX_PROBES:
+            raise ValueError("探针越界或重复")
+        tool = tools.pop(choice)
+        if progress:
+            print(f"  补查 {turn+1} · {tool.label}", flush=True)
+        if tool.skill != "probe.offline_unit":
+            expected = (report.get("check") or report).get("boot_id")
+            if expected and expected != read("/proc/sys/kernel/random/boot_id"):
+                raise ValueError("本机启动身份已变化")
+        try:
+            status,codes,values,follow = run(tool, reader)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, IndexError):
+            status,codes,values,follow = "unknown", [], {}, []
+        add(follow)
+        idx = len(data["facts"])+1
+        refs[idx] = f"/agent/probes/{turn}"
+        fact = dict(id=idx, source=tool.skill, scope=data["mode"], status=status, codes=codes,
+                    purpose=tool.label, values=values)
+        if tool.parent:
+            fact["parent_evidence"] = next(p["id"] for p in trace if p["target"] == tool.parent)
+        trace.append(dict(fact, target=tool.arg))
+        data["facts"].append(fact)
+        supplement(data, report, fact)
+        data["latest_probe"] = dict(evidence=idx, observation=values.get("finding", values),
+                                    status=status)

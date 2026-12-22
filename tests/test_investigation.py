@@ -29,7 +29,45 @@ class Investigation(unittest.TestCase):
         if data["tools"]:
             return {"probe": data["tools"][0]["id"]}
         return dict(summary="检查完毕", confidence="高", check="核对启动事务",
-                    evidence=[data["facts"][-1]["id"]], order=[])
+                    evidence=[data["facts"][-1]["id"]], order=[],
+                    hypotheses=[dict(name="启动顺序环",support=[data["facts"][-1]["id"]],against=[],missing="启动事务")])
+
+    def test_deep_cycle_and_control(self):
+        self.files["etc/systemd/system/db.service"] = "[Unit]\nRequires=c.service\nAfter=c.service"
+        for end in ("private.service","network.target"):
+            self.files["etc/systemd/system/c.service"] = "[Unit]\nAfter=" + end
+            def model(data):
+                answer = self.chain(data)
+                if "probe" in answer:
+                    answer["compare"] = ["循环等待","独立失败"]
+                else:
+                    self.assertEqual(data["pending"], ["循环等待","独立失败"])
+                return answer
+            result = agent.diagnose(self.report,model,reader=self.reader)
+            self.assertEqual(result["rounds"],4)
+            self.assertIn("无法确定历史故障的原因",result["summary"])
+            self.assertIn("3 个服务" if end=="private.service" else "没有闭环",result["summary"])
+            h = result["hypotheses"][0]
+            self.assertEqual(h["origin"],"local")
+            self.assertEqual(h["status"],"有证据支持" if end=="private.service" else "存在反证")
+            self.assertEqual(len(h["support"] or h["against"]),3)
+            self.assertEqual(result["probes"][-1]["values"].get("cycle_length"),
+                             3 if end=="private.service" else None)
+
+    def test_actual_probe_limit(self):
+        names = ["private","db","c","d","e","f","g"]
+        for a,b in zip(names,names[1:]):
+            self.files[f"etc/systemd/system/{a}.service"] = f"[Unit]\nRequires={b}.service\nAfter={b}.service"
+        result = agent.diagnose(self.report,self.chain,reader=self.reader)
+        self.assertEqual(result["rounds"],6)
+        self.assertEqual(self.reader.call_count,5)
+        self.assertEqual(self.packets[-1]["tools"],[])
+
+    def test_invalid_comparison(self):
+        for bad in ("text", ["a"]*5, ["bad\n"], [123]):
+            result = agent.diagnose(self.report, lambda _:dict(probe=1,compare=bad),reader=self.reader)
+            self.assertEqual(result["status"],"unavailable")
+        self.reader.assert_not_called()
 
     def test_second_probe_and_privacy(self):
         result = agent.diagnose(self.report, self.chain, reader=self.reader)

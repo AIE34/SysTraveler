@@ -11,7 +11,7 @@ from host import read
 from skills.operations import StaticTarget
 from unitfiles import UNIT
 
-MAX_PROBES = 2
+MAX_PROBES = 5
 BUDGET = 120
 
 
@@ -21,6 +21,7 @@ class Tool:
     label: str
     arg: object = None
     parent: str = ""
+    ancestors: tuple = ()
 
 
 def safe_unit(name):
@@ -85,9 +86,18 @@ def run(tool, reader):
                 values["finding"] = "两份主文件存在启动顺序环：甲要求乙且排在乙之后，乙又排在甲之后。仅确认静态冲突，未核对覆盖片段与实际启动事务。"
             else:
                 values["finding"] = "主文件未发现这对单元的双向 After，不能排除其他依赖问题。"
+        # 仅在本地保留路径。逐跳确认的主文件顺序可以形成长环，不能据此推断运行状态。
+        for depth, ancestor in enumerate(reversed(tool.ancestors), 2):
+            if ancestor in after:
+                codes.add("dependency")
+                values["cycle_length"] = depth + 1
+                values["finding"] = f"已读取的主文件形成 {depth+1} 个单元的启动顺序环，尚未核对覆盖片段和实际启动事务。"
+                break
+        if values.get("reverse_after") and "cycle_length" not in values:
+            values["cycle_length"] = 2
         for name in sorted(required & after)[:3]:
             if safe_unit(name) and name != arg:
-                follow.append(Tool(skill, "追查上一单元必须且先于它启动的依赖，检查双向 After", name, arg))
+                follow.append(Tool(skill, "追查上一单元必须且先于它启动的依赖，检查启动顺序环", name, arg, tool.ancestors + ((tool.parent,) if tool.parent else ())))
     elif skill == "probe.process":
         process = REGISTRY.invoke(skill, "host", pid=arg)["process"]
         values = {k:process[k] for k in ("cpu_pct","rss_mib","rss_delta_mib","threads","open_fds")
@@ -183,8 +193,12 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                 result.update(confidence="低", skills=[])
             return dict(result, rounds=turn+1, probes=trace)
         choice = reply["probe"]
-        if set(reply) != {"probe"} or type(choice) is not int or choice not in tools or turn >= MAX_PROBES:
+        if set(reply) not in ({"probe"}, {"probe","compare"}) or type(choice) is not int or choice not in tools or turn >= MAX_PROBES:
             raise ValueError("探针越界或重复")
+        compare = reply.get("compare", [])
+        if not isinstance(compare,list) or len(compare)>4 or any(
+                not isinstance(x,str) or not x.strip() or len(x)>80 or not x.isprintable() for x in compare):
+            raise ValueError("待验证假设格式错误")
         tool = tools.pop(choice)
         if progress:
             print(f"  补查 {turn+1} · {tool.label}", flush=True)
@@ -203,7 +217,21 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                     purpose=tool.label, values=values)
         if tool.parent:
             fact["parent_evidence"] = next(p["id"] for p in trace if p["target"] == tool.parent)
-        trace.append(dict(fact, target=tool.arg))
+            if status != "unknown":
+                # 只反驳已读链条的闭环，不能据此排除其他分支、覆盖配置或历史故障。
+                path = [idx]
+                step = fact
+                while "parent_evidence" in step:
+                    path.append(step["parent_evidence"])
+                    step = data["facts"][path[-1]-1]
+                length = values.get("cycle_length")
+                if length or not follow:
+                    data.setdefault("order_checks", []).append(dict(
+                        path=list(reversed(path[:length])), cycle=bool(length),
+                        scope="仅已读主文件中的这条启动顺序链是否闭环"))
+        if compare:
+            data["pending"] = compare
+        trace.append(dict(fact, target=tool.arg, compare=compare))
         data["facts"].append(fact)
         supplement(data, report, fact)
         data["latest_probe"] = dict(evidence=idx, observation=values.get("finding", values),

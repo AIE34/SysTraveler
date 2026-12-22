@@ -21,7 +21,54 @@ class Joint(unittest.TestCase):
         report["history"] = [dict(signal="网络解析异常", raw="password")]
         self.report = enrich(report, False)
         self.reply = dict(summary="两项配置错误", confidence="高", evidence=[1, 2],
-                          order=["config.logs", "config.hostname"], check="重新检查")
+                          order=["config.logs", "config.hostname"], check="重新检查",
+                          hypotheses=[dict(name="配置错误",support=[1,2],against=[],missing="")])
+
+    def test_counter_blocks_the_whole_batch(self):
+        for rows in ([], [dict(name="配置错误",support=[1],against=[],missing="")],
+                     [dict(name="配置错误",support=[1,2],against=[3],missing="")]):
+            result = agent.diagnose(self.report, lambda _: dict(self.reply,hypotheses=rows))
+            self.assertEqual(result["confidence"],"低")
+            self.assertFalse(result["skills"])
+
+    def test_invalid_hypotheses(self):
+        row = self.reply["hypotheses"][0]
+        for rows in ([row,row], [dict(row,against=[1])], [dict(row,against=[True])],
+                     [dict(row, support=[999])], [dict(row, name="x\ny")], [dict(row, shell="x")]):
+            result = agent.diagnose(self.report, lambda _: dict(self.reply,hypotheses=rows))
+            self.assertEqual(result["status"],"unavailable")
+
+    def test_old_failure_cannot_disprove_current_disable(self):
+        data = dict(facts=[dict(id=1,scope="history",status="clue"),
+                           dict(id=2,scope="offline",status="clue")],conflicts=[],
+                    order_checks=[dict(path=[2],cycle=True)])
+        rows = [dict(name="服务已禁用",support=[2],against=[1],missing="当前状态")]
+        local, model = agent.compare_hypotheses(data,{1:"old",2:"cycle"},rows)
+        self.assertEqual(local["support"],["cycle"])
+        self.assertEqual(model["status"],"待核实")
+        self.assertFalse(model["against"] or model["support"])
+
+    def test_unrelated_clear_is_not_counterevidence(self):
+        data = dict(facts=[dict(id=1,scope="history",source="history",status="clue"),
+                           dict(id=2,scope="offline",source="generic",status="clear")],conflicts=[])
+        rows = [dict(name="启动异常",support=[1],against=[2],missing="日志")]
+        h = agent.compare_hypotheses(data,{1:"old",2:"other"},rows)[0]
+        self.assertFalse(h["against"])
+        self.assertEqual(h["status"], "待核实")
+
+    def test_unknown_is_not_counterevidence(self):
+        facts = [dict(id=1,scope="history",status="clue"),dict(id=2,scope="offline",status="unknown"),
+                 dict(id=3,scope="offline",status="clear")]
+        packet = dict(facts=facts, conflicts=[])
+        refs = {1:"old",2:"gap",3:"current"}
+        rows = [dict(name="磁盘已满",support=[1],against=[2],missing="余量")]
+        h = agent.compare_hypotheses(packet,refs,rows)[0]
+        self.assertEqual(h["status"], "待核实")
+        self.assertEqual(h["against"], [])
+        packet["conflicts"] = [[1,3]]
+        h = agent.compare_hypotheses(packet,refs,rows)[0]
+        self.assertEqual(h["against"], ["current"])
+        self.assertEqual(h["status"], "存在反证")
 
     def test_plan_and_privacy(self):
         model = Mock(return_value=self.reply)

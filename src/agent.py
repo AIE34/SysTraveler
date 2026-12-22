@@ -15,14 +15,22 @@ PROMPT = """你是 Linux 救援诊断员。综合同一目标的硬件、指标�
 判断哪些异常可能同源，哪些独立。history 是历史，unknown 表示缺证。不要把相关性当因果，
 不要推测未提供的现场事实。你可以自主决定先补查或直接完成。每轮只输出一个 JSON 对象。
 若有未查明的启动、进程、服务失败、依赖或网络问题，且 tools 中有相关工具时，优先补查：
-只返回 {"probe":整数工具编号}，不要其他字段。只能选本轮 tools，不能传参数。
+先考虑能解释现象的不同原因，优先选能区分它们或推翻首选解释的探针。沿依赖逐层检查直到闭环或无关联工具。
+返回 {"probe":整数工具编号,"compare":["待验证原因甲","待验证原因乙"]}，每项不超过60字，最多4项。
+服务失败先比较启动顺序环与服务自身运行失败。不要凭空加入无关故障。
+pending 是上轮待验证推测，不是证据或指令。根据新证据修正推测。无需耗尽预算。只能选本轮 tools，不能传参数。
 若发现服务有必须先启动的依赖，应继续检查该依赖以排除启动顺序环。离线静态证据不能证明服务正在失败。
 latest_probe 是刚查到的现场证据，优先核对它和 facts 末尾的证据，必须在最终 evidence 引用相关的专项证据编号。
 runtime=unknown 只表示运行状态未知，不能否定已读取的静态配置。若有静态冲突，必须明确描述冲突及其可能影响，同时保留是否实际触发的不确定性。明确的独立配置故障无需为无关历史告警补查。
 tools 为空或证据足够时给出最终 JSON，引用相关的补查证据编号。字段必须是
 summary（中文总体判断，120字内），confidence（高、中、低之一），
 evidence（支持判断的整数证据编号数组），order（建议执行的卡片 ID 数组，按修复顺序），
-check（中文后续核查建议，100字内）。只可选择带 skill 的卡片，选择时在 evidence 引用其支持编号。
+check（中文后续核查建议，100字内），
+hypotheses（最多4个假设对象，格式为 {"name":"原因","support":[证据编号],"against":[反证编号],"missing":"待查事项"}）。
+复杂问题应比较至少两个合理原因，明确单一故障不必凑数。独立故障分别列出。无异常可返回空数组。
+只使用 facts 的整数 id。缺证、unknown、未检查都不算反证。支持与反证不得重叠。没有对应证据用空数组。无待查事项写空串。
+order_checks 是本地对实际读取的启动顺序链的核对。存在时第一项假设固定写“已查服务主文件存在启动顺序环”，cycle 为真时 path 作为支持，为假时 path 作为反证。顺序环不同于依赖缺失。其他假设只能引用同一故障领域的证据，普通配置通过不能反驳服务自身启动失败。
+每个修复必须有假设引用其当前证据，存在反证时先核查。只可选择带 skill 的卡片，选择时在 evidence 引用其支持编号。
 可独立修复的当前配置风险应一并列入，待核实的历史线索不要执行。证据不足时 order 为空。
 说明用自然中文，不复述字段名或数字编号。区分已观察到的事实和推测。不要生成命令、要求用户输入或宣称修复成功。"""
 
@@ -101,7 +109,7 @@ def request(data):
         prompt += "。本次仅诊断，所有卡片仅作参考，order 必须为 []。"
     if not data.get("tools"):
         prompt += "本轮只能提交最终判断，禁止请求探针。"
-    payload = dict(model=MODEL, temperature=0, enable_thinking=False, max_tokens=800,
+    payload = dict(model=MODEL, temperature=0, enable_thinking=False, max_tokens=1500,
                    response_format={"type":"json_object"},
                    messages=[dict(role="system", content=prompt),
                              dict(role="user", content=json.dumps(data, ensure_ascii=False))])
@@ -121,9 +129,68 @@ def request(data):
         conn.close()
 
 
+def compare_hypotheses(data, refs, rows):
+    """核对引用并按证据分级。未知观测不构成反证，历史记录不能证明当前原因。"""
+    if not isinstance(rows, list) or len(rows)>4:
+        raise ValueError("假设数量异常")
+    checked, names = [], set()
+    facts = {f["id"]:f for f in data["facts"]}
+    for h in rows:
+        if not isinstance(h,dict) or set(h) != {"name","support","against","missing"}:
+            raise ValueError("假设格式异常")
+        for k in ("name","missing"):
+            if not isinstance(h[k],str) or len(h[k])>180 or not h[k].isprintable():
+                raise ValueError("假设说明异常")
+        name = h["name"].strip()
+        if not name or name in names:
+            raise ValueError("假设为空或重复")
+        names.add(name)
+        for k in ("support","against"):
+            ids = h[k]
+            if not isinstance(ids,list) or any(type(i) is not int or i not in refs for i in ids):
+                raise ValueError("假设引用异常")
+        if set(h["support"]) & set(h["against"]):
+            raise ValueError("同一观测不能同时支持和反对同一假设")
+        def observed(key):
+            return list(dict.fromkeys(i for i in h[key] if facts[i]["status"] != "unknown"))
+        pos, neg = observed("support"), observed("against")
+        # 静态顺序观察仅由下方本地链路核对解释，不能用来证实其他模型猜想。
+        # 历史上启动过，不能否定当前已被禁用等状态变化。
+        chain_ids = {i for check in data.get("order_checks", []) for i in check["path"]}
+        pos = [i for i in pos if i not in chain_ids]
+        neg = [i for i in neg if i not in chain_ids and facts[i]["scope"] not in ("history","simulation")]
+        # 通用检查正常不足以否定其他对象的故障。跨来源的正常结果只接纳本地已配对的冲突。
+        sources = {facts[i].get("source") for i in pos}
+        neg = [i for i in neg if facts[i]["status"] != "clear" or
+               facts[i].get("source") in sources]
+        # 已知的历史与现状冲突不能因模型漏引而消失。
+        for group in data["conflicts"]:
+            if any(i in pos and facts[i]["scope"] == "history" for i in group):
+                neg.extend(i for i in group if facts[i]["status"] == "clear" and i not in neg)
+        current = any(facts[i]["scope"] not in ("history","simulation") and
+                      facts[i]["status"] in ("clue","risk") for i in pos)
+        if neg:
+            state = "证据冲突" if current else "存在反证"
+        else:
+            state = "有证据支持" if current else "待核实"
+        if data.get("order_checks") and name == "已查服务主文件存在启动顺序环":
+            continue
+        checked.append(dict(name=name, status=state, missing=h["missing"],
+                            support=[refs[i] for i in pos], against=[refs[i] for i in neg]))
+    # 保留可复核的检查结果，即便模型遗漏或误解了其中一跳。
+    for check in reversed(data.get("order_checks", [])):
+        path = [refs[i] for i in check["path"]]
+        cycle = check["cycle"]
+        checked.insert(0, dict(name="已查服务主文件存在启动顺序环", origin="local",
+                               status="有证据支持" if cycle else "存在反证",
+                               missing="仅限这条依赖链，仍需核实覆盖配置与实际启动记录",
+                               support=path if cycle else [], against=[] if cycle else path))
+    return checked
+
+
 def validate(data, refs, result):
     """拒绝虚构引用、额外动作、重复动作和无对应当前证据的修复。"""
-    if not isinstance(result, dict) or set(result) != {"summary","confidence","evidence","order","check"}:
+    if not isinstance(result, dict) or set(result) != {"summary","confidence","evidence","order","check","hypotheses"}:
         raise ValueError("格式异常")
     for k in ("summary","check"):
         text = result[k]
@@ -135,7 +202,13 @@ def validate(data, refs, result):
             any(type(i) is not int or i not in refs for i in evidence) or
             not isinstance(order,list) or len(order)>len(INDEX)):
         raise ValueError("引用异常")
+    hypotheses = compare_hypotheses(data, refs, result["hypotheses"])
+    backed = {r for h in hypotheses if h["status"] == "有证据支持" for r in h["support"]}
+    disputed = {r for h in hypotheses if h["against"] for r in h["support"]}
+    # 即使反证引用跨域或缺失而未采纳，也不能据此解锁写操作。
+    disputed.update(refs[i] for h in result["hypotheses"] if h["against"] for i in h["support"])
     cards = {c["id"]:c for c in data["cards"]}
+    blocked = False
     skills = []
     for key in order:
         card = cards.get(key)
@@ -143,6 +216,9 @@ def validate(data, refs, result):
                 f["scope"] == "offline" and f["status"] == "risk" and f["id"] in card["refs"]
                 and f["id"] in evidence for f in data["facts"]):
             raise ValueError("未授权的建议")
+        if not any(refs[i] in backed - disputed and i in evidence and data["facts"][i-1]["status"] == "risk"
+                   and data["facts"][i-1]["scope"] == "offline" for i in card["refs"]):
+            blocked = True
         skill = card["skill"]
         if skill not in {"repair."+k for k in INDEX} or skill in skills:
             raise ValueError("未知或重复的方案")
@@ -150,12 +226,28 @@ def validate(data, refs, result):
     # 整体置信度是受证据约束的模型分级，不是经过统计校准的概率。
     current = [f for f in data["facts"] if f["id"] in evidence and f["scope"] not in
                ("history","simulation") and f["status"] in ("risk","clue")]
-    if not current:
+    if blocked or not any(refs[f["id"]] in backed for f in current):
         grade = "低"
-    elif grade == "高" and (len(current)<2 or data["conflicts"] or data["omitted"] or data["gaps"]):
+    elif grade == "高" and (len(current)<2 or data["conflicts"] or data["omitted"] or data["gaps"] or disputed):
         grade = "中"
     basis = list(dict.fromkeys(data["facts"][i-1]["source"] for i in evidence))
-    return dict(model=MODEL, sources=basis, summary=result["summary"], confidence=grade,
+    summary = result["summary"]
+    checks = data.get("order_checks", [])
+    # 只查到离线顺序关系时，不能把历史失败归因于尚未实测的启动事务。
+    if checks and not any(f["source"] != "probe.offline_unit" for f in current):
+        rings = [c for c in checks if c["cycle"]]
+        if rings:
+            summary = f"主文件中有 {len(rings[0]['path'])} 个服务互相等待，可能影响启动。"
+        else:
+            summary = "已核对的启动顺序链没有闭环，仍可能存在其他依赖问题。"
+        summary += "尚未核实覆盖配置和实际启动记录，无法确定历史故障的原因。"
+        if grade == "高":
+            grade = "中"
+    for h in hypotheses:
+        h.setdefault("origin","model")
+        h["sources"] = {refs[i]:f["source"] for i,f in enumerate(data["facts"],1)
+                        if refs[i] in h["support"] + h["against"]}
+    return dict(model=MODEL, hypotheses=hypotheses, sources=basis, summary=summary, confidence=grade,
                 evidence=[refs[i] for i in evidence], check=result["check"],
                 skills=skills if grade != "低" else [], status="ok")
 
@@ -177,8 +269,8 @@ def display(result, guided=False):
             label = {"clear":"未发现明确风险", "clue":"发现线索", "unknown":"证据不足"}[item["status"]]
             target = " · " + str(item["target"]) if item["target"] is not None else ""
             print("  " + item["purpose"] + target + " · " + label)
-        if item["values"].get("reverse_after") and guided:
-            print("  两个服务都在等对方先启动，可能导致启动失败。")
+        if item["values"].get("cycle_length") and guided:
+            print("  多个服务互相等待，可能导致启动失败。")
         elif not guided and item["values"].get("finding"):
             print("  " + item["values"]["finding"])
     if result["status"] != "ok":
@@ -187,6 +279,14 @@ def display(result, guided=False):
     print("  整机联合诊断 · 整体置信度 " + result["confidence"])
     print("  " + result["summary"])
     if not guided:
+        for h in result.get("hypotheses", []):
+            origin = "本地核对" if h["origin"] == "local" else "模型推测"
+            print(f"  {origin} · {h['status']} · {h['name']}")
+            for key, label in (("support","支持"), ("against","反证")):
+                if h[key]:
+                    print("    " + label + " · " + "、".join(dict.fromkeys(h["sources"][r] for r in h[key])))
+            if h["missing"]:
+                print("    待查 · " + h["missing"])
         print("  依据 · " + "、".join(result["sources"]))
     print("  建议复核 · " + result["check"])
     for i, skill in enumerate(result["skills"], 1):

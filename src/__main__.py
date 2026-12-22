@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -804,7 +804,7 @@ def results(row, mode):
                 try:
                     if key == "7":
                         from agent import interactive as joint
-                        if input("  [1] 授权只读补查并向百炼发送脱敏证据和内置卡片（最多 3 轮，可能计费）   [0] 取消 > ").strip() == "1":
+                        if input("  [1] 授权只读补查并向百炼发送脱敏证据和内置卡片（最多 6 轮，可能计费）   [0] 取消 > ").strip() == "1":
                             if joint(result, row, reader=unit_reader(row, result)) == 0:
                                 break
                     elif key == "6":

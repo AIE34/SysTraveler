@@ -280,6 +280,13 @@ def diagnose(report, transport=None, *, reader=None, progress=False):
 def display(result, guided=False):
     if result.get("fallback"):
         print("  模型未能完成本轮任务，已转为本地只读检查。")
+    if not guided:
+        for step in result.get("decisions",[]):
+            if step["source"]=="model" and step["choice"]!=step.get("rule_choice",step["choice"]):
+                basis = "结合口述" if step.get("used_description") else "结合观测"
+                first = step.get("rule_role") or "候选 "+str(step["rule_choice"])
+                chosen = step.get("role") or "候选 "+str(step["choice"])
+                print(f"  {basis} · 模型优先检查 {chosen}（规则首选 {first}）")
     if not guided and result.get("stop"):
         print("  排查结束 · "+result["stop"])
     if not guided and "rounds" in result:
@@ -324,10 +331,14 @@ def interactive(report, target, guided=False, reader=None):
     from simulation import identity
     import labdisk
     from routing import interview
-    report = interview(report,guided=guided)
+    conversation = []
+    report = interview(report,guided=guided,conversation=conversation)
+    share = bool(conversation) and input(
+        "  允许百炼读取这次描述和补答原文来选择检查项吗？含隐私请勿允许。 [1] 允许  [回车] 不发送 > "
+    ).strip()=="1"
     print("  正在通过百炼分析整机证据…", flush=True)
     from dispatch import investigate
-    result = investigate(report,reader,progress=not guided)
+    result = investigate(report,reader,progress=not guided,narrative="".join(conversation),share=share)
     display(result, guided)
     if result["status"]!="ok" and not result["probes"] and report.get("spoken_card"):
         # 未取证时才提供独立本地入口，不能在超时或已执行后自动重开预算。

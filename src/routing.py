@@ -22,7 +22,7 @@ def suggest(report, text):
     return [cards[r["id"]] for r in rows if r["source"] != "local" and r["id"] in cards]
 
 
-def interview(report, text=None, *, guided=False):
+def interview(report, text=None, *, guided=False, conversation=None):
     """仅保留内置编号和功能类别。补答可调整排序，不能增加证据或操作权限。"""
     if report.get("knowledge",{}).get("status") in ("disabled","unavailable",None):
         return report
@@ -49,11 +49,22 @@ def interview(report, text=None, *, guided=False):
                 cards = [index[k] for k in preferred if k in index] + [c for c in cards if c.key not in preferred]
         return cards
     cards = match(query,roles)
+    if manual and conversation is not None:
+        if not cards or not roles:
+            question = "具体哪一步出错？换个方式还能用吗？"
+        else:
+            question = cards[0].questions[0] if cards[0].questions else "出错前后有什么变化？"
+        answer = input("  "+question+"（回车跳过） > ").strip()
+        if answer:
+            text = text[:600]+"，"+answer[:390]
+            query,roles,conflicts = parse(text)
+            cards = match(query,roles) or cards
+        conversation.append(text[:1000])
     if not cards:
         if manual:
             print("  暂未匹配到相关问题，继续检查系统。")
         return report
-    if manual and cards[0].questions:
+    if manual and conversation is None and cards[0].questions:
         answer = input("  "+cards[0].questions[0]+"（回车跳过） > ").strip()
         if answer:
             query,roles,conflicts = parse(text[:600]+"，"+answer[:390])
@@ -62,8 +73,12 @@ def interview(report, text=None, *, guided=False):
     if manual and not guided:
         for n,card in enumerate(cards[:5],1):
             print(f"  [{n}] {card.title}")
-        choice = input("  选择排查方向（回车推荐，0 跳过） > ").strip() or "1"
+        choice = input("  选择排查方向（回车推荐，0 跳过） > ").strip()
+        explicit = bool(choice)
+        choice = choice or "1"
         if choice not in [str(n) for n in range(1,min(5,len(cards))+1)]:
+            if conversation is not None:
+                conversation.clear()
             return report
         selected = cards[int(choice)-1]
     if manual:
@@ -71,6 +86,8 @@ def interview(report, text=None, *, guided=False):
         if not guided:
             print("  "+selected.route)
     routed = dict(report, spoken_card=selected.key)
+    if manual and not guided:
+        routed["explicit_card"] = explicit
     if roles and (not manual or guided or selected==cards[0]):
         routed["symptom_roles"] = roles
     if conflicts:

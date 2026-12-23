@@ -251,6 +251,8 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
     from routing import routes
     from service_context import annotate, correlations, role
     counts = history_counts(report)
+    if report.get("explicit_card"):
+        data["explicit_card"] = True
     add(discover(report, reader))
     rounds = 0
     chained = None

@@ -90,3 +90,14 @@ def correlations(report, trace):
 
 
 GROUP_LABELS = frozenset(ROLES.values())
+
+
+def rank_signals(view):
+    """静态依赖分叉时可按既有信号排序。日志只改变检查次序，不作为当前故障证明。"""
+    categories = {"域名解析":{"dns","resolv_broken"}, "文件共享":{"nfs"},
+                  "远程登录":{"ssh","sshd_config"}, "时间同步":{"ntp","clock","clock_jump"},
+                  "网络连接":{"dhcp_timeout","unreachable","flap","link","route"}}
+    codes = {c for f in view["facts"] if f["status"] in ("risk","clue") for c in f["codes"]}
+    def priority(t):
+        return not (t.get("matches_symptom") or codes.intersection(categories.get(t.get("role"),())))
+    return dict(view,tools=sorted(view["tools"],key=priority))

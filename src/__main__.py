@@ -27,7 +27,7 @@ from targets import extras, path_row
 
 import profiles
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -883,7 +883,7 @@ def detection(row):
                      and row.get("uuid") and row.get("partuuid") and row.get("selectable")
                      and not row.get("mounts") and not row.get("protected")
                      and not row.get("ro") and row.get("fs") == "ext4")
-        print("  [4] 故障修复" + ("" if available else "  锁定 · 需可写的离线测试盘"))
+        print("  [4] 故障修复" + ("" if available else "  锁定 · 需未挂载且可写的离线 Linux ext4 分区"))
         print("  [5] 更多工具")
         print("  [0] 重选系统   [Q] 退出")
         key = input("  traveler > ").strip().lower()
@@ -898,7 +898,7 @@ def detection(row):
                 tools += [("救援报告", "8"), ("数据迁移", "5"),
                           ("系统重装", "6"), ("故障实验", "7")]
             else:
-                print("  迁移、重装、报告与故障实验需要离线测试盘。")
+                print("  迁移、重装、报告与故障实验需要已登记的离线测试盘。")
             key = select_item("更多工具", tools)
         elif key not in (*choices, "4"):
             continue
@@ -909,7 +909,7 @@ def detection(row):
             show_host_page(local_host())
         elif key in ("4", "5", "6", "7", "8"):
             if not available:
-                print("  请先选择已登记的离线测试盘。")
+                print("  请先选择未挂载且可写的离线 Linux ext4 分区。")
                 continue
             if key == "4":
                 open_case(row)
@@ -1223,10 +1223,10 @@ def main():
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--online", action="store_true", help="check / assess 使用配置的在线检索")
-    parser.add_argument("--router",choices=("local","rules","cloud"),help="只读选路方式，本地模型、规则或百炼")
-    parser.add_argument("--agent", action="store_true", help="check / assess 向百炼发送脱敏证据和内置卡片，仅生成建议")
+    parser.add_argument("--router",choices=("local","rules","cloud"),help="只读选路方式，本地模型、规则或联网模型")
+    parser.add_argument("--agent", action="store_true", help="check / assess 向已配置的联网模型发送脱敏证据和内置卡片，仅生成建议")
     parser.add_argument("--ask",action="store_true",help="允许模型选路时追问一次，回车跳过")
-    parser.add_argument("--share-symptom",action="store_true",help="允许百炼为本次选路读取口述原文")
+    parser.add_argument("--share-symptom",action="store_true",help="允许联网模型为本次选路读取口述原文")
     parser.add_argument("--symptom", help="check / assess 按口述匹配本地卡并只读排查")
     parser.add_argument("--baseline", action="store_true", help="check / assess 跳过案例检索")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
@@ -1245,9 +1245,9 @@ def main():
             parser.error("本地选路不能同时启用在线选项")
         args.agent = True
     if args.ask and (not args.agent or args.router=="rules"):
-        parser.error("--ask 仅用于本地模型或百炼选路")
+        parser.error("--ask 仅用于本地模型或联网模型选路")
     if args.share_symptom and (not args.agent or args.router in ("rules","local") or not args.symptom):
-        parser.error("--share-symptom 需要 --symptom 及百炼选路")
+        parser.error("--share-symptom 需要 --symptom 及联网模型选路")
     if args.symptom is not None and (not args.symptom.strip() or args.baseline or args.page not in ("check","assess")):
         parser.error("--symptom 仅用于非基线 check / assess，描述不能为空")
     if args.agent and (args.baseline or args.page not in ("assess", "check")):

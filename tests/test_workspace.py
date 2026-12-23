@@ -106,3 +106,56 @@ class SourceAndSession(unittest.TestCase):
                 self.assertEqual(digest.call_count, 1)
                 with self.assertRaises(ValueError):
                     w.lab.verify_image(raw, "ok", True)
+
+    def test_cycle_demo_inject_and_remove_roundtrip(self):
+        from service_context import role
+        from unitfiles import static_unit
+        self.assertEqual(role("containerd.service"), "容器")
+        self.assertEqual(role("dropbear.service"), "远程登录")
+        self.assertEqual(role("sddm.service"), "图形登录")
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder) / "work"
+            guest = Path(folder) / "guest"
+            work.mkdir()
+            (guest / "etc/systemd/system").mkdir(parents=True)
+            (guest / "var/log").mkdir(parents=True)
+            original_log = b"Jan 01 00:00:01 host kernel: boot ok\n"
+            (guest / "var/log/syslog").write_bytes(original_log)
+            with (patch.object(w, "mounted", return_value=nullcontext(guest)),
+                  patch.object(w, "private_file", side_effect=lambda p: p),
+                  patch.object(w, "atomic", side_effect=lambda f, old, new: f.write_bytes(new)),
+                  patch.object(w, "scan"),
+                  patch("builtins.input", return_value="1"),
+                  patch("sys.stdout")):
+                w.inject_cycle(work, Path("d"), [], {"path": "r"})
+                for name in w.CYCLE_UNITS:
+                    self.assertTrue((guest / "etc/systemd/system" / name).is_file())
+                # 确认静态依赖解析能从 portal 展开三条分支并识别远程登录环
+                reader = lambda u: static_unit(u, lambda rel: (guest / rel).read_text(encoding="utf8") if (guest / rel).is_file() else None, [])
+                self.assertEqual(reader("portal.service")["links"]["Requires"],
+                                 ["containerd.service", "dropbear.service", "sddm.service"])
+                self.assertEqual(reader("syst-dep-s2.service")["links"]["After"], ["dropbear.service"])
+                self.assertIn(w.CYCLE_LOG_LINE.encode(), (guest / "var/log/syslog").read_bytes())
+                # 再次调用自动走移除，日志逐字节恢复，单元文件全部清理
+                w.inject_cycle(work, Path("d"), [], {"path": "r"})
+                self.assertEqual((guest / "var/log/syslog").read_bytes(), original_log)
+                for name in w.CYCLE_UNITS:
+                    self.assertFalse((guest / "etc/systemd/system" / name).exists())
+                self.assertFalse((work / w.CYCLE_MARKER).exists())
+
+    def test_workspace_menu_console_restarts_sampler(self):
+        from unittest.mock import Mock
+        events = []
+        def start(context):
+            events.append("start")
+            live = Mock(latest="sample", issues=())
+            live.close.side_effect = lambda: events.append("close")
+            return live
+        with (patch.object(w, "layout", return_value=(Path("d"), [], {})),
+              patch("maintenance.simulated", return_value=False),
+              patch("simulation.Background", side_effect=start),
+              patch("simulation.console", side_effect=lambda **kw: events.append("console")),
+              patch("builtins.input", side_effect=["13", "0"]),
+              patch("sys.stdout")):
+            w.workspace_menu(None, {"disk": "test"}, {}, "token", None)
+        self.assertEqual(events, ["start", "close", "console", "start", "close"])

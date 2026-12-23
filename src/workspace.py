@@ -20,6 +20,23 @@ from skills.operations import WorkspaceTarget
 
 BLOCK = 2**20
 
+# 多分支启动顺序环演示：仅新增未占用的标准角色单元与日志线索，不启用到 wants，不影响启动。
+CYCLE_MARKER = "cycle-demo.json"
+CYCLE_SYSLOG_BACKUP = "cycle-syslog.before"
+CYCLE_LOG_LINE = "systemd[1]: portal.service: Failed with result exit-code.\n"
+CYCLE_UNITS = {
+    "portal.service": "[Unit]\nRequires=containerd.service dropbear.service sddm.service\nAfter=containerd.service dropbear.service sddm.service\n",
+    "containerd.service": "[Unit]\nRequires=syst-dep-c1.service\nAfter=syst-dep-c1.service\n",
+    "syst-dep-c1.service": "[Unit]\nRequires=syst-dep-c2.service\nAfter=syst-dep-c2.service\n",
+    "syst-dep-c2.service": "[Unit]\nAfter=network.target\n",
+    "dropbear.service": "[Unit]\nRequires=syst-dep-s1.service\nAfter=syst-dep-s1.service\n",
+    "syst-dep-s1.service": "[Unit]\nRequires=syst-dep-s2.service\nAfter=syst-dep-s2.service\n",
+    "syst-dep-s2.service": "[Unit]\nAfter=dropbear.service\n",
+    "sddm.service": "[Unit]\nRequires=syst-dep-d1.service\nAfter=syst-dep-d1.service\n",
+    "syst-dep-d1.service": "[Unit]\nRequires=syst-dep-d2.service\nAfter=syst-dep-d2.service\n",
+    "syst-dep-d2.service": "[Unit]\nAfter=network.target\n",
+}
+
 
 def read_disk(fd, size, dest=None):
     """从盘首读取指定容量并计算摘要，复制时可以跳过全零块的实际分配。"""
@@ -136,13 +153,129 @@ def scan(disk, rows, root):
     return report
 
 
+def _unit_dir(root):
+    import stat
+    path = root
+    for part in ("etc", "systemd", "system"):
+        path = path / part
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise ValueError("单元目录异常")
+    return path
+
+
+def _guest_log(path):
+    """检查待测系统 var/log/syslog：允许属主为客机 syslog 账号，但拒绝符号链接、硬链接和超大文件。"""
+    import stat
+    log_parent = path / "var/log"
+    lab.require(stat.S_ISDIR(log_parent.lstat().st_mode), "日志目录异常")
+    syslog = log_parent / "syslog"
+    if not syslog.exists() and not syslog.is_symlink():
+        return syslog, False, b""
+    info = syslog.lstat()
+    lab.require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 16 * 1024 * 1024,
+                "syslog 文件类型异常或过大")
+    return syslog, True, syslog.read_bytes()
+
+
+def inject_cycle(work, disk, rows, root):
+    """在模拟副本预置三分支服务启动依赖环（SSH 分支成环），供 AI 语义选路与追问对照演示。"""
+    import json
+    marker = work / CYCLE_MARKER
+    if marker.exists():
+        return remove_cycle(work, disk, rows, root)
+    with mounted(disk, root) as path:
+        unit_dir = _unit_dir(path)
+        for name in CYCLE_UNITS:
+            if (unit_dir / name).exists() or (unit_dir / name).is_symlink():
+                raise ValueError(f"副本已存在 {name}，为避免覆盖原有配置已取消")
+        _, had_log, before_log = _guest_log(path)
+    print("  模拟系统 · 多分支服务依赖环（AI 语义选路演示）")
+    print("  将在副本新增 portal.service 及容器/远程登录/图形登录三条依赖链（仅远程登录链成环），")
+    print("  并追加一条历史失败日志；不启用开机自启，可用 [3]→[8] 随时移除。")
+    if input("  [1] 确认注入   [0] 取消 > ").strip() != "1":
+        return
+    after_log = (before_log + (b"" if not before_log or before_log.endswith(b"\n") else b"\n")
+                 + CYCLE_LOG_LINE.encode("utf8"))
+    if had_log:
+        backup = work / CYCLE_SYSLOG_BACKUP
+        backup.write_bytes(before_log)
+    with mounted(disk, root, True) as path:
+        unit_dir = _unit_dir(path)
+        for name, body in CYCLE_UNITS.items():
+            dest = unit_dir / name
+            with dest.open("x", encoding="utf8") as out:
+                out.write(body)
+            dest.chmod(0o644)
+        syslog, exists_now, cur_now = _guest_log(path)
+        lab.require(exists_now == had_log and cur_now == before_log, "syslog 在写入前发生变化")
+        if had_log:
+            atomic(syslog, before_log, after_log)
+        else:
+            with syslog.open("xb") as out:
+                out.write(after_log)
+            syslog.chmod(0o640)
+    record = dict(units=sorted(CYCLE_UNITS), had_log=had_log,
+                  before_sha=fingerprint_bytes(before_log), after_sha=fingerprint_bytes(after_log))
+    marker.write_text(json.dumps(record, indent=2), encoding="utf8")
+    audit(work, "inject", before_log, after_log, fault="cycle")
+    print("  已注入多分支服务依赖环。")
+    print("  建议体验：进入 [12] 联合诊断，输入“登录不进去”并允许模型读口述，对比脚本模式。")
+    scan(disk, rows, root)
+
+
+def fingerprint_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def remove_cycle(work, disk, rows, root):
+    """仅移除由本演示记录创建且未被外部改动的单元文件与日志追加内容。"""
+    import json
+    marker = work / CYCLE_MARKER
+    record = json.loads(private_file(marker).read_text(encoding="utf8"))
+    print("  模拟系统 · 移除多分支服务依赖环演示")
+    if input("  [1] 确认移除   [0] 取消 > ").strip() != "1":
+        return
+    with mounted(disk, root) as path:
+        unit_dir = _unit_dir(path)
+        for name in record["units"]:
+            target = unit_dir / name
+            if target.exists():
+                lab.require(target.read_text(encoding="utf8") == CYCLE_UNITS[name], f"{name} 已被修改，拒绝自动删除")
+        _, _, cur_log = _guest_log(path)
+        lab.require(fingerprint_bytes(cur_log) == record["after_sha"], "syslog 已被其他操作修改，拒绝自动覆盖")
+    backup = work / CYCLE_SYSLOG_BACKUP
+    before_log = private_file(backup).read_bytes() if record["had_log"] else b""
+    if record["had_log"]:
+        lab.require(fingerprint_bytes(before_log) == record["before_sha"], "syslog 备份摘要不符")
+    with mounted(disk, root, True) as path:
+        unit_dir = _unit_dir(path)
+        for name in record["units"]:
+            target = unit_dir / name
+            if target.exists():
+                target.unlink()
+        syslog, _, cur_now = _guest_log(path)
+        lab.require(fingerprint_bytes(cur_now) == record["after_sha"], "syslog 在移除前发生变化")
+        if record["had_log"]:
+            atomic(syslog, cur_now, before_log)
+        elif syslog.exists():
+            syslog.unlink()
+    backup.unlink(missing_ok=True)
+    marker.unlink(missing_ok=True)
+    audit(work, "restore", cur_log, before_log, fault="cycle")
+    print("  已移除多分支服务依赖环演示。")
+    scan(disk, rows, root)
+
+
 def inject(work, disk, rows, root):
     """在模拟副本中构造一项故障，保存修改前内容并重新检测。"""
+    cycle_active = (work / CYCLE_MARKER).exists()
     report = scan(disk, rows, root)
-    lab.require(not report["config_faults"] and not report["risks"], "请先修复当前故障")
-    key = lab.select_fault()
+    key = lab.select_fault(include_cycle=True, cycle_active=cycle_active)
     if key is None:
         return
+    if key == "cycle":
+        return inject_cycle(work, disk, rows, root)
+    lab.require(not report["config_faults"] and not report["risks"], "请先修复当前故障")
     case = BY_KEY.get(key)
     locate = case.file if case else config
     with mounted(disk, root) as path:
@@ -257,8 +390,13 @@ def enter(row, token, select_item):
         binding = lab.registration()
         lab.inspect_target(binding, token)
     except (ValueError, OSError):
-        print("  此系统仅支持临时采样。")
-        return simulation.sample(row=row)
+        print("  此系统未登记为实验盘，仅提供临时只读模拟。")
+        action = select_item("临时模拟", [("后台启动并采样", "sample"), ("进入临时串口终端", "console")])
+        if action == "console":
+            return simulation.console(row=row)
+        if action == "sample":
+            return simulation.sample(row=row)
+        return 0
     with locked_case(lab.LAB):
         store = saved.library(lab.LAB)
         while True:
@@ -310,7 +448,8 @@ def workspace_menu(work, row, binding, token, select_item):
             print("  [9] 数据迁移   [10] 系统重装")
             import profiles
             assisted = profiles.active in ("local","cloud")
-            print("  [11] 保存当前副本" + ("   [12] 联合诊断 · "+profiles.LABELS[profiles.active] if assisted else ""))
+            extra = "   [12] 联合诊断 · " + profiles.LABELS[profiles.active] if assisted else ""
+            print("  [11] 保存当前副本" + extra + "   [13] 模拟终端")
             print("  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             print()
@@ -333,6 +472,11 @@ def workspace_menu(work, row, binding, token, select_item):
                         dest = saved.destination(saved.checked(lab.LAB / "saved"), name)
                         saved.copy_system(work, dest)
                         print("  已保存 ·", name)
+                    continue
+                if key == "13":
+                    session.close()
+                    session = None
+                    simulation.console(disk=disk)
                     continue
                 if key == "12" and assisted:
                     from agent import workspace_plan

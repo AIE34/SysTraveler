@@ -117,7 +117,9 @@ def repair(key, context):
         raise ValueError("方案超出批准范围")
     return execute(context.folder, context.proposal, context.rows, context.root,
                    context.access, context.kernel, lambda item: (context.approved == item
-                       if context.approved is not None else confirm(item, context.guided)),
+                       if context.approved is not None else confirm(
+                           item, context.guided,
+                           confirm_path=(context.root.get("path") if context.mode == "direct" and not context.guided else None))),
                    context.recheck)
 
 
@@ -220,7 +222,7 @@ OPERATIONS = (
               purpose="核对指定服务的加载与退出状态、直接依赖及当次启动日志特征"),
     Operation("probe.process", "进程资源", ("host",), ("/proc",), "probe", "read", probe, ("pid",),
               purpose="连续采样指定进程的 CPU 占用、常驻内存增量、打开句柄数、线程数与等待通道"),
-    *(Operation("repair." + rule.key, rule.label, ("copy", "workspace", "registered"),
+    *(Operation("repair." + rule.key, rule.label, ("copy", "workspace", "registered", "direct"),
                 (rule.path,), "repair", "modify", partial(repair, rule.key),
                 verification="重挂回读并重新诊断", rollback="复查失败时恢复写前配置",
                 systems=("ubuntu:jammy", "ubuntu:noble") if rule.key == "updates" else ("linux",))

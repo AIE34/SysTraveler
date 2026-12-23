@@ -1,4 +1,4 @@
-"""百炼与兼容接口。按个人设置或单次授权联网，密钥不进入参数、日志或索引。"""
+"""OpenAI 兼容向量接口（默认预设阿里云百炼）。按个人设置或单次授权联网，密钥不进入参数、日志或索引。"""
 from pathlib import Path
 from contextvars import ContextVar
 from urllib.parse import urlsplit

@@ -21,6 +21,7 @@ from simulation import (Monitor, accelerator, discover, inventory, layer, machin
 from snapshots import fingerprint, stamp
 
 LAB = Path("/var/lib/syst/lab-target")
+REPAIRS = Path("/var/lib/syst/repairs")
 
 
 def require(ok, message):
@@ -29,14 +30,12 @@ def require(ok, message):
 
 
 def registration():
-    """从管理员控制的私有目录加载登记记录，普通设备不能仅凭路径参与实验。"""
+    """从管理员控制的私有目录加载登记记录；不限制主板厂商，只核验登记目录与字段。"""
     for path in (LAB.parent, LAB):
         info = path.lstat()
         require(stat.S_ISDIR(info.st_mode) and not info.st_uid and not info.st_mode & 0o022,
                 "实验目录不可信")
     require(not LAB.stat().st_mode & 0o077, "实验目录必须私有")
-    require(Path("/sys/class/dmi/id/sys_vendor").read_text().strip() == "VMware, Inc.",
-            "仅限 VMware 实验机")
     binding = json.loads(private_file(LAB / "target.json").read_text())
     require(isinstance(binding, dict) and
             {"uuid", "partuuid", "boot", "partitions", "slot", "size", "config", "sha256"} <= binding.keys(),
@@ -67,9 +66,10 @@ def inspect_target(binding, token, *, installed=False):
 
 
 @contextmanager
-def partition(row, write=False):
+def partition(row, write=False, mount_parent=None):
     """按已核对的设备号挂载 ext4，挂载后再确认实际文件系统确属所选设备。"""
-    path = Path(tempfile.mkdtemp(dir=LAB))
+    parent = mount_parent or LAB
+    path = Path(tempfile.mkdtemp(dir=parent))
     try:
         dev = Path(row["path"]).lstat()
         require(stat.S_ISBLK(dev.st_mode) and
@@ -235,12 +235,16 @@ def config_task(binding, token, root, case, action):
     return 0
 
 
-def select_fault():
+def select_fault(*, include_cycle=False, cycle_active=False):
     print("\n  选择故障\n  [1] 启动挂载失败")
     for number, case in enumerate(CASES, 2):
         print(f"  [{number}] {case.label}")
-    key = input("  [0] 返回 > ").strip()
     choices = ["boot", *(case.key for case in CASES)]
+    if include_cycle:
+        label = "移除多分支服务依赖环（AI 演示）" if cycle_active else "多分支服务依赖环（AI 语义选路演示）"
+        print(f"  [{len(choices)+1}] {label}")
+        choices.append("cycle")
+    key = input("  [0] 返回 > ").strip()
     return dict(zip(map(str, range(1, len(choices)+1)), choices)).get(key)
 
 
@@ -289,6 +293,7 @@ def perform(binding, token, action, key="boot"):
     original = original_config(binding)
     pending = active_fault(root)
     if inject:
+        require(key != "cycle", "多分支依赖环仅限模拟工作区演示")
         require(not pending and before == original, "请先修复当前故障")
         if key != "boot":
             return config_task(binding, token, root, BY_KEY[key], action)
@@ -343,6 +348,68 @@ def verify(root, data, guided=False):
     return 0 if ok else 1
 
 
+def direct_folder(root_uuid):
+    """为未登记的真实离线盘建立 root 私有备份与审计目录，禁止符号链接与路径穿越。"""
+    require(bool(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", root_uuid or "")), "根分区 UUID 无效")
+    for path, mode in ((REPAIRS.parent, 0o755), (REPAIRS, 0o700), (REPAIRS / root_uuid, 0o700)):
+        if not path.exists() and not path.is_symlink():
+            path.mkdir(mode=mode, parents=False, exist_ok=True)
+            path.chmod(mode)
+        info = path.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not info.st_uid and not info.st_mode & 0o022,
+                "修复备份目录不可信")
+    folder = REPAIRS / root_uuid
+    require(not folder.stat().st_mode & 0o077, "修复备份目录必须私有")
+    return folder
+
+
+def direct_target(token):
+    """通用离线目标复核：不限制主板厂商，严格按身份令牌、挂载状态和同盘分区校验。"""
+    from simulation import identity
+    rows = discover(inventory())
+    matches = [r for r in rows if r.get("os") and r.get("type") == "part"
+               and r.get("uuid") and r.get("partuuid") and identity(r) == token]
+    require(len(matches) == 1, "目标分区缺失、重复或身份已变化")
+    root = matches[0]
+    require(root.get("selectable") and not root.get("protected") and not root.get("mounts")
+            and not root.get("ro") and not root.get("conflict") and root.get("fs") == "ext4",
+            "仅支持未挂载、未受保护且可写的离线 ext4 根分区")
+    group = [r for r in rows if r.get("disk") == root.get("disk") and r.get("type") == "part"]
+    uuids = [r["uuid"] for r in group if r.get("uuid")]
+    require(len(uuids) == len(set(uuids)) and not any(r.get("conflict") or r.get("protected") for r in group),
+            "目标盘存在冲突、受保护分区或重复 UUID")
+    return root, group
+
+
+def direct_repair(token, guided=False, skills=None):
+    """通用真机受控单文件修复：文件级备份、二次确认、原子写入、回读复查与失败回退。"""
+    from treatment import has_kernel, run
+    root, rows = direct_target(token)
+    folder = direct_folder(root["uuid"])
+
+    def kernel(row):
+        with partition(row, mount_parent=folder) as path:
+            return has_kernel(path)
+
+    def recheck():
+        again, group = direct_target(token)
+        require(again["device"] == root["device"] and
+                [(r["device"], r["uuid"]) for r in group] ==
+                [(r["device"], r["uuid"]) for r in rows], "分区已变化，停止写入")
+
+    with locked_case(folder):
+        if not guided:
+            print(f"  离线系统盘 · {root['path']}（UUID {root['uuid']}）")
+        if skills is not None:
+            from agent import batch
+            batch(folder, rows, root, lambda write: partition(root, write, mount_parent=folder),
+                  kernel, recheck, skills, "direct", guided)
+            return 0
+        result = run(folder, rows, root, lambda write: partition(root, write, mount_parent=folder),
+                     kernel, recheck, guided, mode="direct")
+        return int(guided and result is None)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst lab")
     parser.add_argument("action", choices=("inject", "restore", "repair", "verify", "guided", "agent"))
@@ -360,8 +427,19 @@ def main(argv):
                                    stderr=subprocess.DEVNULL)
         return subprocess.call(["sudo", "--", "/usr/local/bin/syst", "lab", *argv])
     os.umask(0o077)
-    require(LAB.is_dir(), "测试盘未登记")
-    binding = registration()
+    binding = None
+    if LAB.is_dir():
+        try:
+            candidate = registration()
+            inspect_target(candidate, args.token)
+            binding = candidate
+        except (ValueError, OSError):
+            binding = None
+    if binding is None:
+        if args.action in ("repair", "guided", "agent"):
+            return direct_repair(args.token, args.simple or args.action == "guided",
+                                 args.steps if args.action == "agent" else None)
+        require(False, "注入、撤销注入和隔离复测仅支持已登记的测试盘")
     with locked_case(LAB):
         if args.action == "agent":
             root, _, rows = inspect_target(binding, args.token)

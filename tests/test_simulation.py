@@ -59,3 +59,13 @@ class VirtualBootTests(unittest.TestCase):
             self.assertEqual(sim.simulate(self.root, None), "0")
         launch.assert_not_called()
         call.assert_not_called()
+
+    def test_console_command_keeps_isolation(self):
+        args = sim.console_command(7, 8, "tcg")
+        self.assertEqual(args[args.index("-nic") + 1], "none")
+        self.assertEqual(args[args.index("-display") + 1], "none")
+        self.assertEqual(args[args.index("-monitor") + 1], "none")
+        self.assertEqual(args[args.index("-serial") + 1], "stdio")
+        self.assertNotIn("-qmp", args)
+        self.assertIn("driver=host_device,filename=/dev/fdset/1,node-name=source,read-only=on", args)
+        self.assertIn("driver=qcow2,file=delta,backing=base,node-name=trial", args)

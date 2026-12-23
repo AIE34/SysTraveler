@@ -117,7 +117,7 @@ def execute(folder, item, rows, root, access, kernel, approve, recheck):
     return True
 
 
-def confirm(item, guided):
+def confirm(item, guided, *, confirm_path=None):
     rule = INDEX[item.key]
     if guided:
         print("  " + rule.symptom)
@@ -132,7 +132,9 @@ def confirm(item, guided):
             if not guided and item.key != "clock":
                 print("  修改后", ascii(b.decode().split("#")[0])[:160])
             break
-    print("  如复查失败，将尝试撤销本次修改。")
+    print("  将先保存文件级备份；如复查失败，将尝试撤销本次修改。")
+    if confirm_path:
+        return input(f"  输入 {confirm_path} 确认写入真机磁盘，回车取消 > ").strip() == confirm_path
     return input("  [1] 修复   [0] 取消 > ").strip() == "1"
 
 

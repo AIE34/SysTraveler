@@ -162,3 +162,24 @@ class Batch(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.execute()
         self.write.assert_not_called()
+
+    def test_workspace_plan_collects_narrative_and_share_consent(self):
+        import profiles
+        from contextlib import nullcontext
+        def fake_interview(report, *, conversation=None):
+            conversation.append("登录不进去")
+            return report
+        with (patch("profiles.active", "cloud"),
+              patch("workspace.static_report", return_value=dict(mode="offline", history=[], skills=[])),
+              patch("knowledge.enrich", side_effect=lambda r, online=False: r),
+              patch("routing.interview", side_effect=fake_interview) as ask_user,
+              patch("dispatch.investigate", return_value=dict(status="ok", skills=[], probes=[],
+                                                              backend="cloud", fallback=False,
+                                                              decisions=[], stop="", rounds=0)) as inv,
+              patch("agent.display"),
+              patch("builtins.input", return_value="1")):
+            agent.workspace_plan(self.path, Path("d"), [], {"path": "r"})
+            ask_user.assert_called_once()
+            self.assertEqual(inv.call_args.kwargs["narrative"], "登录不进去")
+            self.assertTrue(inv.call_args.kwargs["share"])
+            self.assertTrue(inv.call_args.kwargs["interactive"])

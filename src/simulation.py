@@ -348,6 +348,95 @@ def launch(token, select_item):
     return enter(row, token, select_item)
 
 
+def console_command(base, overlay, accel, block=True):
+    """交互串口终端命令：保持只读基础盘与临时写层，禁用网络与宿主机图形。"""
+    driver = "host_device" if block else "file"
+    return [QEMU, "-machine", "pc", "-accel", accel, "-m", "1024", "-smp", "1",
+            "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
+            "-nodefaults", "-no-user-config", "-no-reboot", "-display", "none",
+            "-nic", "none", "-monitor", "none", "-serial", "stdio",
+            "-add-fd", f"fd={base},set=1", "-add-fd", f"fd={overlay},set=2",
+            "-blockdev", f"driver={driver},filename=/dev/fdset/1,node-name=source,read-only=on",
+            "-blockdev", "driver=raw,file=source,node-name=base,read-only=on",
+            "-blockdev", "driver=file,filename=/dev/fdset/2,node-name=delta",
+            "-blockdev", "driver=qcow2,file=delta,backing=base,node-name=trial",
+            "-device", "virtio-blk-pci,drive=trial,id=system,bootindex=1"]
+
+
+def console(row=None, disk=None):
+    """在 syst 内打开临时串口终端，Ctrl+] 随时断开；退出后自动丢弃本次写入。"""
+    if sys.platform != "linux":
+        raise ValueError("交互串口终端仅支持 Linux")
+    if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 1536 * 1024:
+        raise ValueError("可用内存不足 1.5 GiB")
+    import pty
+    import resource
+    import termios
+    import tty
+    from contextlib import nullcontext
+    from pwd import getpwnam
+    accel = accelerator()
+    print(f"  BIOS · {accel.upper()} · 无网卡 · 临时写层（退出后本次终端修改自动丢弃）")
+    print("  退出终端：系统内执行 sudo poweroff 关机，或按 Ctrl+] 断开。\n", flush=True)
+    account = getpwnam("nobody")
+    groups = []
+    if accel == "kvm":
+        from grp import getgrnam
+        groups.append(getgrnam("kvm").gr_gid)
+    with (disk.open("rb") if disk else nullcontext()) as stream:
+        source = nullcontext((stream.fileno(), disk.stat().st_size)) if disk else open_target(row)
+        with source as (base, size), layer(size) as overlay, tempfile.TemporaryFile() as errors:
+            args = ["/usr/bin/setpriv", "--no-new-privs", "--pdeathsig", "KILL",
+                    *console_command(base, overlay, accel, disk is None)]
+            master, slave = pty.openpty()
+            stdin_fd = sys.stdin.fileno()
+            stdout_fd = sys.stdout.fileno()
+            old_tty = termios.tcgetattr(stdin_fd) if sys.stdin.isatty() else None
+            try:
+                if old_tty is not None:
+                    tty.setraw(stdin_fd)
+                with subprocess.Popen(args, pass_fds=(base, overlay), user=account.pw_uid,
+                                      group=account.pw_gid, extra_groups=groups, cwd="/",
+                                      env={"LANG": "C", "PATH": "/usr/bin:/bin"},
+                                      stdin=slave, stdout=slave, stderr=errors,
+                                      close_fds=True) as proc:
+                    os.close(slave)
+                    slave = -1
+                    resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
+                    try:
+                        while proc.poll() is None:
+                            readers, _, _ = select.select([master, stdin_fd], [], [], 0.25)
+                            if master in readers:
+                                try:
+                                    data = os.read(master, 4096)
+                                except OSError:
+                                    break
+                                if not data:
+                                    break
+                                os.write(stdout_fd, data)
+                            if stdin_fd in readers:
+                                data = os.read(stdin_fd, 1024)
+                                if not data or b"\x1d" in data:
+                                    break
+                                os.write(master, data)
+                    finally:
+                        if proc.poll() is None:
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=4)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                                proc.wait()
+            finally:
+                if old_tty is not None:
+                    termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_tty)
+                if slave >= 0:
+                    os.close(slave)
+                os.close(master)
+    print("\n  已退出模拟终端并丢弃临时写层。")
+    return 0
+
+
 def sample(row=None, disk=None, token=None, feed=None):
     if feed and feed.stop.is_set():
         return 0

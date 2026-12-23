@@ -1,4 +1,4 @@
-"""百炼联合诊断。模型只排序有证据的本地方案，永远不解释命令或文件内容。"""
+"""联网模型联合诊断（兼容任意 OpenAI 格式接口）。模型只排序有证据的本地方案，永远不解释命令或文件内容。"""
 import http.client
 import json
 import math
@@ -401,7 +401,7 @@ def batch(folder, rows, root, access, kernel, recheck, skills, mode, guided=Fals
     from skills import REGISTRY
     from skills.operations import RepairTarget
     from treatment import evaluate
-    if (mode not in ("registered", "workspace") or not skills or len(set(skills)) != len(skills)
+    if (mode not in ("registered", "workspace", "direct") or not skills or len(set(skills)) != len(skills)
             or any(skill not in {"repair."+key for key in INDEX} for skill in skills)):
         raise ValueError("方案含未授权操作")
     with access(False) as path:
@@ -409,7 +409,7 @@ def batch(folder, rows, root, access, kernel, recheck, skills, mode, guided=Fals
     if not all(items):
         print("  方案已变化或缺少修复条件，未写入。请重新检查。")
         return []
-    label = "模拟副本" if mode == "workspace" else "登记原盘"
+    label = "模拟副本" if mode == "workspace" else "离线系统盘" if mode == "direct" else "登记原盘"
     print("  将修改所选系统的以下设置" if guided else
           f"  待确认方案 · {label} · {root['path']} · {root['uuid']}")
     for i,item in enumerate(items,1):
@@ -417,7 +417,11 @@ def batch(folder, rows, root, access, kernel, recheck, skills, mode, guided=Fals
         print(f"  {i}. {rule.label}" if guided else f"  {i}. /{rule.path} · {rule.explanation}")
     print("  每项先备份再写入。失败时停止并尝试恢复复查失败项，已通过的步骤保留。")
     plan = json.dumps(skills).encode()
-    if input("  [1] 确认整套修复   [0] 取消 > ").strip() != "1":
+    if mode == "direct" and not guided:
+        approved = input(f"  输入 {root['path']} 确认整套修复，回车取消 > ").strip() == root["path"]
+    else:
+        approved = input("  [1] 确认整套修复   [0] 取消 > ").strip() == "1"
+    if not approved:
         audit(folder, "joint-cancelled", plan, plan)
         return []
     audit(folder, "joint-approved", plan, plan, steps=skills, model=llm_endpoint()[1])
@@ -480,12 +484,20 @@ def workspace_plan(work, disk, rows, root):
     read_unit.probe = extra
     # 工作区只在复核布局后读取副本，传给模型子进程的仍是脱敏摘要。
     from dispatch import investigate
+    from routing import interview
     import profiles
     backend = profiles.active or "rules"
     if backend=="rules":
         return
+    # 与专业模式 [7] 保持一致：先采集口述与补问，再决定是否允许联网选路读取原文。
+    conversation = []
+    report = interview(report, conversation=conversation)
+    share = backend=="cloud" and bool(conversation) and input(
+        "  允许联网模型读取这次描述和补答原文来选择检查项吗？含隐私请勿允许。 [1] 允许  [回车] 不发送 > "
+    ).strip()=="1"
     send = as_caller if backend=="cloud" else lambda data:as_caller(dict(data,local_only=True))
-    result = investigate(report,read_unit,transport=send,backend=backend,progress=True,interactive=True)
+    result = investigate(report,read_unit,transport=send,backend=backend,progress=True,
+                         narrative="".join(conversation),share=share,interactive=True)
     display(result)
     if result["skills"]:
         return batch(work, rows, root, lambda write: mounted(disk, root, write), kernel,

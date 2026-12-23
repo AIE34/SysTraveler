@@ -42,7 +42,7 @@ class Operation:
 
 
 PROBE_ONLY_MODES = {"offline", "local_static", "simulation"}
-OP_MODES = {"host", "copy", "registered", "workspace"} | PROBE_ONLY_MODES
+OP_MODES = {"host", "copy", "registered", "workspace", "direct"} | PROBE_ONLY_MODES
 
 
 class Registry:

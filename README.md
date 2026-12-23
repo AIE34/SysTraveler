@@ -1,10 +1,12 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-**Linux 操作系统故障诊断与修复工具　·　v2.2.0**
+> **项目名称**：SysTraveler（系统旅人） · `v2.2.1`
+>
+> **用途**：面向 `x86_64` 通用 Linux 的可携带、默认只读、断网可用故障诊断与受控修复工具。从 U 盘等外置设备启动 openEuler 救援环境，区分本机与离线目标证据，结合规则检测、可选混合 RAG 与任意 OpenAI 兼容模型（云端或本地回环）完成诊断、审批修复与 QEMU 隔离验证。
 
-Ubuntu 开机卡在挂载阶段，怎么知道该改哪一行？从 openEuler 救援环境启动 `syst`，选择故障系统，核对配置和实际分区。在独立副本上预览并确认修改后，用 QEMU 检查能否登录、`/boot` 是否真的挂对了。
+[设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[故障复现](doc/plan.md)　[操作录屏（56 秒 MP4）](doc/demo.mp4)　[更新日志](CHANGELOG.md)
 
-[观看演示 · 56 秒 MP4](doc/demo.mp4)　[安装](src/README.md)　[使用手册](doc/usage.md)　[设计与实现](doc/architecture.md)　[测试对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)
+> [操作录屏（MP4）](doc/demo.mp4)展示 Ubuntu `/boot` UUID 失配的定位、修复和 QEMU 启动验证。
 
 ## 快速开始
 

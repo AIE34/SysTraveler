@@ -56,7 +56,7 @@
 <text x="720" y="560" text-anchor="middle" fill="#604392" font-size="25" font-weight="700">本机模型辅助选路</text>
 <text x="720" y="592" text-anchor="middle" fill="#484264" font-size="20" font-weight="400">仅访问回环服务，返回候选编号</text>
 <rect x="958.6666666666666" y="524" width="421.3333333333333" height="86" rx="16" fill="#deebfa"/>
-<text x="1169.3333333333333" y="560" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">百炼辅助选路</text>
+<text x="1169.3333333333333" y="560" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">联网模型辅助选路</text>
 <text x="1169.3333333333333" y="592" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">口述原文需单独允许发送</text>
 <rect x="195" y="650" width="1050" height="86" rx="16" fill="#1c425c"/>
 <text x="720" y="686" text-anchor="middle" fill="white" font-size="25" font-weight="700">只读探针  ·  先过滤适用范围，再执行所选编号</text>

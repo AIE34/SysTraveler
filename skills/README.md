@@ -1,6 +1,6 @@
 # Skill 清单
 
-v2.2.0 注册 49 项能力，其中 16 个检测器和 33 个显式操作。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
+v2.2.1 注册 49 项能力，其中 16 个检测器和 33 个显式操作。实现和注册表在 [src/skills/](../src/skills/)，运行 `syst skills --json` 可查看适用模式和证据来源。
 
 | 入口 | 检测内容 | 实现 |
 |---|---|---|
@@ -17,7 +17,7 @@ v2.2.0 注册 49 项能力，其中 16 个检测器和 33 个显式操作。实�
 | 类型 | ID | 范围 |
 |---|---|---|
 | 本机探测 | `probe.startup`、`probe.service`、`probe.process` | 单元名或 PID 由适配器校验 |
-| 通用修复 | `repair.boot`、`repair.hostname`、`repair.keyboard`、`repair.updates`、`repair.clock`、`repair.logs`、`repair.console` | 可信副本、模拟系统和已登记的测试盘 |
+| 通用修复 | `repair.boot`、`repair.hostname`、`repair.keyboard`、`repair.updates`、`repair.clock`、`repair.logs`、`repair.console` | 可信副本、模拟系统、已登记测试盘和通用离线 `ext4` 分区（`direct`） |
 | 模拟系统 | `simulation.sample`、`verify.offline`、`experiment.inject` | 临时启动、复查和故障实验 |
 | 快照与覆盖 | `snapshot.save`、`snapshot.restore`、`disk.apply`、`disk.publish` | 回滚保留现状，原盘覆盖另行确认 |
 | 测试盘 | `lab.inject`、`lab.restore`、`lab.verify` | 注入、精确撤销和启动验证 |

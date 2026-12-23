@@ -1,11 +1,13 @@
-# SysTraveler v2.2.0 · 文档导航
+# SysTraveler v2.2.1 · 文档导航
 
-| 想了解的内容 | 入口 |
+| 文档 | 内容与职责 |
 |---|---|
-| 安装和使用 | [构建与安装](../src/README.md) · [命令和菜单](usage.md) · [外部资源](../catalog/README.md) |
-| 操作系统故障修复 | [Ubuntu 启动挂载失败](plan.md) · [检测与修复清单](../skills/README.md) |
-| 实现与验证 | [系统总图](architecture.svg) · [架构说明](architecture.md) · [VMware 环境](../lab/README.md) · [测试记录](../tests/README.md) |
-| 开发记录 | [更新日志](../CHANGELOG.md) |
-| 诊断与演示 | [证据与选路](agent-rag.svg) · [演示视频](demo.mp4) · [功能与性能对比](evaluation.md) |
+| **[design.md](design.md)** | 设计文档：使用场景、架构、核心实现、测试对比与许可 |
+| [usage.md](usage.md) | 安装构建、命令速查与各界面菜单说明 |
+| [evaluation.md](evaluation.md) | 功能验证、开销对照、语义盲测数据与同类工具对比 |
+| [plan.md](plan.md) | Ubuntu `/boot` UUID 启动挂载故障复现步骤 |
+| [demo.mp4](demo.mp4) | 56 秒实测演示视频摘录 |
+
+图解：[系统总架构](architecture.svg) · [证据与探针调度](agent-rag.svg) · [源码目录说明](../src/README.md) · [测试记录](../tests/README.md)
 
 ![系统架构与救援路径](architecture.svg)

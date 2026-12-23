@@ -23,7 +23,7 @@ def suggest(report, text):
 
 
 def interview(report, text=None, *, guided=False):
-    """仅保留选中的内置编号。补答可调整排序，不能增加证据或操作权限。"""
+    """仅保留内置编号和功能类别。补答可调整排序，不能增加证据或操作权限。"""
     if report.get("knowledge",{}).get("status") in ("disabled","unavailable",None):
         return report
     manual = text is None
@@ -31,7 +31,24 @@ def interview(report, text=None, *, guided=False):
         text = input("  遇到了什么问题？直接回车跳过 > ").strip()
     if not text.strip():
         return report
-    cards = suggest(report,text)
+    from service_context import parse, role
+    query,roles,conflicts = parse(text)
+    def match(query,roles):
+        cards = suggest(report,query) if query else []
+        # 当服务类别与本轮告警相符时，避免短语的弱命中把数据库等带到无关配置卡。
+        if roles:
+            observed = {role(row.get("device")) for row in report.get("history",[])}
+            observed.update(role(row.get("unit")) for row in (report.get("check") or report).get("unit_details",[]))
+            direct = {"远程登录":"network.ssh", "时间同步":"clock.sync",
+                      "域名解析":"network.dns", "定时任务":"service.timer"}
+            preferred = [direct[r] for r in roles if r in direct]
+            if not cards or observed.intersection(roles):
+                preferred.append("service.failed")
+            index = {c.key:c for c in eligible(**scope(report))}
+            if preferred and (not cards or not cards[0].key.startswith("service.")):
+                cards = [index[k] for k in preferred if k in index] + [c for c in cards if c.key not in preferred]
+        return cards
+    cards = match(query,roles)
     if not cards:
         if manual:
             print("  暂未匹配到相关问题，继续检查系统。")
@@ -39,7 +56,8 @@ def interview(report, text=None, *, guided=False):
     if manual and cards[0].questions:
         answer = input("  "+cards[0].questions[0]+"（回车跳过） > ").strip()
         if answer:
-            cards = suggest(report,text[:600]+" "+answer[:390]) or cards
+            query,roles,conflicts = parse(text[:600]+"，"+answer[:390])
+            cards = match(query,roles) or cards
     selected = cards[0]
     if manual and not guided:
         for n,card in enumerate(cards[:5],1):
@@ -52,7 +70,12 @@ def interview(report, text=None, *, guided=False):
         print("  优先检查 · "+selected.title)
         if not guided:
             print("  "+selected.route)
-    return dict(report, spoken_card=selected.key)
+    routed = dict(report, spoken_card=selected.key)
+    if roles and (not manual or guided or selected==cards[0]):
+        routed["symptom_roles"] = roles
+    if conflicts:
+        routed["symptom_conflicts"] = conflicts
+    return routed
 
 
 def routes(report, data):
@@ -140,7 +163,7 @@ def local_plan(report, reader=None):
     def choose(view):
         for item in view["tools"]:
             matches = item.get("cards",[])
-            if (chosen in matches if chosen else matches) or item.get("parent_evidence"):
+            if item.get("matches_symptom") or (chosen in matches if chosen else matches) or item.get("parent_evidence"):
                 return {"probe":item["id"]}
         return {}
     def finish(view, refs, reply):
@@ -148,6 +171,9 @@ def local_plan(report, reader=None):
         return dict(status="local",evidence=[refs[p["id"]] for p in trace],skills=[],
                     routes=[r for r in view["routes"] if not chosen or r["id"]==chosen or r["id"] in related])
     result = loop(report,data,refs,choose,finish,reader,trace,False)
+    # 本地排查挂在 investigation 下，共用调度器内部使用的 agent 前缀在此换回实际路径。
+    for owner,key in [(result,"evidence")]+[(note,"refs") for note in result.get("correlations",[])]:
+        owner[key] = [ref.replace("/agent/probes/","/investigation/probes/",1) for ref in owner[key]]
     result["guides"] = [lookup(item["id"], **scope(report)) for item in result["routes"]]
     return result
 
@@ -163,6 +189,8 @@ def describe(report,text,reader,use_model,as_json):
 
 
 def show_plan(result):
+    for note in result.get("correlations",[]):
+        print("  "+note["text"])
     if not result["routes"]:
         print("  暂无匹配的排查方向。")
         return

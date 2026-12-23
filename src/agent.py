@@ -16,6 +16,7 @@ PROMPT = """你是 Linux 救援诊断员。综合同一目标的硬件、指标�
 不要推测未提供的现场事实。你可以自主决定先补查或直接完成。每轮只输出一个 JSON 对象。
 若有未查明的启动、进程、服务失败、依赖或网络问题，且 tools 中有相关工具时，优先补查：
 history_count 是历史告警次数，不能证明当前故障。parent_evidence 对应依赖的上游证据。一个分支无环不能排除其他分支；优先检查尚未排除的分支，已明确发现闭环时可停止。
+role 是服务类别，matches_symptom 仅表示类别与口述相符，不证明故障。
 routes 是本地筛选的内置排查路径，user_hint 仅代表用户描述可能相关的方向，不算证据。仅可选 tools 中的编号。
 tools 已按与线索的关联程度排序，选择离线服务后会沿唯一依赖自动追查，遇分支停下。无关的工具不要调用。
 先考虑能解释现象的不同原因，优先选能区分它们或推翻首选解释的探针。沿依赖逐层检查直到闭环或无关联工具。
@@ -295,6 +296,8 @@ def display(result, guided=False):
     if result["status"] != "ok":
         print("  联合诊断不可用或证据不足，保留本地诊断，不执行修复。")
         return
+    for note in result.get("correlations",[]):
+        print("  "+note["text"])
     print("  整机联合诊断 · 整体置信度 " + result["confidence"])
     print("  " + result["summary"])
     if result.get("pending_units"):

@@ -35,6 +35,10 @@ def discover(report, reader):
     mode = report["knowledge"]["evidence"]["mode"]
     if mode in ("offline","local_static") and reader:
         names = [r.get("device") for r in report.get("history", []) if safe_unit(r.get("device"))]
+        from service_context import role
+        # 在原有三个名额内优先保留与现象相符的历史服务，不凭口述构造目标。
+        if report.get("symptom_roles"):
+            names.sort(key=lambda n:role(n) not in report["symptom_roles"])
         for name in list(dict.fromkeys(names))[:3]:
             yield Tool("probe.offline_unit", "追查历史异常服务的静态依赖", name, reason="history")
         codes = {c for r in report["knowledge"]["evidence"]["records"] for c in r["codes"]}
@@ -245,6 +249,7 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                 # 已在历史候选中但尚未检查，此时才能补充其上游关系。
                 tools[seen[key]] = tool
     from routing import routes
+    from service_context import annotate, correlations, role
     counts = history_counts(report)
     add(discover(report, reader))
     rounds = 0
@@ -275,6 +280,7 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                     if t.parent:
                         item["parent_evidence"] = next(p["id"] for p in trace if p["target"] == t.parent)
                 data["tools"].append(item)
+            annotate(data["tools"],tools,report)
             data["remaining"] = MAX_PROBES-turn
             rounds += 1
             reply = transport(data)
@@ -289,6 +295,10 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                 pending = sum(t.skill == "probe.offline_unit" for t in tools.values())
                 if pending and result.get("confidence") == "高":
                     result["confidence"] = "中"
+                if report.get("symptom_roles") or report.get("symptom_conflicts"):
+                    notes = correlations(report,trace)
+                    if data["mode"] in ("offline","local_static") and notes:
+                        result["correlations"] = notes
                 return dict(result, rounds=rounds, probes=trace, pending_units=pending)
             choice = reply["probe"]
             if (set(reply) not in ({"probe"}, {"probe","compare"}) or
@@ -326,6 +336,10 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                     purpose=tool.label, values=values)
         if tool.skill == "probe.offline_unit":
             fact["history_count"] = counts.get(tool.arg,0)
+            label = role(tool.arg)
+            if label:
+                fact["role"] = label
+                fact["matches_symptom"] = label in report.get("symptom_roles",())
         if tool.parent:
             fact["parent_evidence"] = next(p["id"] for p in trace if p["target"] == tool.parent)
             if status != "unknown":

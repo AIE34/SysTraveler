@@ -12,7 +12,7 @@ def messages(view):
     """不传原文、服务名、路径、修复参数或个人卡。"""
     payload = dict(tools=view["tools"],remaining=view["remaining"],
                    hints=[r["title"] for r in view.get("routes",[]) if r["source"]=="user_hint"],
-                   facts=[{k:f[k] for k in ("id","source","scope","status","codes","parent_evidence","values")
+                   facts=[{k:f[k] for k in ("id","source","scope","status","codes","parent_evidence","values","role","matches_symptom")
                            if k in f} for f in view["facts"] if f["codes"] or "values" in f])
     return [dict(role="system",content=(
         '选择最能区分故障原因的下一项检查。优先追查已发现的依赖和与现象一致的线索。'
@@ -61,7 +61,8 @@ class Selector:
         children = [t for t in tools if "parent_evidence" in t]
         hints = {r["id"] for r in view.get("routes",[]) if r["source"]=="user_hint"}
         focused = [t for t in tools if hints.intersection(t.get("cards",[]))]
-        options = children or focused or tools
+        relevant = [t for t in tools if t.get("matches_symptom")]
+        options = children or relevant or focused or tools
         ids = [t["id"] for t in options]
         choice, source = ids[0], "rule"
         if len(ids)>1 and not self.fallback and self.ask:

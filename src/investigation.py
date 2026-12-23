@@ -23,6 +23,7 @@ class Tool:
     parent: str = ""
     ancestors: tuple = ()
     reason: str = "signal"
+    mode: str = "host"
 
 
 def safe_unit(name):
@@ -32,7 +33,7 @@ def safe_unit(name):
 def discover(report, reader):
     """本机仅追查这次检查命中的服务和资源占用者。离线不得回落到本机。"""
     mode = report["knowledge"]["evidence"]["mode"]
-    if mode == "offline" and reader:
+    if mode in ("offline","local_static") and reader:
         names = [r.get("device") for r in report.get("history", []) if safe_unit(r.get("device"))]
         for name in list(dict.fromkeys(names))[:3]:
             yield Tool("probe.offline_unit", "追查历史异常服务的静态依赖", name, reason="history")
@@ -63,13 +64,34 @@ def discover(report, reader):
                         yield Tool("probe.process", f"再次采样{label}占用最高的进程", item["pid"])
 
 
+def linked(report, reader, data):
+    """只开放本轮卡片关联、场景允许且无需模型提供参数的操作。"""
+    from routing import MODE_MAP, PROBES, STATIC
+    mode = MODE_MAP[data["mode"]]
+    for route in data["routes"]:
+        for key in route["probes"]:
+            if PROBES[key]["parameters"] or key in ("probe.network","probe.startup"):
+                continue
+            if mode == "host" and (sys.platform != "linux" or
+                    report["knowledge"]["evidence"].get("excluded_check")):
+                continue
+            if key in STATIC and not callable(getattr(reader,"__dict__",{}).get("probe")):
+                continue
+            if mode=="simulation" and report.get("mode")!="simulation":
+                continue
+            yield Tool(key,PROBES[key]["name"],reason="card",mode=mode)
+
+
 def run(tool, reader):
     """返回可公开的摘要及本地后续选项。服务名和 PID 始终留在执行端。"""
     skill, arg = tool.skill, tool.arg
     follow = []
     codes = set()
     if skill == "probe.offline_unit":
-        detail = REGISTRY.invoke(skill, "offline", context=StaticTarget(reader), unit=arg)
+        mode = getattr(reader,"static_mode",None)
+        if mode != "local_static":
+            mode = "offline"
+        detail = REGISTRY.invoke(skill,mode,context=StaticTarget(reader,mode=mode),unit=arg)
         if detail["unit"] != arg:
             raise ValueError("服务身份变化")
         if not detail.get("source"):
@@ -136,6 +158,16 @@ def run(tool, reader):
             follow.extend(Tool("probe.service","追查失败的直接依赖",n,reason="dependency") for n in deps[:3] if safe_unit(n))
         if not codes and values["gaps"]:
             return "unknown", [], values, follow
+    elif tool.reason=="card":
+        from routing import PROBES, STATIC, compact
+        if skill not in PROBES or tool.mode not in PROBES[skill]["modes"]:
+            raise ValueError("未注册或场景不匹配")
+        if skill in STATIC:
+            return (*reader.probe(skill),[])
+        if skill=="probe.simulation":
+            from skills.probe_ops import SimulationTarget
+            return (*compact(REGISTRY.invoke(skill,"simulation",context=SimulationTarget(reader))),[])
+        return (*compact(REGISTRY.invoke(skill,"host")),[])
     else:
         raise ValueError("探针未开放")
     return ("clue" if codes else "clear"), sorted(codes & KNOWN), values, follow
@@ -212,6 +244,7 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
             elif tool.parent and seen[key] in tools and not tools[seen[key]].parent:
                 # 已在历史候选中但尚未检查，此时才能补充其上游关系。
                 tools[seen[key]] = tool
+    from routing import routes
     counts = history_counts(report)
     add(discover(report, reader))
     rounds = 0
@@ -224,11 +257,19 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
         if automatic:
             choice, chained = chained, None
         else:
+            data["routes"] = routes(report,data)
+            add(linked(report,reader,data))
             order = rank_tools(tools, data["facts"], counts) if turn < MAX_PROBES else []
+            preferred = [r for r in data["routes"] if r["source"]=="user_hint"]
+            if preferred:
+                order.sort(key=lambda i:not (tools[i].parent or tools[i].skill in preferred[0]["probes"]))
             data["tools"] = []
             for i in order:
                 t = tools[i]
                 item = dict(id=i,purpose=t.label)
+                matches = [r["id"] for r in data["routes"] if t.skill in r["probes"]]
+                if matches:
+                    item["cards"] = matches
                 if t.skill == "probe.offline_unit":
                     item["history_count"] = counts.get(t.arg,0)
                     if t.parent:
@@ -261,12 +302,12 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
         if progress:
             action = "沿依赖继续" if automatic else "补查"
             print(f"  {action} {turn+1}/{MAX_PROBES} · {tool.label}", flush=True)
-        if tool.skill != "probe.offline_unit":
+        if tool.skill != "probe.offline_unit" and tool.mode=="host":
             expected = (report.get("check") or report).get("boot_id")
             if expected and expected != read("/proc/sys/kernel/random/boot_id"):
                 raise ValueError("本机启动身份已变化")
         try:
-            status,codes,values,follow = run(tool, reader)
+            status,codes,values,follow = run(tool, report if tool.mode=="simulation" else reader)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, IndexError):
             status,codes,values,follow = "unknown", [], {}, []
         if values.get("cycle_length"):
@@ -280,7 +321,8 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                 chained = candidate
         idx = len(data["facts"])+1
         refs[idx] = f"/agent/probes/{turn}"
-        fact = dict(id=idx, source=tool.skill, scope=data["mode"], status=status, codes=codes,
+        scope = "history" if tool.skill=="probe.offline_logs" else data["mode"]
+        fact = dict(id=idx, source=tool.skill, scope=scope, status=status, codes=codes,
                     purpose=tool.label, values=values)
         if tool.skill == "probe.offline_unit":
             fact["history_count"] = counts.get(tool.arg,0)
@@ -300,7 +342,7 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
                         scope="仅已读主文件中的这条启动顺序链是否闭环"))
         if compare:
             data["pending"] = compare
-        trace.append(dict(fact, target=tool.arg, compare=compare, automatic=automatic, round=rounds))
+        trace.append(dict(fact, cards=[r["id"] for r in data["routes"] if tool.skill in r["probes"]], target=tool.arg, compare=compare, automatic=automatic, round=rounds))
         data["facts"].append(fact)
         supplement(data, report, fact)
         data["latest_probe"] = dict(evidence=idx, observation=values.get("finding", values),

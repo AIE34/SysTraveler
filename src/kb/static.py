@@ -64,7 +64,7 @@ CARDS = (
          route="只有新内核异常时比对启动镜像驱动；新旧都异常先查磁盘与控制器"),
     card('boot.overlay', 'overlay', '根目录被其他挂载覆盖', '挂载后目录内容消失，数据看似丢失', '不能直接判定文件已删除', '对照底层目录和挂载顺序',
          user_phrases=("挂载之后原来的文件不见了",), questions=("这些文件在挂载前能看到吗？",),
-         route="此前可见时先查挂载覆盖，否则核对原路径与底层目录；不可见不等于已删除"),
+         probes=("probe.offline_fstab",), route="此前可见时先查挂载覆盖，否则核对原路径与底层目录；不可见不等于已删除"),
     card('service.mask', 'masked', '关键服务被屏蔽', 'systemd unit masked 启动失败', '管理员可能主动禁用服务', '核对屏蔽链接和变更记录',
          user_phrases=("服务显示被屏蔽了",), questions=("管理员之前特意禁用过这个服务吗？",),
          probes=('probe.offline_logs',),

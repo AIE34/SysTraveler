@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.5"
+VERSION = "2.1.6"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -547,14 +547,36 @@ def modes(row):
 
 def unit_reader(row, report):
     """每轮重新绑定原目标，拒绝磁盘更换后用新系统的证据解释旧报告。"""
-    if report.get("mode") != "offline":
+    mode = report.get("mode")
+    if mode not in ("offline","local_static"):
         return None
-    def read(name):
-        fresh = read_offline(confirm(row), name)
+    def fetch(unit=None, probe=None):
+        from offline import assess, directory_text
+        if mode=="local_static":
+            from routing import static_probe
+            from unitfiles import static_unit
+            from pathlib import Path
+            devices = client_devices()
+            current = lock_target(row,devices)
+            if "/" not in current["mounts"] or current["path"]!=report["target"]:
+                raise ValueError("当前根分区已变化")
+            def read(name):
+                return directory_text(Path("/"),name)
+            return static_probe(probe,read,devices,current["path"],mode) if probe else static_unit(
+                unit,read,report.get("history",[]))
+        target = confirm(row)
+        if unit:
+            fresh = read_offline(target,unit)
+        elif "device" in target:
+            fresh = client_devices(target,probe=probe)
+        else:
+            fresh = assess(target,[],probe=probe)
         if any(report.get(k) != fresh.get(k) for k in ("mode","target","uuid")):
             raise ValueError("离线目标已变化")
-        return fresh["unit_detail"]
-    return read
+        return fresh["unit_detail" if unit else "probe_result"]
+    fetch.probe = lambda key: fetch(probe=key)
+    fetch.static_mode = mode
+    return fetch
 
 
 def latest_static(row):
@@ -719,7 +741,7 @@ def show_plan(plan):
     field("关联能力", plan["related_skill"] or "需人工处理")
 
 
-def candidate_page(report):
+def candidate_page(report, row=None):
     """直接查看当前诊断结果。关闭自动检索时仍允许单次查询。"""
     knowledge = report.get("knowledge", {})
     if knowledge.get("status") in (None, "disabled", "unavailable"):
@@ -749,7 +771,13 @@ def candidate_page(report):
         if selected.get("source") == "local" or selected["id"].startswith("user."):
             field("个人卡片", "仅供参考，未绑定修复操作")
             return
-        if input("  [1] 查看修复指引   [0] 返回  > ").strip() == "1":
+        extra = "   [2] 按此方向只读补查" if selected.get("probes") else ""
+        action = input(f"  [1] 查看修复指引{extra}   [0] 返回  > ").strip()
+        if action == "2" and extra and row is not None:
+            from routing import local_plan, show_plan as show_local
+            current = dict(report,knowledge=knowledge,chosen_card=selected["id"])
+            show_local(local_plan(current,unit_reader(row,current)))
+        elif action == "1":
             from kb.repair import lookup
             scope = knowledge["evidence"]
             show_plan(lookup(selected["id"], **{k: scope[k] for k in ("mode", "system", "version", "arch")}))
@@ -803,7 +831,7 @@ def results(row, mode):
                 extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
                 print(f"  [1] 复查{extra}")
                 print("  [4] 详情   [5] 故障候选   [6] 证据与时间线")
-                print("  [7] AI 联合诊断（百炼）   [0] 返回   [Q] 退出")
+                print("  [7] AI 联合诊断（百炼）   [8] 描述问题并本地排查   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 print()
                 if key in ("0", "q"):
@@ -811,7 +839,15 @@ def results(row, mode):
                 if key in ("1", ""):
                     break
                 try:
-                    if key == "7":
+                    if key == "8":
+                        from routing import interview,local_plan,show_plan
+                        if result["knowledge"]["status"] in ("disabled","unavailable"):
+                            print("  请先启用本地知识库并重新检查。")
+                            continue
+                        selected = interview(result)
+                        if selected.get("spoken_card"):
+                            show_plan(local_plan(selected,unit_reader(row,result)))
+                    elif key == "7":
                         from agent import interactive as joint
                         if input("  [1] 授权只读补查并向百炼发送脱敏证据和内置卡片（最多 6 轮，可能计费）   [0] 取消 > ").strip() == "1":
                             if joint(result, row, reader=unit_reader(row, result)) == 0:
@@ -819,7 +855,7 @@ def results(row, mode):
                     elif key == "6":
                         show_overview(result["knowledge"])
                     elif key == "5":
-                        candidate_page(result)
+                        candidate_page(result,row)
                     elif key == "4":
                         if live:
                             show_window(result)
@@ -924,6 +960,19 @@ def user_check(row):
             return summary(latest_static(target))
         return summary(report)
     knowledge = enriched["knowledge"]
+    if knowledge.get("status") not in ("disabled","unavailable"):
+        from routing import interview,local_plan
+        selected = interview(enriched,guided=True)
+        if selected.get("spoken_card"):
+            plan = local_plan(selected,unit_reader(target,enriched))
+            from casebook import CARDS
+            codes = {code for p in plan["probes"] if p["scope"]!="history" for code in p["codes"]}
+            matches = [c.title for c in CARDS if c.key in {r["id"] for r in plan["routes"]}
+                       and codes.intersection(c.signals)]
+            if matches:
+                print("  补查发现可能的问题 · "+"、".join(matches[:2]))
+            else:
+                print("  暂时没有足够的信息确认这个问题。")
     cases = knowledge["cases"]
     if knowledge.get("backend") == "bm25-fallback":
         print("  在线查询失败，已使用本地资料。")
@@ -1135,6 +1184,7 @@ def main():
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--online", action="store_true", help="check / assess 使用配置的在线检索")
     parser.add_argument("--agent", action="store_true", help="check / assess 向百炼发送脱敏证据和内置卡片，仅生成建议")
+    parser.add_argument("--symptom", help="check / assess 按口述匹配本地卡并只读排查")
     parser.add_argument("--baseline", action="store_true", help="check / assess 跳过案例检索")
     parser.add_argument("--json", action="store_true", help="输出 JSON，不进入交互界面")
     parser.add_argument("--check-tls", metavar="HOST", help="显式测试指定主机的 TLS 443 连通性")
@@ -1146,6 +1196,8 @@ def main():
     focus.add_argument("--unit", help="本机或离线 systemd 单元全名")
     focus.add_argument("--pid", type=int, help="本机专项诊断的进程号")
     args = parser.parse_args()
+    if args.symptom is not None and (not args.symptom.strip() or args.baseline or args.page not in ("check","assess")):
+        parser.error("--symptom 仅用于非基线 check / assess，描述不能为空")
     if args.agent and (args.baseline or args.page not in ("assess", "check")):
         parser.error("--agent 仅用于非基线 check / assess")
     if (args.baseline or args.online) and args.page not in ("assess", "check"):
@@ -1186,7 +1238,10 @@ def main():
         report = check()
         if not args.baseline:
             from knowledge import enrich
-            report = enrich(report, args.online or None)
+            report = enrich(report, args.online or (False if args.symptom else None))
+        if args.symptom:
+            from routing import describe
+            report = describe(report,args.symptom,None,args.agent,args.json)
         if args.agent:
             import agent
             report["agent"] = agent.diagnose(report)
@@ -1223,10 +1278,14 @@ def main():
                 parser.error("assess 需要 --target 指定根分区或离线系统目录")
             row = confirm(choose(args.target, scan([])))
             report = read_offline(row)
-            if args.agent:
+            if args.agent or args.symptom:
                 import agent
                 from knowledge import enrich
-                report = enrich(report, args.online or None)
+                report = enrich(report, args.online or (False if args.symptom else None))
+                if args.symptom:
+                    from routing import describe
+                    report = describe(report,args.symptom,unit_reader(row,report),args.agent,args.json)
+            if args.agent:
                 report["agent"] = agent.diagnose(report, reader=unit_reader(row, report))
             offline_report(report, args.json, baseline=args.baseline, online=args.online or None)
             if args.agent and not args.json:

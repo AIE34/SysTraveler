@@ -266,6 +266,9 @@ def session(proc, overlay, token=None, feed=None):
             from knowledge import enrich
             findings = REGISTRY.run("simulation", stage=STAGES[stage-1][1] if stage else None)
             facts = dict(mode="simulation", silent_seconds=0 if heard else now-started, skills=findings, serial_signals=sorted(signals))
+            from skills.probe_ops import SimulationTarget
+            observed = REGISTRY.invoke("probe.simulation","simulation",context=SimulationTarget(facts))
+            emit("  模拟核对  "+observed["summary"])
             for option in enrich(facts, False if feed else None)["knowledge"].get("options", [])[:2]:
                 emit("  模拟候选  " + option["title"] + " · " + option["confidence"])
             for finding in findings:

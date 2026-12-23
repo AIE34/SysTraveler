@@ -78,7 +78,7 @@ def apply_skills(text, rows, report):
             report["risks" if item["status"] == "risk" else "gaps"].append(msg)
 
 
-def assess(row, rows, unit=None):
+def assess(row, rows, unit=None, *, probe=None):
     """分区需重新匹配设备并核对文件系统标识，目录模式只能使用可读取的文件。"""
     if unit is not None:
         validate(unit)
@@ -100,6 +100,10 @@ def assess(row, rows, unit=None):
     else:
         report["gaps"].append("目录模式不推算原分区容量或文件系统状态")
         read = lambda name: directory_text(Path(row["path"]), name)
+    if probe is not None:
+        from routing import static_probe
+        report["probe_result"] = static_probe(probe,read,rows,row["path"])
+        return report
     collect(report, rows, read)
     try:
         history = journal_history(row, read)

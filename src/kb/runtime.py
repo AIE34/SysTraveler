@@ -23,7 +23,7 @@ CARDS = (
          probes=('probe.net_detail',),
          route='只在发送端增长时查队列和驱动重置；双向异常再看链路'),
     card('network.dhcp', 'dhcp_timeout', '动态地址获取失败', 'DHCP 超时，没有 IPv4 地址', '静态配置的接口不依赖 DHCP', '核对租约、接口管理器和所在 VLAN',
-         user_phrases=('连上网络一直卡在获取地址',), questions=('以前是自动获取地址还是手动设置的？',),
+         user_phrases=('网线已连接却一直获取不到地址', '连上网络一直卡在获取地址',), questions=('以前是自动获取地址还是手动设置的？',),
          probes=('probe.network',),
          route='先确认是否应自动分配，再看链路和租约；已有地址时转查路由'),
     card('network.mtu', 'mtu_path', '路径 MTU 不匹配', '小包正常大包失败，VPN 连接卡住', '应用超时也可能来自服务端', '对比隧道与外层接口 MTU',

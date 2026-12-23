@@ -16,6 +16,7 @@ PROMPT = """你是 Linux 救援诊断员。综合同一目标的硬件、指标�
 不要推测未提供的现场事实。你可以自主决定先补查或直接完成。每轮只输出一个 JSON 对象。
 若有未查明的启动、进程、服务失败、依赖或网络问题，且 tools 中有相关工具时，优先补查：
 history_count 是历史告警次数，不能证明当前故障。parent_evidence 对应依赖的上游证据。一个分支无环不能排除其他分支；优先检查尚未排除的分支，已明确发现闭环时可停止。
+routes 是本地筛选的内置排查路径，user_hint 仅代表用户描述可能相关的方向，不算证据。仅可选 tools 中的编号。
 tools 已按与线索的关联程度排序，选择离线服务后会沿唯一依赖自动追查，遇分支停下。无关的工具不要调用。
 先考虑能解释现象的不同原因，优先选能区分它们或推翻首选解释的探针。沿依赖逐层检查直到闭环或无关联工具。
 返回 {"probe":整数工具编号,"compare":["待验证原因甲","待验证原因乙"]}，每项不超过60字，最多4项。
@@ -315,9 +316,17 @@ def interactive(report, target, guided=False, reader=None):
     """普通用户进程访问模型，提权边界只传目标令牌和受限的 Skill ID。"""
     from simulation import identity
     import labdisk
+    from routing import interview
+    report = interview(report,guided=guided)
     print("  正在通过百炼分析整机证据…", flush=True)
     result = diagnose(report, reader=reader, progress=not guided)
     display(result, guided)
+    if result["status"]!="ok" and not result["probes"] and report.get("spoken_card"):
+        # 未取证时才提供独立本地入口，不能在超时或已执行后自动重开预算。
+        from routing import local_plan,show_plan
+        if input("  [1] 继续本地只读排查   [0] 返回 > ").strip()=="1":
+            show_plan(local_plan(report,reader))
+        return
     if not result["skills"] or "device" not in target or report.get("mode") != "offline":
         return
     return labdisk.main(["agent", identity(target), *result["skills"]] + (["--simple"] if guided else []))
@@ -423,6 +432,14 @@ def workspace_plan(work, disk, rows, root):
         with mounted(disk, root) as path:
             return static_unit(name, lambda n: directory_text(path, n), report.get("history", []))
 
+    def extra(key):
+        from routing import static_probe
+        from offline import directory_text
+        recheck()
+        with mounted(disk,root) as path:
+            return static_probe(key,lambda n: directory_text(path,n),rows,root["path"],copy=True)
+    read_unit.probe = extra
+    # 工作区只在复核布局后读取副本，传给模型子进程的仍是脱敏摘要。
     result = diagnose(report, as_caller, reader=read_unit, progress=True)
     display(result)
     if result["skills"]:

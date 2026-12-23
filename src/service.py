@@ -62,7 +62,7 @@ def control(action):
     return code
 
 
-def client_devices(target=None, *, live=None, unit=None):
+def client_devices(target=None, *, live=None, unit=None, probe=None):
     """通过后台服务读取证据。服务不可用时，普通扫描沿用当前用户的权限。"""
     from offline import assess
     if os.name == "nt":
@@ -75,17 +75,22 @@ def client_devices(target=None, *, live=None, unit=None):
             if live:
                 return None
             rows = discover(inventory())
-            return assess(target, rows, unit) if target else rows
+            return assess(target,rows,unit,probe=probe) if target else rows
         if live:
             conn.sendall(live)
         elif target:
-            conn.sendall(json.dumps(dict(target, unit_query=unit)).encode())
+            query = dict(target, unit_query=unit)
+            if probe is not None:
+                query["probe_query"] = probe
+            conn.sendall(json.dumps(query).encode())
         conn.shutdown(socket.SHUT_WR)
         with conn.makefile("rb") as stream:
             data = json.load(stream)
         if isinstance(data, dict) and "error" in data:
             raise ValueError(data["error"])
         if (target or live) and not isinstance(data, dict):
+            raise ValueError("请用 syst restart 载入新版服务")
+        if probe is not None and "probe_result" not in data:
             raise ValueError("请用 syst restart 载入新版服务")
         if unit is not None and "unit_detail" not in data:
             raise ValueError("请重启新版服务后再做离线单元诊断")
@@ -102,6 +107,11 @@ def response(request, rows):
         if not isinstance(target, dict) or "device" not in target:
             raise ValueError
         from storage import recheck
+        if "probe_query" in target:
+            from routing import STATIC
+            if target["probe_query"] not in STATIC or target.get("unit_query") is not None:
+                raise ValueError
+            return assess(recheck(target,rows),rows,probe=target["probe_query"])
         return assess(recheck(target, rows), rows, target.get("unit_query"))
     except (ValueError, TypeError, KeyError, RecursionError, OSError):
         return {"error": "请确认目标身份、未挂载状态和 ext 读取权限"}

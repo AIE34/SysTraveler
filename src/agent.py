@@ -277,7 +277,11 @@ def diagnose(report, transport=None, *, reader=None, progress=False):
 
 
 def display(result, guided=False):
-    if not guided and result.get("rounds"):
+    if result.get("fallback"):
+        print("  模型未能完成本轮任务，已转为本地只读检查。")
+    if not guided and result.get("stop"):
+        print("  排查结束 · "+result["stop"])
+    if not guided and "rounds" in result:
         print(f"  模型请求 {result['rounds']} 次 · 只读补查 {len(result['probes'])} 次")
     for item in result.get("probes", []):
         if not guided:
@@ -319,7 +323,8 @@ def interactive(report, target, guided=False, reader=None):
     from routing import interview
     report = interview(report,guided=guided)
     print("  正在通过百炼分析整机证据…", flush=True)
-    result = diagnose(report, reader=reader, progress=not guided)
+    from dispatch import investigate
+    result = investigate(report,reader,progress=not guided)
     display(result, guided)
     if result["status"]!="ok" and not result["probes"] and report.get("spoken_card"):
         # 未取证时才提供独立本地入口，不能在超时或已执行后自动重开预算。
@@ -349,7 +354,9 @@ def as_caller(data):
 
 def worker():
     try:
-        print(json.dumps(request(json.load(sys.stdin))))
+        data = json.load(sys.stdin)
+        from dispatch import messages as router_messages
+        print(json.dumps(_complete(data,router_messages) if data.pop("route_only",False) else request(data)))
         return 0
     except Exception:
         return 1
@@ -440,7 +447,8 @@ def workspace_plan(work, disk, rows, root):
             return static_probe(key,lambda n: directory_text(path,n),rows,root["path"],copy=True)
     read_unit.probe = extra
     # 工作区只在复核布局后读取副本，传给模型子进程的仍是脱敏摘要。
-    result = diagnose(report, as_caller, reader=read_unit, progress=True)
+    from dispatch import investigate
+    result = investigate(report,read_unit,transport=as_caller,progress=True)
     display(result)
     if result["skills"]:
         return batch(work, rows, root, lambda write: mounted(disk, root, write), kernel,

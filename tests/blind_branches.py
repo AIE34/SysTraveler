@@ -97,7 +97,7 @@ def route_messages(data):
         dict(role="user",content=json.dumps(view,ensure_ascii=False))]
 
 
-def predict(files, request=None, router=False):
+def predict(files, request=None, router=False, hybrid=False, backend=None):
     report = enrich(collect(new_report("offline","sample","sample"),[],files.get),False)
     edges, trace = {}, []
     calls = 0
@@ -125,21 +125,33 @@ def predict(files, request=None, router=False):
             return agent.validate(data,refs,reply)
         return dict(evidence=list(refs.values()),status="ok")
     data,refs = agent.packet(report)
+    from dispatch import Selector
+    policy = Selector(request) if hybrid else None
     start = perf_counter()
     try:
-        result = loop(report,data,refs,ask,finish,reader,trace,False)
-        status = "ok"
+        if backend:
+            from dispatch import investigate
+            result = investigate(report,reader,backend=backend)
+            trace = result["probes"]
+            calls = result["rounds"]
+            status = result["status"]
+        else:
+            result = loop(report,data,refs,policy or ask,finish,reader,trace,False)
+            status = "ok"
     except (OSError,ValueError,RuntimeError,KeyError,TypeError,IndexError,AttributeError) as e:
         status = type(e).__name__
         result = {}
     elapsed = perf_counter()-start
+    if policy:
+        calls = policy.calls
     assert len(trace)<=MAX_PROBES and calls<=MAX_PROBES+1
     state,ring = observed(trace,edges)
     supported = {r for h in result.get("hypotheses",[]) if h["status"]=="有证据支持" for r in h["support"]}
     risks = {code for row in report["knowledge"]["evidence"]["records"]
              if row["source"]=="configuration.files" and row["status"]=="risk"
-             and (router or request is None or row["ref"] in supported) for code in row["codes"]}
+             and ((not backend and (router or request is None)) or row["ref"] in supported) for code in row["codes"]}
     return dict(status=status,state=state,ring=ring,risks=sorted(risks),calls=calls,
+                fallback=bool(result.get("fallback") or policy and policy.fallback),
                 probes=len(trace),path=[p["target"] for p in trace],seconds=round(elapsed,3))
 
 

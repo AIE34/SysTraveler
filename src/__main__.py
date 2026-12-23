@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.6"
+VERSION = "2.1.7"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -831,7 +831,7 @@ def results(row, mode):
                 extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
                 print(f"  [1] 复查{extra}")
                 print("  [4] 详情   [5] 故障候选   [6] 证据与时间线")
-                print("  [7] AI 联合诊断（百炼）   [8] 描述问题并本地排查   [0] 返回   [Q] 退出")
+                print("  [7] AI 联合诊断（百炼）   [8] 描述问题并本地排查   [9] 本地模型选路   [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 print()
                 if key in ("0", "q"):
@@ -839,7 +839,14 @@ def results(row, mode):
                 if key in ("1", ""):
                     break
                 try:
-                    if key == "8":
+                    if key=="9":
+                        from dispatch import investigate
+                        from routing import interview
+                        from agent import display
+                        from knowledge import enrich
+                        selected = interview(enrich(result,False))
+                        display(investigate(selected,unit_reader(row,result),backend="local",progress=True))
+                    elif key == "8":
                         from routing import interview,local_plan,show_plan
                         if result["knowledge"]["status"] in ("disabled","unavailable"):
                             print("  请先启用本地知识库并重新检查。")
@@ -1183,6 +1190,7 @@ def main():
     parser.add_argument("--duration", type=int, help="本机采样总秒数，默认 180")
     parser.add_argument("--interval", type=int, help=f"采样间隔秒数，默认 {INTERVAL}")
     parser.add_argument("--online", action="store_true", help="check / assess 使用配置的在线检索")
+    parser.add_argument("--router",choices=("local","rules","cloud"),help="只读选路方式，本地模型、规则或百炼")
     parser.add_argument("--agent", action="store_true", help="check / assess 向百炼发送脱敏证据和内置卡片，仅生成建议")
     parser.add_argument("--symptom", help="check / assess 按口述匹配本地卡并只读排查")
     parser.add_argument("--baseline", action="store_true", help="check / assess 跳过案例检索")
@@ -1196,6 +1204,10 @@ def main():
     focus.add_argument("--unit", help="本机或离线 systemd 单元全名")
     focus.add_argument("--pid", type=int, help="本机专项诊断的进程号")
     args = parser.parse_args()
+    if args.router:
+        if args.router!="cloud" and (args.online or args.agent):
+            parser.error("本地选路不能同时启用在线选项")
+        args.agent = True
     if args.symptom is not None and (not args.symptom.strip() or args.baseline or args.page not in ("check","assess")):
         parser.error("--symptom 仅用于非基线 check / assess，描述不能为空")
     if args.agent and (args.baseline or args.page not in ("assess", "check")):
@@ -1238,13 +1250,14 @@ def main():
         report = check()
         if not args.baseline:
             from knowledge import enrich
-            report = enrich(report, args.online or (False if args.symptom else None))
+            report = enrich(report, False if args.router in ("local","rules") else (args.online or (False if args.symptom else None)))
         if args.symptom:
             from routing import describe
             report = describe(report,args.symptom,None,args.agent,args.json)
         if args.agent:
             import agent
-            report["agent"] = agent.diagnose(report)
+            from dispatch import investigate
+            report["agent"] = investigate(report,backend=args.router or "cloud")
         if args.json:
             print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
@@ -1281,12 +1294,13 @@ def main():
             if args.agent or args.symptom:
                 import agent
                 from knowledge import enrich
-                report = enrich(report, args.online or (False if args.symptom else None))
+                report = enrich(report, False if args.router in ("local","rules") else (args.online or (False if args.symptom else None)))
                 if args.symptom:
                     from routing import describe
                     report = describe(report,args.symptom,unit_reader(row,report),args.agent,args.json)
             if args.agent:
-                report["agent"] = agent.diagnose(report, reader=unit_reader(row, report))
+                from dispatch import investigate
+                report["agent"] = investigate(report,unit_reader(row,report),backend=args.router or "cloud")
             offline_report(report, args.json, baseline=args.baseline, online=args.online or None)
             if args.agent and not args.json:
                 agent.display(report["agent"])

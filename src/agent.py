@@ -282,6 +282,8 @@ def display(result, guided=False):
         print("  模型未能完成本轮任务，已转为本地只读检查。")
     if not guided:
         for step in result.get("decisions",[]):
+            if step["source"]=="user":
+                print(f"  根据补答优先检查 {step['role']}")
             if step["source"]=="model" and step["choice"]!=step.get("rule_choice",step["choice"]):
                 basis = "结合口述" if step.get("used_description") else "结合观测"
                 first = step.get("rule_role") or "候选 "+str(step["rule_choice"])
@@ -338,7 +340,7 @@ def interactive(report, target, guided=False, reader=None):
     ).strip()=="1"
     print("  正在通过百炼分析整机证据…", flush=True)
     from dispatch import investigate
-    result = investigate(report,reader,progress=not guided,narrative="".join(conversation),share=share)
+    result = investigate(report,reader,progress=not guided,narrative="".join(conversation),share=share,interactive=True)
     display(result, guided)
     if result["status"]!="ok" and not result["probes"] and report.get("spoken_card"):
         # 未取证时才提供独立本地入口，不能在超时或已执行后自动重开预算。

@@ -36,7 +36,7 @@ def variants():
 
 
 
-def measure(binary,mode,case):
+def measure(binary,mode,case,answer=None):
     _,files,text,target = case
     with tempfile.TemporaryDirectory() as tmp:
         fixture = dict(files)
@@ -50,9 +50,16 @@ def measure(binary,mode,case):
                "cloud" if mode=="masked" else mode,"--json"]
         if mode=="cloud":
             cmd.append("--share-symptom")
-        raw = subprocess.check_output(cmd,timeout=180).decode()
+        if answer is not None:
+            cmd.append("--ask")
+        process = subprocess.run(cmd,input=((answer or "")+"\n").encode(),capture_output=True,
+                                 timeout=180,check=True)
+        raw = process.stdout.decode()
+        prompts = process.stderr.decode()
         result = json.loads(raw)["agent"]
         trace = result["probes"]
+        questions = [d for d in result["decisions"] if d.get("clarification")]
+        assert len(questions)<=1 and prompts.count("具体在哪一步出了问题")==len(questions)
         assert text not in raw and not result["skills"] and len(trace)<=5
         by_id = {p["id"]:p for p in trace}
         found = None
@@ -62,8 +69,8 @@ def measure(binary,mode,case):
                 found = by_id[parent["parent_evidence"]]["target"]
         state = ("fallback" if result["fallback"] else "invalid" if result["status"]!="ok"
                  else "unknown" if not found else "hit" if found==target else "wrong")
-        return dict(group=mode,state=state,located=found==target,probes=len(trace),
-                    steps=[{k:s.get(k) for k in ("choice","rule_choice","remaining","reason","role","rule_role","source","candidates")}
+        return dict(group=mode,state=state,located=found==target,probes=len(trace),asked=bool(questions),
+                    steps=[{k:s.get(k) for k in ("choice","rule_choice","remaining","reason","role","rule_role","source","candidates","model_choice","clarification","answered")}
                            for s in result["decisions"]],
                     calls=result["rounds"],changed=any(s["source"]=="model" and s["choice"]!=s["rule_choice"]
                                                        for s in result["decisions"]))
@@ -74,7 +81,10 @@ if __name__=="__main__":
     parser.add_argument("binary")
     parser.add_argument("mode",choices=["rules","local","masked","cloud"])
     parser.add_argument("--variants",action="store_true")
+    parser.add_argument("--skip",action="store_true",help="开启追问并模拟回车跳过")
     args = parser.parse_args()
+    if args.skip and args.mode=="rules":
+        parser.error("纯规则不使用交互追问")
     with ThreadPoolExecutor(max_workers=3 if args.mode in ("cloud","masked") else 1) as pool:
-        for result in pool.map(lambda case:measure(args.binary,args.mode,case),variants() if args.variants else transfer()):
+        for result in pool.map(lambda case:measure(args.binary,args.mode,case,"" if args.skip else None),variants() if args.variants else transfer()):
             print(json.dumps(result),flush=True)

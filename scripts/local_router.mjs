@@ -21,10 +21,13 @@ const server = http.createServer(async(req,res)=>{
             if(data.length>131072) throw Error();
         }
         const [system,user] = JSON.parse(data).messages;
-        const ids = JSON.parse(user.content).tools.map(t=>t.id);
+        const payload = JSON.parse(user.content);
+        const ids = payload.tools.map(t=>t.id);
         if(!ids.length || !ids.every(n=>Number.isSafeInteger(n) && n>0)) throw Error();
+        const properties = {probe:{enum:ids}};
+        if(payload.can_clarify===true) properties.clarify = {type:"boolean"};
         const grammar = await llama.createGrammarForJsonSchema({
-            type:"object",properties:{probe:{enum:ids}},required:["probe"],additionalProperties:false
+            type:"object",properties,required:Object.keys(properties),additionalProperties:false
         });
         seq = context.getSequence();
         session = new LlamaChatSession({contextSequence:seq,systemPrompt:system.content});

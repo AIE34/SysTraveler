@@ -285,7 +285,12 @@ def loop(report, data, refs, transport, validate, reader, trace, progress):
             annotate(data["tools"],tools,report)
             data["remaining"] = MAX_PROBES-turn
             rounds += 1
+            # 只扣除本地终端等待用户的时间，模型延迟仍计入总预算。
+            from dispatch import Selector
+            waited = transport.waited if isinstance(transport,Selector) else None
             reply = transport(data)
+            if waited is not None:
+                deadline += transport.waited-waited
             if time.monotonic() >= deadline:
                 raise TimeoutError
             if not isinstance(reply,dict) or "probe" not in reply:

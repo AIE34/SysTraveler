@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.10"
+VERSION = "2.1.11"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -846,7 +846,7 @@ def results(row, mode):
                         from knowledge import enrich
                         conversation = []
                         selected = interview(enrich(result,False),conversation=conversation)
-                        display(investigate(selected,unit_reader(row,result),backend="local",progress=True,narrative="".join(conversation)))
+                        display(investigate(selected,unit_reader(row,result),backend="local",progress=True,interactive=True,narrative="".join(conversation)))
                     elif key == "8":
                         from routing import interview,local_plan,show_plan
                         if result["knowledge"]["status"] in ("disabled","unavailable"):
@@ -1193,6 +1193,7 @@ def main():
     parser.add_argument("--online", action="store_true", help="check / assess 使用配置的在线检索")
     parser.add_argument("--router",choices=("local","rules","cloud"),help="只读选路方式，本地模型、规则或百炼")
     parser.add_argument("--agent", action="store_true", help="check / assess 向百炼发送脱敏证据和内置卡片，仅生成建议")
+    parser.add_argument("--ask",action="store_true",help="允许模型选路时追问一次，回车跳过")
     parser.add_argument("--share-symptom",action="store_true",help="允许百炼为本次选路读取口述原文")
     parser.add_argument("--symptom", help="check / assess 按口述匹配本地卡并只读排查")
     parser.add_argument("--baseline", action="store_true", help="check / assess 跳过案例检索")
@@ -1210,6 +1211,8 @@ def main():
         if args.router!="cloud" and (args.online or args.agent):
             parser.error("本地选路不能同时启用在线选项")
         args.agent = True
+    if args.ask and (not args.agent or args.router=="rules"):
+        parser.error("--ask 仅用于本地模型或百炼选路")
     if args.share_symptom and (not args.agent or args.router in ("rules","local") or not args.symptom):
         parser.error("--share-symptom 需要 --symptom 及百炼选路")
     if args.symptom is not None and (not args.symptom.strip() or args.baseline or args.page not in ("check","assess")):
@@ -1262,7 +1265,7 @@ def main():
             import agent
             from dispatch import investigate
             report["agent"] = investigate(report,backend=args.router or "cloud",
-                    narrative=args.symptom or "",share=args.share_symptom)
+                    narrative=args.symptom or "",share=args.share_symptom,interactive=args.ask)
         if args.json:
             print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
@@ -1306,7 +1309,7 @@ def main():
             if args.agent:
                 from dispatch import investigate
                 report["agent"] = investigate(report,unit_reader(row,report),backend=args.router or "cloud",
-                    narrative=args.symptom or "",share=args.share_symptom)
+                    narrative=args.symptom or "",share=args.share_symptom,interactive=args.ask)
             offline_report(report, args.json, baseline=args.baseline, online=args.online or None)
             if args.agent and not args.json:
                 agent.display(report["agent"])

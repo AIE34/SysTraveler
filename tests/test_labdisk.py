@@ -149,6 +149,12 @@ class LabVolumeTests(unittest.TestCase):
                   patch.object(Path, "stat", return_value=fake_stat)):
                 self.assertEqual(labdisk.registration()["uuid"], "u")
 
+    def test_partition_refuses_vfat_write(self):
+        vfat = dict(path="/dev/nvme0n1p1", fs="vfat", device="259:1")
+        with self.assertRaisesRegex(ValueError, "仅允许只读"):
+            with labdisk.partition(vfat, write=True):
+                pass
+
     def test_unregistered_blocks_inject_and_restore(self):
         with (patch.object(labdisk.sys, "platform", "linux"),
               patch.object(labdisk.os, "geteuid", return_value=0, create=True),

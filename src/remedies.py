@@ -25,7 +25,7 @@ class Rule:
 
 
 RULES = (
-    Rule("boot", "启动挂载失败", "etc/fstab", "系统可能无法启动。", "使用唯一含内核的启动分区"),
+    Rule("boot", "启动挂载失败", "etc/fstab", "系统可能无法启动。", "使用唯一含内核或 EFI 引导文件的启动分区"),
     Rule("hostname", "主机名错误", "etc/hostname", "电脑名称格式不正确。", "优先使用本机地址对应的名称，否则规范当前名称"),
     Rule("keyboard", "键盘布局错误", "etc/default/keyboard", "键盘输入可能错位。", "使用美式键盘布局"),
     Rule("updates", "软件源错误", "etc/apt/sources.list.d/ubuntu.sources", "软件更新可能失败。", "按发行版和更新类型选用 Ubuntu 官方源"),

@@ -70,14 +70,22 @@ def layout(directory):
 
 @contextmanager
 def mounted(disk, row, write=False):
-    """在临时目录挂载指定分区。只读模式禁用日志回放，读写状态不符时不交给调用方。"""
-    mode = "rw" if write else "ro,noload"
+    """在临时目录挂载指定分区。只读模式禁用 ext4 日志回放；vfat 仅允许只读检查。"""
+    fs = row.get("fs") or "ext4"
+    if fs == "vfat":
+        if write:
+            raise ValueError("vfat 分区仅允许只读检查")
+        mode = "ro"
+    elif fs == "ext4":
+        mode = "rw" if write else "ro,noload"
+    else:
+        raise ValueError("不支持的分区文件系统")
     opts = f"loop,offset={row['offset']},sizelimit={row['size']},nodev,nosuid,noexec,{mode}"
     path = Path(tempfile.mkdtemp(dir=disk.parent))
     try:
         # 只读 loop 解绑后可能被 mount 短暂复用。
         for attempt in range(6):
-            subprocess.run(["mount", "-t", "ext4", "-o", opts, disk, path], check=True)
+            subprocess.run(["mount", "-t", fs, "-o", opts, disk, path], check=True)
             try:
                 readonly = bool(os.statvfs(path).f_flag & os.ST_RDONLY)
                 if readonly == (not write):
@@ -137,6 +145,50 @@ def boot_ref(report):
     if len(entries) != 1 or entries[0]["optional"]:
         raise ValueError("需要唯一且必需的 /boot 挂载")
     return entries[0]
+
+
+def efi_ref(report):
+    entries = [r for r in report.evidence if r["mount"] == "/boot/efi"]
+    if len(entries) != 1 or entries[0]["optional"]:
+        raise ValueError("需要唯一且必需的 /boot/efi 挂载")
+    return entries[0]
+
+
+def plan_efi(data, rows, root, uid):
+    """限定为一次 /boot/efi 的 vfat 8 位 UUID 引用修改，并复核整份配置无剩余风险。"""
+    report = diagnose(data, rows, root)
+    entry = efi_ref(report)
+    if (entry["status"] != "risk" or entry["matches"] or
+            not re.fullmatch(r"UUID=[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", entry["reference"]) or
+            not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence)):
+        raise ValueError("只允许修复已失配的 /boot/efi vfat UUID，根分区必须匹配")
+    candidates = [r for r in rows if (r.get("uuid") or "").lower() == (uid or "").lower()]
+    if (len(candidates) != 1 or candidates[0] == root or candidates[0]["fs"] != "vfat"
+            or candidates[0].get("protected")
+            or any(candidates[0]["path"] in r["matches"] for r in report.evidence)):
+        raise ValueError("需选择同盘唯一、未被引用的 vfat EFI 分区")
+    lines = data.decode().splitlines(keepends=True)
+    i = entry["line"] - 1
+    if lines[i].split()[2] != "vfat":
+        raise ValueError("仅支持 vfat EFI 分区")
+    lines[i] = lines[i].replace(entry["reference"], "UUID=" + candidates[0]["uuid"], 1)
+    result = "".join(lines).encode()
+    if diagnose(result, rows, root).status != "clear":
+        raise ValueError("修改后仍有未核实条目，拒绝写入")
+    return result, candidates[0]
+
+
+def efi_candidates(data, rows, root):
+    """缩小未被引用的同盘 vfat EFI 候选，最终仍需只读确认含 .efi 引导文件。"""
+    options = []
+    for row in rows:
+        if row.get("fs") == "vfat" and row.get("uuid"):
+            try:
+                plan_efi(data, rows, root, row["uuid"])
+            except ValueError:
+                continue
+            options.append(row)
+    return options
 
 
 def plan(data, rows, root, uid):

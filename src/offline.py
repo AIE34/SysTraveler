@@ -196,7 +196,7 @@ def collect(report, rows, read):
     report["skills"].append(result)
     report["config_faults"] = result["evidence"] if result["status"] == "risk" else []
     report["repair_candidates"] = ["repair." + item["key"] for item in report["config_faults"]]
-    if any(item["mount"] == "/boot" and item["status"] == "risk"
+    if any(item["mount"] in ("/boot", "/boot/efi") and item["status"] == "risk"
            for item in report["mount_checks"]):
         report["repair_candidates"].insert(0, "repair.boot")
     for fault in report["config_faults"]:

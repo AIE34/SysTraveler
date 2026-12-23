@@ -67,7 +67,15 @@ def inspect_target(binding, token, *, installed=False):
 
 @contextmanager
 def partition(row, write=False, mount_parent=None):
-    """按已核对的设备号挂载 ext4，挂载后再确认实际文件系统确属所选设备。"""
+    """按已核对的设备号挂载 ext4（或只读挂载 vfat 核验 EFI），确认实际文件系统确属所选设备。"""
+    fs = row.get("fs") or "ext4"
+    if fs == "vfat":
+        require(not write, "vfat 分区仅允许只读核验")
+        opts = "nodev,nosuid,noexec,ro"
+    elif fs == "ext4":
+        opts = "nodev,nosuid,noexec," + ("rw" if write else "ro,noload")
+    else:
+        require(False, "不支持的分区文件系统")
     parent = mount_parent or LAB
     path = Path(tempfile.mkdtemp(dir=parent))
     try:
@@ -75,8 +83,7 @@ def partition(row, write=False, mount_parent=None):
         require(stat.S_ISBLK(dev.st_mode) and
                 f"{os.major(dev.st_rdev)}:{os.minor(dev.st_rdev)}" == row["device"],
                 "设备号已变化")
-        opts = "nodev,nosuid,noexec," + ("rw" if write else "ro,noload")
-        subprocess.run(["mount", "-t", "ext4", "-o", opts, row["path"], path], check=True)
+        subprocess.run(["mount", "-t", fs, "-o", opts, row["path"], path], check=True)
         try:
             require(path.stat().st_dev == dev.st_rdev, "挂载设备与目标不符")
             yield path
@@ -383,13 +390,13 @@ def direct_target(token):
 
 def direct_repair(token, guided=False, skills=None):
     """通用真机受控单文件修复：文件级备份、二次确认、原子写入、回读复查与失败回退。"""
-    from treatment import has_kernel, run
+    from treatment import check_boot_media, run
     root, rows = direct_target(token)
     folder = direct_folder(root["uuid"])
 
     def kernel(row):
         with partition(row, mount_parent=folder) as path:
-            return has_kernel(path)
+            return check_boot_media(row, path)
 
     def recheck():
         again, group = direct_target(token)

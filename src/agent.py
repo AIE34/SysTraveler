@@ -457,11 +457,11 @@ def workspace_plan(work, disk, rows, root):
     from knowledge import enrich
     from repair import layout, mounted
     from workspace import static_report
-    from treatment import has_kernel
+    from treatment import check_boot_media
 
     def kernel(row):
         with mounted(disk, row) as path:
-            return has_kernel(path)
+            return check_boot_media(row, path)
 
     def recheck():
         if layout(work) != (disk, rows, root):

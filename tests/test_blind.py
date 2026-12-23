@@ -59,6 +59,34 @@ class BlindTests(unittest.TestCase):
         rows.append(dict(self.boot, path="other", uuid="other"))
         self.assertIsNone(fix())
 
+    def test_efi_vfat_boot_repair_and_guards(self):
+        from treatment import check_boot_media, has_efi
+        efi = dict(uuid="C707-7420", partuuid="p-efi", path="/dev/nvme0n1p1", fs="vfat", protected=False)
+        root = dict(uuid="04ffff67-53d1-4620-acfa-97d1455e0819", partuuid="p-root",
+                    path="/dev/nvme0n1p2", fs="ext4", protected=False)
+        bad = (b"UUID=04ffff67-53d1-4620-acfa-97d1455e0819 / ext4 errors=remount-ro 0 1\n"
+               b"UUID=C707-7421 /boot/efi vfat umask=0077 0 1\n")
+        fixed = boot_change(bad, [efi, root], root, lambda r: True)
+        self.assertIn(b"UUID=C707-7420 /boot/efi vfat", fixed)
+        # 缺少 EFI 引导文件或存在两个 vfat 候选时拒绝修复
+        self.assertIsNone(boot_change(bad, [efi, root], root, lambda r: False))
+        extra = dict(efi, uuid="AAAA-BBBB", path="/dev/nvme0n1p3")
+        self.assertIsNone(boot_change(bad, [efi, root, extra], root, lambda r: True))
+        # 非标准格式 UUID 不自动修改
+        non_hex = bad.replace(b"C707-7421", b"nano-banana")
+        self.assertIsNone(boot_change(non_hex, [efi, root], root, lambda r: True))
+        # 验证 has_efi 大小写不敏感且拒绝空文件
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            self.assertFalse(has_efi(p))
+            boot_dir = p / "EFI" / "ubuntu"
+            boot_dir.mkdir(parents=True)
+            efi_file = boot_dir / "shimx64.EFI"
+            efi_file.write_bytes(b"")
+            self.assertFalse(check_boot_media(efi, p))
+            efi_file.write_bytes(b"MZ")
+            self.assertTrue(check_boot_media(efi, p))
+
     def test_transaction(self):
         with (tempfile.TemporaryDirectory() as tmp, patch("repair.private_file", side_effect=lambda p: p),
               patch("treatment.private_file", side_effect=lambda p: p),

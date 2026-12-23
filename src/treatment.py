@@ -8,8 +8,8 @@ from offline import directory_text
 from skills import REGISTRY
 from skills.operations import RepairTarget
 from remedies import INDEX, RULES, propose
-from repair import (atomic, audit, candidate_rows, diagnose, digest, mounted, plan,
-                    private_file, sync_directory)
+from repair import (atomic, audit, candidate_rows, diagnose, digest, efi_candidates,
+                    mounted, plan, plan_efi, private_file, sync_directory)
 
 
 @dataclass(frozen=True)
@@ -26,18 +26,29 @@ def target_id(root):
 
 
 def boot_change(data, rows, root, kernel):
-    """仅当根分区匹配、启动分区候选唯一且确有内核时，才提出修改启动引用。"""
+    """仅当根分区匹配、启动/EFI 分区候选唯一且确有内核或 .efi 文件时，才提出修改。"""
     report = diagnose(data, rows, root)
     if not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence):
         return None
-    options = candidate_rows(data, rows, root)
-    if len(options) != 1:
-        return None
-    boot = options[0]
-    if (boot.get("protected") or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", boot["uuid"])
-            or not kernel(boot)):
-        return None
-    return plan(data, rows, root, boot["uuid"])[0]
+    if any(r["mount"] == "/boot" and r["status"] == "risk" for r in report.evidence):
+        options = candidate_rows(data, rows, root)
+        if len(options) != 1:
+            return None
+        boot = options[0]
+        if (boot.get("protected") or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", boot["uuid"])
+                or not kernel(boot)):
+            return None
+        return plan(data, rows, root, boot["uuid"])[0]
+    if any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in report.evidence):
+        options = efi_candidates(data, rows, root)
+        if len(options) != 1:
+            return None
+        efi = options[0]
+        if (efi.get("protected") or not re.fullmatch(r"[a-fA-F0-9]{4}-[a-fA-F0-9]{4}", efi["uuid"])
+                or not kernel(efi)):
+            return None
+        return plan_efi(data, rows, root, efi["uuid"])[0]
+    return None
 
 
 def evaluate(rule, path, rows, root, kernel):
@@ -47,7 +58,7 @@ def evaluate(rule, path, rows, root, kernel):
         text = data.decode()
         if rule.key == "boot":
             report = diagnose(data, rows, root)
-            if not any(i["mount"] == "/boot" and i["status"] == "risk" for i in report.evidence):
+            if not any(i["mount"] in ("/boot", "/boot/efi") and i["status"] == "risk" for i in report.evidence):
                 return False
             after = boot_change(data, rows, root, kernel)
         else:
@@ -181,12 +192,28 @@ def has_kernel(path):
                for f in path.glob("vmlinuz-*"))
 
 
+def has_efi(path):
+    """检查 EFI 系统分区内是否存在非空 .efi 引导文件（兼容大小写目录与文件名）。"""
+    for entry in path.iterdir():
+        if entry.is_dir() and not entry.is_symlink() and entry.name.lower() == "efi":
+            for item in entry.rglob("*"):
+                if (not item.is_symlink() and item.is_file()
+                        and item.suffix.lower() == ".efi" and item.stat().st_size > 0):
+                    return True
+    return False
+
+
+def check_boot_media(row, path):
+    """按分区文件系统选择核验项：vfat 核查 .efi 引导文件，ext4 核查 vmlinuz 内核。"""
+    return has_efi(path) if row.get("fs") == "vfat" else has_kernel(path)
+
+
 def on_copy(folder, disk, rows, root, preview=False, mode="copy", selected=None):
     """将副本挂载与分区复核封装为操作，复用登记盘相同的修复判断。"""
     from repair import layout
     def kernel(row):
         with mounted(disk, row) as path:
-            return has_kernel(path)
+            return check_boot_media(row, path)
 
     def recheck():
         if layout(folder) != (disk, rows, root):

@@ -14,6 +14,12 @@ def messages(view):
                    hints=[r["title"] for r in view.get("routes",[]) if r["source"]=="user_hint"],
                    facts=[{k:f[k] for k in ("id","source","scope","status","codes","parent_evidence","values","role","matches_symptom")
                            if k in f} for f in view["facts"] if f["codes"] or "values" in f])
+    # 同一上游、功能各异的兄弟节点只需传一次共同信息。保留事实与预算，避免把同一个
+    # 弱检索结果重复放到每项上，让模型误把卡片标题当成现场结论。
+    if same_branch(view["tools"]) and not view.get("explicit_card"):
+        payload["tools"] = [{k:v for k,v in t.items() if k not in ("cards","purpose")}
+                            for t in view["tools"]]
+        payload["branch"] = "同一服务的必要启动依赖，选择最符合故障现象的功能"
     if view.get("narrative"):
         payload["description"] = view["narrative"][:1000]
     return [dict(role="system",content=(
@@ -57,6 +63,25 @@ def local(view):
         conn.close()
 
 
+def same_branch(options):
+    """只有共同的父证据和可比较的服务类别，才可以合并重复的工具说明。"""
+    return (len(options)>1 and all(t.get("role") and t.get("parent_evidence") for t in options)
+            and len({t["parent_evidence"] for t in options})==1)
+
+
+def rule_reason(options, support):
+    """只在规则有唯一依据或候选没有可区分信息时确定顺序，不将优先检查当作确诊。"""
+    if len(options)==1:
+        return "single"
+    if len(support)==1:
+        return next(iter(support.values()))
+    # 同一脱敏视图下交换编号不产生新证据。不同次数、上游或功能仍可由模型比较。
+    first = {k:v for k,v in options[0].items() if k!="id"}
+    if first and all({k:v for k,v in t.items() if k!="id"}==first for t in options[1:]):
+        return "indistinguishable"
+    return ""
+
+
 class Selector:
     """单次调查共用一个状态。失败后停止模型请求，不重置探针或重新读取。"""
     def __init__(self, ask, *, narrative="", rank=True):
@@ -94,15 +119,29 @@ class Selector:
         options = children or relevant or failures or focused or tools
         ids = [t["id"] for t in options]
         from service_context import rank_signals
-        baseline = rank_signals(dict(view,tools=options))["tools"][0]["id"] if self.rank else ids[0]
+        ranked = rank_signals(dict(view,tools=options)) if self.rank else dict(tools=options,support={})
+        baseline = ranked["tools"][0]["id"]
+        reason = rule_reason(options,ranked["support"])
+        if (not reason and same_branch(options) and not self.narrative
+                and not signals-{"unit","dependency"} and not view.get("explicit_card")
+                and not ranked["support"] and len({t.get("history_count") for t in options})==1):
+            # 没有新增区分线索时保留脚本首选，不为随机改选支付一次推理。
+            reason = "no_context"
         choice, source = baseline, "rule"
-        if len(ids)>1 and not self.fallback and self.ask:
+        if not reason and not self.fallback and self.ask:
             self.calls += 1
             try:
                 request = dict(view,tools=options)
                 # 只在尚有多个可选项时临时传入，不能进入报告、轨迹或最终推理。
                 if self.narrative:
                     request["narrative"] = self.narrative
+                # 未关联任何可用操作的全文命中可能只匹配了一个词，不让它偏置分支决策。
+                if not view.get("explicit_card"):
+                    active = {key for t in options for key in t.get("cards",())}
+                    if same_branch(options):
+                        active.difference_update(set.intersection(*(set(t.get("cards",())) for t in options)))
+                    request["routes"] = [r for r in view.get("routes",())
+                                         if r["source"]!="user_hint" or r["id"] in active]
                 reply = self.ask(request)
                 if (not isinstance(reply,dict) or set(reply)!={"probe"}
                         or type(reply["probe"]) is not int or reply["probe"] not in ids):
@@ -113,6 +152,8 @@ class Selector:
         chosen = next(t for t in options if t["id"]==choice)
         rule_role = next(t.get("role") for t in options if t["id"]==baseline)
         self.steps.append(dict(choice=choice,source=source,candidates=ids,rule_choice=baseline,rule_role=rule_role,
+                               reason=reason or ("fallback" if self.fallback else "model" if source=="model" else "order"),
+                               remaining=view["remaining"],
                                role=chosen.get("role"),used_description=bool(source=="model" and self.narrative)))
         return {"probe":choice}
 

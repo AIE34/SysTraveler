@@ -13,7 +13,7 @@ GROUPS = (
     ("网络连接", "networkmanager systemd-networkd networking wpa_supplicant", r"断网|网卡|无线网络|获取地址|连不上网"),
     ("文件共享", "smb smbd nmbd nfs-server nfs-kernel-server", r"共享目录|共享文件|文件共享|网络盘|nfs|samba"),
     ("图形登录", "gdm gdm3 sddm lightdm display-manager", r"图形界面|桌面登录|登录界面|进不了桌面"),
-    ("邮件", "postfix dovecot exim4 sendmail", r"邮件|邮箱|收信|发信"),
+    ("邮件", "postfix dovecot exim4 sendmail", r"邮件|邮箱|收信|发信|收件箱|发件箱|退信|收件人|smtp|imap|pop3"),
     ("定时任务", "cron crond atd", r"定时任务|计划任务|定时执行"),
 )
 ROLES = {name:role for role,names,_ in GROUPS for name in names.split()}
@@ -98,6 +98,12 @@ def rank_signals(view):
                   "远程登录":{"ssh","sshd_config"}, "时间同步":{"ntp","clock","clock_jump"},
                   "网络连接":{"dhcp_timeout","unreachable","flap","link","route"}}
     codes = {c for f in view["facts"] if f["status"] in ("risk","clue") for c in f["codes"]}
-    def priority(t):
-        return not (t.get("matches_symptom") or codes.intersection(categories.get(t.get("role"),())))
-    return dict(view,tools=sorted(view["tools"],key=priority))
+    support = {}
+    for tool in view["tools"]:
+        matches = categories.get(tool.get("role"),())
+        if codes.intersection(matches):
+            support[tool["id"]] = "signal"
+        elif tool.get("matches_symptom"):
+            support[tool["id"]] = "symptom"
+    ordered = sorted(view["tools"],key=lambda t:t["id"] not in support)
+    return dict(view,tools=ordered,support=support)

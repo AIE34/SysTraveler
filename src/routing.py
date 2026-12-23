@@ -37,12 +37,13 @@ def interview(report, text=None, *, guided=False, conversation=None):
         cards = suggest(report,query) if query else []
         # 当服务类别与本轮告警相符时，避免短语的弱命中把数据库等带到无关配置卡。
         if roles:
-            observed = {role(row.get("device")) for row in report.get("history",[])}
-            observed.update(role(row.get("unit")) for row in (report.get("check") or report).get("unit_details",[]))
+            from investigation import safe_unit
+            observed = {role(row["device"]) for row in report.get("history",[]) if safe_unit(row.get("device"))}
+            observed.update(role(row.get("unit")) for row in (report.get("check") or report).get("unit_details",[]) if safe_unit(row.get("unit")))
             direct = {"远程登录":"network.ssh", "时间同步":"clock.sync",
                       "域名解析":"network.dns", "定时任务":"service.timer"}
             preferred = [direct[r] for r in roles if r in direct]
-            if not cards or observed.intersection(roles):
+            if not cards or observed.intersection(roles) or (None in observed and not preferred):
                 preferred.append("service.failed")
             index = {c.key:c for c in eligible(**scope(report))}
             if preferred and (not cards or not cards[0].key.startswith("service.")):

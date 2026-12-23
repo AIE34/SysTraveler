@@ -6,7 +6,34 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from semantic_gain import transfer
+from semantic_gain import fixture, transfer
+
+
+def variants():
+    """选路代码冻结后追加的服务组合和口语改写，不更改取证上限和评分。"""
+    groups = (
+        (("postfix","redis-server","nfs-server"),(
+            "收到的都能看，但点发送后一直留在发件箱里。",
+            "大家的会话都保不住，应用报缓存连接被拒，重登一下又掉。",
+            "大家同用的目录一进就卡，存到自己主目录就没事。")),
+        (("ntpd","sddm","sshd"),(
+            "网页说凭据过期，我一看机器竟然显示明年，手动改回就好了。",
+            "按组合键切到黑屏能打命令，切回去输完口令又让选用户。",
+            "在机房键盘上能操作，在家拿证书连过去连提示符都看不到。")),
+        (("podman","crond","cups"),(
+            "镜像列表还在，但一运行就报创建命名空间失败。",
+            "平时半夜会自动清理，最近只能早上自己手动执行。",
+            "想要纸质单据，右下角显示前面还有二十份没出来。")),
+        (("systemd-networkd","dnsmasq","caddy"),(
+            "重插网线后一直等不到自动分配的地址，自己填完就可以用。",
+            "用数字访问没问题，改回平常的名字就提示找不到主机。",
+            "内网直连应用端口正常，从统一入口进每个页面都是坏网关。")),
+    )
+    for i,(names,texts) in enumerate(groups):
+        for j,text in enumerate(texts):
+            files,target = fixture(names,j,7310+i,True,"systemd[1]: stale.service: Failed with result exit-code.")
+            yield "variants",files,text,target
+
 
 
 def measure(binary,mode,case):
@@ -36,6 +63,8 @@ def measure(binary,mode,case):
         state = ("fallback" if result["fallback"] else "invalid" if result["status"]!="ok"
                  else "unknown" if not found else "hit" if found==target else "wrong")
         return dict(group=mode,state=state,located=found==target,probes=len(trace),
+                    steps=[{k:s.get(k) for k in ("choice","rule_choice","remaining","reason","role","rule_role","source","candidates")}
+                           for s in result["decisions"]],
                     calls=result["rounds"],changed=any(s["source"]=="model" and s["choice"]!=s["rule_choice"]
                                                        for s in result["decisions"]))
 
@@ -44,7 +73,8 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
     parser.add_argument("mode",choices=["rules","local","masked","cloud"])
+    parser.add_argument("--variants",action="store_true")
     args = parser.parse_args()
     with ThreadPoolExecutor(max_workers=3 if args.mode in ("cloud","masked") else 1) as pool:
-        for result in pool.map(lambda case:measure(args.binary,args.mode,case),transfer()):
+        for result in pool.map(lambda case:measure(args.binary,args.mode,case),variants() if args.variants else transfer()):
             print(json.dumps(result),flush=True)

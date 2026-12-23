@@ -6,8 +6,9 @@ import os
 import subprocess
 import sys
 
+from urllib.parse import urlsplit
 from kb.repair import lookup
-from preferences import load, key_for
+from preferences import DEFAULT as PREF_DEFAULT, is_https_endpoint, llm_endpoint, llm_key_for, load
 from remedies import INDEX
 
 MODEL = "qwen-plus"
@@ -114,27 +115,39 @@ def messages(data):
 
 
 def request(data):
-    """只向百炼北京区发出非流式请求。自定义向量接口的密钥不得复用。"""
+    """向已配置的云端语言模型接口发出非流式请求。密钥严格绑定接口。"""
     return _complete(data, messages)
 
 
-def _complete(data, formatter):
-    """仅内部受控提示调用。不同盲测策略沿用相同模型、超时与输出格式。"""
-    cfg = load()
-    key = key_for(cfg) if not cfg["url"] else os.getenv("DASHSCOPE_API_KEY")
+def probe_llm(cfg=None):
+    """发送一条最小示例请求验证云端语言模型接口与密钥是否可用。"""
+    merged = {**PREF_DEFAULT, **(load() if cfg is None else cfg)}
+    return _complete({}, lambda _: [dict(role="user", content='请只返回 JSON {"ok":true}')], cfg=merged)
+
+
+def _complete(data, formatter, *, cfg=None):
+    """仅内部受控提示调用。按用户配置选择 OpenAI 兼容 HTTPS 接口与模型。"""
+    merged = {**PREF_DEFAULT, **(load() if cfg is None else cfg)}
+    if merged["llm_url"] and not is_https_endpoint(merged["llm_url"], "/chat/completions"):
+        raise ValueError("语言模型接口地址无效")
+    key = llm_key_for(merged)
     if not key:
-        raise ValueError("未配置百炼密钥")
-    payload = dict(model=MODEL, temperature=0, enable_thinking=False, max_tokens=1500,
+        raise ValueError("未配置语言模型密钥")
+    endpoint_url, model_name, is_bailian = llm_endpoint(merged)
+    url = urlsplit(endpoint_url)
+    payload = dict(model=model_name, temperature=0, max_tokens=1500,
                    response_format={"type":"json_object"},
                    messages=formatter(data))
-    conn = http.client.HTTPSConnection("dashscope.aliyuncs.com", timeout=35)
+    if is_bailian:
+        payload["enable_thinking"] = False
+    conn = http.client.HTTPSConnection(url.hostname, port=url.port, timeout=35)
     try:
-        conn.request("POST", "/compatible-mode/v1/chat/completions",
+        conn.request("POST", url.path,
                      body=json.dumps(payload).encode(),
                      headers={"Authorization":"Bearer " + key, "Content-Type":"application/json"})
         response = conn.getresponse()
         if response.status != 200:
-            raise RuntimeError(f"百炼 HTTP {response.status}")
+            raise RuntimeError(f"语言模型 HTTP {response.status}")
         answer = json.loads(response.read(131072))["choices"][0]
         if answer["finish_reason"] != "stop":
             raise ValueError("模型输出不完整")
@@ -328,19 +341,19 @@ def display(result, guided=False):
         print("  本轮没有可自动执行的修复。")
 
 
-def interactive(report, target, guided=False, reader=None):
+def interactive(report, target, guided=False, reader=None, backend="cloud"):
     """普通用户进程访问模型，提权边界只传目标令牌和受限的 Skill ID。"""
     from simulation import identity
     import labdisk
     from routing import interview
     conversation = []
     report = interview(report,guided=guided,conversation=conversation)
-    share = bool(conversation) and input(
-        "  允许百炼读取这次描述和补答原文来选择检查项吗？含隐私请勿允许。 [1] 允许  [回车] 不发送 > "
+    share = backend=="cloud" and bool(conversation) and input(
+        "  允许联网模型读取这次描述和补答原文来选择检查项吗？含隐私请勿允许。 [1] 允许  [回车] 不发送 > "
     ).strip()=="1"
-    print("  正在通过百炼分析整机证据…", flush=True)
+    print("  正在通过联网模型分析整机证据…" if backend=="cloud" else "  正在用本机模型和本地资料检查…", flush=True)
     from dispatch import investigate
-    result = investigate(report,reader,progress=not guided,narrative="".join(conversation),share=share,interactive=True)
+    result = investigate(report,reader,backend=backend,progress=not guided,narrative="".join(conversation),share=share,interactive=True)
     display(result, guided)
     if result["status"]!="ok" and not result["probes"] and report.get("spoken_card"):
         # 未取证时才提供独立本地入口，不能在超时或已执行后自动重开预算。
@@ -371,7 +384,10 @@ def as_caller(data):
 def worker():
     try:
         data = json.load(sys.stdin)
-        from dispatch import messages as router_messages
+        from dispatch import messages as router_messages, local
+        if data.pop("local_only",False):
+            print(json.dumps(local(data)))
+            return 0
         print(json.dumps(_complete(data,router_messages) if data.pop("route_only",False) else request(data)))
         return 0
     except Exception:
@@ -404,7 +420,7 @@ def batch(folder, rows, root, access, kernel, recheck, skills, mode, guided=Fals
     if input("  [1] 确认整套修复   [0] 取消 > ").strip() != "1":
         audit(folder, "joint-cancelled", plan, plan)
         return []
-    audit(folder, "joint-approved", plan, plan, steps=skills, model=MODEL)
+    audit(folder, "joint-approved", plan, plan, steps=skills, model=llm_endpoint()[1])
     completed = []
     try:
         for item,skill in zip(items, skills):
@@ -464,7 +480,12 @@ def workspace_plan(work, disk, rows, root):
     read_unit.probe = extra
     # 工作区只在复核布局后读取副本，传给模型子进程的仍是脱敏摘要。
     from dispatch import investigate
-    result = investigate(report,read_unit,transport=as_caller,progress=True)
+    import profiles
+    backend = profiles.active or "rules"
+    if backend=="rules":
+        return
+    send = as_caller if backend=="cloud" else lambda data:as_caller(dict(data,local_only=True))
+    result = investigate(report,read_unit,transport=send,backend=backend,progress=True,interactive=True)
     display(result)
     if result["skills"]:
         return batch(work, rows, root, lambda write: mounted(disk, root, write), kernel,

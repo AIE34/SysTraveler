@@ -125,7 +125,7 @@ def static_report(disk, rows, root):
 
 def scan(disk, rows, root):
     from knowledge import enrich
-    report = enrich(static_report(disk, rows, root))
+    report = enrich(static_report(disk, rows, root),False)
     for option in report["knowledge"].get("options", [])[:2]:
         print("  副本静态候选 ·", option["title"], "·", option["confidence"])
     print("  " + report["assessment"])
@@ -308,7 +308,9 @@ def workspace_menu(work, row, binding, token, select_item):
             if not fresh:
                 print("  [7] 覆盖原盘   [8] 仅应用修复")
             print("  [9] 数据迁移   [10] 系统重装")
-            print("  [11] 保存当前副本   [12] AI 联合诊断（百炼）")
+            import profiles
+            assisted = profiles.active in ("local","cloud")
+            print("  [11] 保存当前副本" + ("   [12] 联合诊断 · "+profiles.LABELS[profiles.active] if assisted else ""))
             print("  [0] 返回   [Q] 退出")
             key = input("  traveler > ").strip().lower()
             print()
@@ -332,9 +334,9 @@ def workspace_menu(work, row, binding, token, select_item):
                         saved.copy_system(work, dest)
                         print("  已保存 ·", name)
                     continue
-                if key == "12":
+                if key == "12" and assisted:
                     from agent import workspace_plan
-                    if input("  [1] 授权只读补查并发送脱敏证据与内置卡片到百炼（最多 6 轮，可能计费）   [0] 返回 > ").strip() == "1":
+                    if profiles.active=="local" or input("  [1] 使用本地检索并发送脱敏证据到联网模型   [0] 返回 > ").strip() == "1":
                         session.close()
                         session = None
                         workspace_plan(work, disk, rows, root)

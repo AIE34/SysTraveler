@@ -4,6 +4,12 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [启动故障复现](../doc/plan.md)
 
+## v2.2.0 运行方式与修复验证
+
+[功能、性能和适用范围对比](../doc/evaluation.md)记录本轮环境和结果。[启动分流测试](test_profiles.py)覆盖推荐优先级、自定义接口、无效模型响应与会话隔离。交互返回和拒绝授权见 [test_state.py](test_state.py)。
+
+在 openEuler 运行 `python3 -I tests/compare_cli.py /usr/local/bin/syst`，用临时目录对比 findmnt、脚本和默认本地检索路径。无需登录云端。下文保留各历史版本当时的命令、菜单和测量结果。
+
 ## v2.1.11 分支追问
 
 在 openEuler 救援机的临时目录复测 v2.1.10 的两例漏检。两题都先读公共上游，再从三条依赖中选一条。选错后沿单一依赖连续读到第 4 份文件，剩下 1 次不足以读完另一条三节点链。

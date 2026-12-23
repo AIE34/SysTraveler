@@ -94,6 +94,47 @@ class SettingsTests(unittest.TestCase):
             self.assertNotIn("dimensions", body)
             self.assertNotIn("example", str(body))
 
+    def test_llm_provider_validation_and_secret_isolation(self):
+        import agent
+        for bad in ("http://api.deepseek.com/chat/completions", "https://api.deepseek.com/v1/embeddings",
+                    "https://k@api.deepseek.com/chat/completions"):
+            with self.assertRaises(ValueError):
+                prefs.save(dict(self.cfg, llm_url=bad))
+        for bad_local in ("https://127.0.0.1:8080/v1/chat/completions",
+                          "http://192.168.1.10:8080/v1/chat/completions",
+                          "http://127.0.0.1:8080/wrong"):
+            with self.assertRaises(ValueError):
+                prefs.save(dict(self.cfg, local_url=bad_local))
+        with self.assertRaises(ValueError):
+            prefs.save(dict(self.cfg, local_embed_url="http://example.org/v1/embeddings"))
+        custom = dict(self.cfg, llm_url="https://api.deepseek.com/chat/completions",
+                      llm_model="deepseek-chat", llm_key="ds-key", url="", key="embed-key")
+        prefs.save(custom)
+        with patch("http.client.HTTPSConnection") as factory:
+            conn = factory.return_value
+            resp = conn.getresponse.return_value
+            resp.status = 200
+            resp.read.return_value = b'{"choices":[{"finish_reason":"stop","message":{"content":"{\\"ok\\":true}"}}]}'
+            self.assertEqual(agent.probe_llm(custom), {"ok": True})
+            factory.assert_called_once_with("api.deepseek.com", port=None, timeout=35)
+            body = json.loads(conn.request.call_args.kwargs["body"])
+            self.assertEqual(body["model"], "deepseek-chat")
+            self.assertNotIn("enable_thinking", body)
+        with patch.dict(os.environ, DASHSCOPE_API_KEY="env-bailian", clear=True):
+            self.assertEqual(prefs.llm_key_for(dict(custom, llm_key="")), "")
+
+    def test_local_loopback_embedding(self):
+        local_cfg = dict(self.cfg, local_embed_url="http://127.0.0.1:8081/v1/embeddings",
+                         local_embed_model="bge-m3", local_embed_dim=2, key="")
+        prefs.save(local_cfg)
+        with patch("http.client.HTTPConnection") as factory:
+            conn = factory.return_value
+            resp = conn.getresponse.return_value
+            resp.status = 200
+            resp.read.return_value = b'{"data":[{"index":0,"embedding":[3,4]}]}'
+            self.assertEqual(embedding.probe_local(local_cfg), [(0.6, 0.8)])
+            factory.assert_called_once_with("127.0.0.1", port=8081, timeout=10)
+
 
 class NetworkTests(unittest.TestCase):
     def test_wifi_and_active_link(self):

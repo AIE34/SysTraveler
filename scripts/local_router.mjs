@@ -6,6 +6,11 @@ const model = await llama.loadModel({modelPath:process.argv[2]});
 const context = await model.createContext({contextSize:8192});
 let busy = false;
 const server = http.createServer(async(req,res)=>{
+    if(req.method==="GET" && req.url==="/v1/models" && !req.headers.origin) {
+        res.setHeader("Content-Type","application/json");
+        res.end(JSON.stringify({data:[{id:process.env.SYST_LOCAL_MODEL || "local"}]}));
+        return;
+    }
     if(req.method!=="POST" || req.url!=="/v1/chat/completions" || req.headers.origin) {
         res.writeHead(404).end();
         return;

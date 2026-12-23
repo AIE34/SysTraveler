@@ -368,6 +368,7 @@ def sample(row=None, disk=None, token=None, feed=None):
 
 
 def simulate(row, select_item):
+    import profiles
     print("  模拟启动 ·", ascii(row["disk"]))
     if input("  [1] 进入   [0] 返回 > ").strip().lower() not in ("1", "y"):
         return "0"
@@ -376,7 +377,7 @@ def simulate(row, select_item):
         code = launch(token, select_item)
     else:
         code = subprocess.call(["/usr/bin/sudo", "--", "/usr/local/bin/syst",
-                                "--virtual-session", token])
+                                "--virtual-session", token,"--session-profile", profiles.active or "rules"])
     if code not in (0, 10):
         print("  虚拟启动未完成，请检查授权、设备占用和已安装的 syst 版本。")
     return "q" if code == 10 else "0"

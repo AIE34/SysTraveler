@@ -4,6 +4,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -53,7 +54,7 @@ def network():
     return {"up": interfaces, "default_routes": sorted(set(routes)), "internet": "untested"}
 
 
-def check_tls(host):
+def check_tls(host,port=443):
     """对指定主机进行一次 TLS 握手，结果仅代表此目标的连通情况。"""
     import socket
     import ssl
@@ -61,7 +62,7 @@ def check_tls(host):
         raise ValueError("请输入主机名，不含协议、路径和端口")
     try:
         context = ssl.create_default_context()
-        with socket.create_connection((host, 443), timeout=4) as sock:
+        with socket.create_connection((host, port), timeout=4) as sock:
             with context.wrap_socket(sock, server_hostname=host):
                 return host + " · TLS 握手成功"
     except OSError as exc:
@@ -82,20 +83,57 @@ def windows_graphics():
             for card in json.loads(result.stdout)]
 
 
+def nvidia_vram():
+    """仅在存在 NVIDIA 设备且驱动已提供工具时读取只读显存信息。"""
+    exe = shutil.which("nvidia-smi")
+    if not exe or os.name == "nt":
+        return []
+    try:
+        result = subprocess.run(
+            [exe, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=3, check=True,
+        )
+        rows = []
+        for line in result.stdout.splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) == 3 and parts[1].isdecimal():
+                rows.append({"name": parts[0], "vram_mib": int(parts[1]), "driver": parts[2]})
+        return rows
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
 def graphics():
     """区分当前系统可见的显示设备与实际驱动，虚拟显卡不能代表宿主机算力。"""
     devices = []
+    has_nvidia = False
     for dev in sorted(Path("/sys/bus/pci/devices").glob("*")):
         if not read(dev / "class").startswith("0x03"):
             continue
         vendor = read(dev / "vendor")
         brand = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel",
                  "0x15ad": "VMware"}.get(vendor, vendor)
+        if vendor == "0x10de":
+            has_nvidia = True
         driver = dev / "driver"
         device = read(dev / "device")
         name = "VMware SVGA II（虚拟显卡）" if (vendor, device) == ("0x15ad", "0x0405") else ""
-        devices.append({"vendor": brand, "device": device, "name": name,
-                        "driver": driver.resolve().name if driver.exists() else ""})
+        item = {"vendor": brand, "device": device, "name": name,
+                "driver": driver.resolve().name if driver.exists() else "",
+                "virtual": (vendor, device) == ("0x15ad", "0x0405")}
+        vram = read(dev / "mem_info_vram_total")
+        if vram.isdecimal() and int(vram) > 0:
+            item["vram_mib"] = int(vram) // (1024 * 1024)
+        devices.append(item)
+    if has_nvidia:
+        nv_rows = nvidia_vram()
+        nv_idx = 0
+        for item in devices:
+            if item["vendor"] == "NVIDIA" and nv_idx < len(nv_rows):
+                item["name"] = nv_rows[nv_idx]["name"]
+                item["vram_mib"] = nv_rows[nv_idx]["vram_mib"]
+                item["driver"] = item["driver"] or nv_rows[nv_idx]["driver"]
+                nv_idx += 1
     return devices
 
 

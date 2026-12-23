@@ -2,13 +2,15 @@
 
 在可信 Ubuntu 24.04 云镜像的独立副本上，只改变 `/boot` 的 UUID。错误组应出现挂载依赖失败，修复组需同时出现串口登录提示和正确的实际挂载。
 
+[演示视频](demo.mp4)摘录本次独立副本的实际输出，省略等待时间。视频从已校验的镜像副本开始，不包含故障状态的试启动。下面给出从只读克隆开始的完整复现步骤。
+
 ## 准备与注入
 
 在 x86_64 openEuler 实验机安装本版 syst、util-linux、QEMU 和 qemu-img。使用带独立 ext4 启动分区、原始 `LABEL=BOOT` 配置及串口输出的 GPT 测试盘。救援根分区预留整盘容量加 4 GiB。以下准备命令从仓库根目录执行，先核实盘符。
 
 ```sh
 syst scan
-sudo python3 -I tests/repair_lab.py demo --clone /dev/sda1
+sudo python3 -I tests/repair_lab.py demo --clone "${ROOT_DEVICE:?请先核对并设置目标根分区设备路径}"
 sudo python3 -I tests/repair_lab.py demo --inject
 sudo python3 -I tests/repair_lab.py demo --boot
 ```

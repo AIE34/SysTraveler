@@ -25,7 +25,9 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.11"
+import profiles
+
+VERSION = "2.2.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -745,12 +747,8 @@ def candidate_page(report, row=None):
     """直接查看当前诊断结果。关闭自动检索时仍允许单次查询。"""
     knowledge = report.get("knowledge", {})
     if knowledge.get("status") in (None, "disabled", "unavailable"):
-        from knowledge import enrich
-        choice = select_item("单次查询", [("本地检索", "local"),
-                                       ("在线检索 · 发送内置案例和标题，按量计费", "online")])
-        if not choice:
-            return
-        knowledge = enrich(report, choice == "online")["knowledge"]
+        field("故障候选","本轮知识检索不可用，请复查或返回设置。")
+        return
     if knowledge.get("backend") == "bm25-fallback":
         field("检索", "在线向量不可用，已使用本地全文检索")
     options = knowledge.get("options", [])
@@ -830,8 +828,11 @@ def results(row, mode):
             while True:
                 extra = "   [2] 深入探测   [3] 修复故障" if sys.platform == "linux" else ""
                 print(f"  [1] 复查{extra}")
-                print("  [4] 详情   [5] 故障候选   [6] 证据与时间线")
-                print("  [7] AI 联合诊断（百炼）   [8] 描述问题并本地排查   [9] 本地模型选路   [0] 返回   [Q] 退出")
+                print("  [4] 详情   [5] 证据与时间线")
+                assisted = profiles.active in ("cloud","local")
+                if assisted:
+                    print("  [6] 故障候选   [7] 联合诊断 · " + profiles.LABELS[profiles.active])
+                print("  [0] 返回   [Q] 退出")
                 key = input("  traveler > ").strip().lower()
                 print()
                 if key in ("0", "q"):
@@ -839,31 +840,14 @@ def results(row, mode):
                 if key in ("1", ""):
                     break
                 try:
-                    if key=="9":
-                        from dispatch import investigate
-                        from routing import interview
-                        from agent import display
-                        from knowledge import enrich
-                        conversation = []
-                        selected = interview(enrich(result,False),conversation=conversation)
-                        display(investigate(selected,unit_reader(row,result),backend="local",progress=True,interactive=True,narrative="".join(conversation)))
-                    elif key == "8":
-                        from routing import interview,local_plan,show_plan
-                        if result["knowledge"]["status"] in ("disabled","unavailable"):
-                            print("  请先启用本地知识库并重新检查。")
-                            continue
-                        selected = interview(result)
-                        if selected.get("spoken_card"):
-                            show_plan(local_plan(selected,unit_reader(row,result)))
-                    elif key == "7":
+                    if key=="7" and assisted:
                         from agent import interactive as joint
-                        if input("  [1] 授权只读补查并向百炼发送脱敏证据和内置卡片（最多 6 轮，可能计费）   [0] 取消 > ").strip() == "1":
-                            if joint(result, row, reader=unit_reader(row, result)) == 0:
-                                break
-                    elif key == "6":
-                        show_overview(result["knowledge"])
-                    elif key == "5":
+                        if joint(result,row,reader=unit_reader(row,result),backend=profiles.active)==0:
+                            break
+                    elif key=="6" and assisted:
                         candidate_page(result,row)
+                    elif key=="5":
+                        show_overview(result["knowledge"])
                     elif key == "4":
                         if live:
                             show_window(result)
@@ -907,7 +891,9 @@ def detection(row):
         if key in ("0", "q"):
             return key
         if key == "5":
-            tools = [("主机信息", "9"), ("知识库", "10")]
+            tools = [("主机信息", "9")]
+            if profiles.active!="rules":
+                tools.append(("知识库","10"))
             if available:
                 tools += [("救援报告", "8"), ("数据迁移", "5"),
                           ("系统重装", "6"), ("故障实验", "7")]
@@ -960,32 +946,18 @@ def user_check(row):
             diagnosis = report
     else:
         diagnosis = report = latest_static(target)
-    from preferences import load
-    enriched = enrich(diagnosis)
-    if load()["joint"]:
+    if profiles.active in ("cloud","local"):
         from agent import interactive as joint
-        if joint(enriched, target, guided=True, reader=unit_reader(target, enriched)) == 0:
-            return summary(latest_static(target))
-        return summary(report)
-    knowledge = enriched["knowledge"]
-    if knowledge.get("status") not in ("disabled","unavailable"):
-        from routing import interview,local_plan
-        selected = interview(enriched,guided=True)
-        if selected.get("spoken_card"):
-            plan = local_plan(selected,unit_reader(target,enriched))
-            from casebook import CARDS
-            codes = {code for p in plan["probes"] if p["scope"]!="history" for code in p["codes"]}
-            matches = [c.title for c in CARDS if c.key in {r["id"] for r in plan["routes"]}
-                       and codes.intersection(c.signals)]
-            if matches:
-                print("  补查发现可能的问题 · "+"、".join(matches[:2]))
-            else:
-                print("  暂时没有足够的信息确认这个问题。")
-    cases = knowledge["cases"]
-    if knowledge.get("backend") == "bm25-fallback":
-        print("  在线查询失败，已使用本地资料。")
-    for option in knowledge.get("options", [])[:2]:
-        print("  可能原因 · " + clean(option["title"]) + " · 置信度 " + option["confidence"])
+        enriched = enrich(diagnosis)
+        if enriched["knowledge"].get("backend")=="bm25-fallback":
+            print("  在线检索失败，已改用本地资料。")
+        if enriched["knowledge"].get("status")!="unavailable":
+            attempt = joint(enriched,target,guided=True,reader=unit_reader(target,enriched),
+                          backend=profiles.active)
+            if attempt is not None:
+                return summary(latest_static(target))
+        else:
+            print("  知识库暂不可用，继续使用脚本检查。")
     if not current and "device" in target and (report.get("config_faults") or any(
             item.get("mount") == "/boot" and item.get("status") == "risk"
             for item in report.get("mount_checks", []))):
@@ -993,14 +965,15 @@ def user_check(row):
         from labdisk import main as lab_main
         if lab_main(["guided", identity(target)]) == 0:
             return ""
-    message = summary(report)
-    return message + ("\n  " + cases[0]["plain"] if cases else "")
+    return summary(report)
 
 
 def page(title, *, brand=False):
     width = min(68, max(24, shutil.get_terminal_size().columns - 5))
     name = paint(">_", "36") + " SysTraveler · 系统旅人" if brand else paint("系统旅人", "36")
     print("\n  " + name + "   /   " + paint(title, "37"))
+    if profiles.active:
+        print("  运行方式 · " + profiles.LABELS[profiles.active])
     print("  " + paint("─" * width, "36"))
 
 
@@ -1038,23 +1011,82 @@ def user_mode():
             return "q"
 
 
+def _current_mode_summary(cfg):
+    mode = profiles.configured_mode(cfg)
+    if mode == "rules":
+        return "脚本模式（AI 已关闭）"
+    if mode == "local":
+        return f"本地 RAG + 小模型 · {cfg['local_model']}"
+    from preferences import LLM_PRESETS, provider_label
+    return f"联网 RAG + 商业模型 · {provider_label(cfg['llm_url'], LLM_PRESETS)} / {cfg['llm_model']}"
+
+
+def _enter_session(search, target_ui):
+    """按系统设置解析本次运行方式。服务未就绪或拒绝联网时可本次回退脚本或前往设置。"""
+    from preferences import configure, load
+    cfg = load()
+    mode = profiles.configured_mode(cfg)
+    if mode == "local":
+        ready = profiles.local_ready(cfg) and profiles.verify("local", cfg=cfg)
+        if not ready:
+            print(f"  本地模型服务未就绪（{cfg['local_url']}）。")
+            choice = input("  [1] 本次改用脚本模式继续   [2] 打开系统设置   [0] 返回 > ").strip()
+            if choice == "2":
+                configure(select_item)
+                return "back"
+            if choice != "1":
+                return "back"
+            mode = "rules"
+    elif mode == "cloud":
+        _, lock, _ = profiles.inspect(local_host())
+        if lock["cloud"]:
+            print("  " + lock["cloud"])
+            choice = input("  [1] 本次改用脚本模式继续   [2] 打开系统设置   [0] 返回 > ").strip()
+            if choice == "2":
+                configure(select_item)
+                return "back"
+            if choice != "1":
+                return "back"
+            mode = "rules"
+        else:
+            print("  将向所选向量和语言模型服务发送内置知识与脱敏观测，可能计费。口述原文另行确认。")
+            choice = input("  [1] 本次允许联网   [2] 本次改用脚本模式   [0] 返回 > ").strip()
+            if choice == "2":
+                mode = "rules"
+            elif choice != "1":
+                return "back"
+            elif not profiles.verify("cloud", cfg=cfg):
+                if input("  [1] 本次改用脚本模式继续   [0] 返回 > ").strip() != "1":
+                    return "back"
+                mode = "rules"
+    with profiles.session(mode):
+        return user_mode() if target_ui == "user" else expert_menu(search)
+
+
 def start_menu(search):
+    """主界面固定为用户模式、专业模式与系统设置；硬件检测和 AI 配置均在系统设置内完成。"""
+    from preferences import configure, load
     while True:
-        page("选择模式", brand=True)
-        print("  [1]  用户模式       系统检查与修复")
-        print("  [2]  专业模式       诊断与实验")
-        print("  [3]  系统设置       网络与知识检索")
-        key = input("\n  [0]  退出\n  > ").strip().lower()
+        cfg = load()
+        page("主菜单   v" + VERSION, brand=True)
+        print("  当前方式 · " + _current_mode_summary(cfg))
+        print("  [1] 用户模式   查看问题并确认修复")
+        print("  [2] 专业模式   查看证据、选择工具和管理副本")
+        print("  [3] 系统设置   硬件检测、AI 与模型配置、网络、下载依赖、知识库")
+        print("  [0] 退出")
+        key = input("\n  traveler > ").strip().lower()
         print()
         if key in ("0", "q"):
             return 0
         if key == "3":
-            from preferences import configure
             configure(select_item)
-        if key == "1" and user_mode() == "q":
-            return 0
-        if key == "2" and expert_menu(search) != "back":
-            return 0
+            continue
+        if key == "1":
+            if _enter_session(search, "user") == "q":
+                return 0
+        elif key == "2":
+            if _enter_session(search, "expert") != "back":
+                return 0
 
 
 def expert_menu(search):
@@ -1203,6 +1235,7 @@ def main():
     parser.add_argument("--target", metavar="PATH", help="直接定位系统根目录、设备或虚拟机文件")
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--virtual-session", help=argparse.SUPPRESS)
+    parser.add_argument("--session-profile",choices=tuple(profiles.LABELS),help=argparse.SUPPRESS)
     focus = parser.add_mutually_exclusive_group()
     focus.add_argument("--unit", help="本机或离线 systemd 单元全名")
     focus.add_argument("--pid", type=int, help="本机专项诊断的进程号")
@@ -1248,7 +1281,8 @@ def main():
         return 0
     if args.virtual_session is not None:
         from simulation import launch
-        return launch(args.virtual_session, select_item)
+        with profiles.session(args.session_profile or "rules"):
+            return launch(args.virtual_session, select_item)
     if args.page != "observe" and (args.duration is not None or args.interval is not None):
         parser.error("采样参数仅用于 observe")
     if args.page == "check":
@@ -1327,8 +1361,6 @@ def main():
     if not args.page and not args.json and not args.target and sys.stdin.isatty():
         from service import ensure_started
         ensure_started()
-        from net_menu import offer_network
-        offer_network(select_item)
         return start_menu(args.search)
     result = {"version": VERSION, "read_only": True}
     if args.target:

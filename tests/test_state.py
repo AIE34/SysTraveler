@@ -183,8 +183,31 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(output.getvalue().count("fstab 第 2 行"), 2)
             enter.assert_called_once_with(self.other)
 
+    def test_preflight_refresh_denial_and_back(self):
+        import profiles
+        from preferences import DEFAULT
+        cloud_cfg = dict(DEFAULT, ai_enabled=True, ai_deploy="cloud", llm_key="k", key="k")
+        ready = ([], dict.fromkeys(profiles.LABELS, ""), "cloud")
+        with (patch("preferences.load", return_value=cloud_cfg),
+              patch("preferences.configure") as configure,
+              patch("profiles.inspect", return_value=ready),
+              patch.object(cli, "local_host", return_value={}),
+              patch("profiles.verify", return_value=True) as verify,
+              patch.object(cli, "expert_menu", return_value="back") as expert,
+              patch.object(cli, "user_mode", return_value="q") as user,
+              patch("builtins.input", side_effect=["3", "2", "0", "2", "2", "2", "1", "1", "1"]),
+              patch("sys.stdout")):
+            self.assertEqual(cli.start_menu(None), 0)
+            configure.assert_called_once()
+            self.assertEqual(verify.call_count, 2)
+            self.assertEqual(expert.call_count, 2)
+            user.assert_called_once()
+            self.assertIsNone(profiles.active)
+
     def test_start_modes(self):
-        with (patch.object(cli, "expert_menu", return_value="back") as expert,
+        from preferences import DEFAULT
+        with (patch("preferences.load", return_value=dict(DEFAULT, ai_enabled=False)),
+              patch.object(cli, "expert_menu", return_value="back") as expert,
               patch.object(cli, "user_mode", return_value="q") as simple,
               patch("builtins.input", side_effect=["2", "1"]), patch("sys.stdout")):
             self.assertEqual(cli.start_menu(None), 0)

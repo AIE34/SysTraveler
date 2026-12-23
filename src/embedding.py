@@ -38,23 +38,29 @@ def normalize(values):
 
 def request(batch, host, timeout):
     cfg = profile()
-    key = preferences.key_for(cfg)
-    if not key:
+    local_http = host.startswith("http://") and preferences.is_loopback_http(host, "/embeddings")
+    key = "" if local_http else preferences.key_for(cfg)
+    if not local_http and not key:
         raise RuntimeError("missing key")
-    url = urlsplit(host if host.startswith("https://") else "https://" + host + "/compatible-mode/v1/embeddings")
-    conn = http.client.HTTPSConnection(url.hostname, port=url.port, timeout=timeout)
+    url = urlsplit(host if host.startswith(("https://", "http://")) else "https://" + host + "/compatible-mode/v1/embeddings")
+    if local_http:
+        conn = http.client.HTTPConnection(url.hostname, port=url.port or 80, timeout=timeout)
+    else:
+        conn = http.client.HTTPSConnection(url.hostname, port=url.port, timeout=timeout)
     try:
         payload = dict(model=cfg["model"], input=batch, encoding_format="float")
-        if not cfg["url"]:
+        if not cfg["url"] and not local_http:
             payload["dimensions"] = cfg["dim"]
         body = json.dumps(payload)
-        conn.request("POST", url.path, body=body,
-                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = "Bearer " + key
+        conn.request("POST", url.path, body=body, headers=headers)
         response = conn.getresponse()
         if response.status != 200:
             raise RuntimeError("HTTP " + str(response.status))
         data = json.loads(response.read(2_000_000))
-        if not cfg["url"] and data.get("model", cfg["model"]) != cfg["model"]:
+        if not cfg["url"] and not local_http and data.get("model", cfg["model"]) != cfg["model"]:
             raise ValueError("model mismatch")
         rows = sorted(data["data"], key=lambda row: row["index"])
         if [r["index"] for r in rows] != list(range(len(batch))):
@@ -150,6 +156,37 @@ def probe():
     token = _active.set(preferences.load())
     try:
         return request(["Linux disk space"], endpoint(), 10)
+    finally:
+        _active.reset(token)
+
+
+def probe_local(cfg=None):
+    merged = {**preferences.DEFAULT, **(preferences.load() if cfg is None else cfg)}
+    if not preferences.is_loopback_http(merged["local_embed_url"], "/embeddings"):
+        raise ValueError("本地向量接口无效")
+    local_cfg = dict(merged, url=merged["local_embed_url"],
+                     model=merged["local_embed_model"] or "local-embed",
+                     dim=merged["local_embed_dim"], key="")
+    token = _active.set(local_cfg)
+    try:
+        return request(["Linux disk space"], local_cfg["url"], 10)
+    finally:
+        _active.reset(token)
+
+
+def similarity_local(query, texts, cfg=None):
+    """仅向回环地址请求本地向量服务，复用独立于云端的缓存命名空间。"""
+    merged = {**preferences.DEFAULT, **(preferences.load() if cfg is None else cfg)}
+    if not preferences.is_loopback_http(merged["local_embed_url"], "/embeddings"):
+        raise ValueError("本地向量接口无效")
+    local_cfg = dict(merged, url=merged["local_embed_url"],
+                     model=merged["local_embed_model"] or "local-embed",
+                     dim=merged["local_embed_dim"], key="")
+    token = _active.set(local_cfg)
+    try:
+        host = local_cfg["url"]
+        vector, = request([query], host, 10)
+        return [sum(a*b for a, b in zip(vector, row)) for row in index(tuple(texts), host)]
     finally:
         _active.reset(token)
 

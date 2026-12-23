@@ -85,9 +85,10 @@ def enrich(report, online=None):
     """检索失败时保留原始诊断，避免知识层故障中断救援。"""
     try:
         from retrieval import explain
-        if online is None:
+        import profiles
+        if online is None or profiles.active=="rules":
             from preferences import load
-            mode = load()["mode"]
+            mode = profiles.retrieval_mode(load()["mode"])
             if mode == "off":
                 from evidence import normalize
                 from overview import overview
@@ -95,6 +96,9 @@ def enrich(report, online=None):
                 return dict(report, knowledge=dict(status="disabled", backend="off", cases=[],
                             options=[], evidence=pack, overview=overview(report, pack)))
             online = mode == "online"
+        if profiles.active=="local":
+            from preferences import load as load_prefs
+            online = "local" if load_prefs().get("local_embed_url") else False
         cases = retrieve(report)
         analysis = explain(report, online)
     except Exception:

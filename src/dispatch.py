@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 import time
+from urllib.parse import urlsplit
 
 import clarify
+from preferences import DEFAULT as PREF_DEFAULT, is_loopback_http, load as load_prefs
 
 
 def response_format(view,payload):
@@ -60,13 +62,18 @@ def compact_messages(view):
             dict(role="user",content=json.dumps(payload,ensure_ascii=False))]
 
 
-def local(view):
+def local(view, cfg=None):
     """本地选路只请求回环地址，不使用云端凭据，也不会改发云端。"""
-    conn = http.client.HTTPConnection("127.0.0.1",8080,timeout=15)
+    merged = {**PREF_DEFAULT, **(load_prefs() if cfg is None else cfg)}
+    if not is_loopback_http(merged["local_url"], "/chat/completions"):
+        raise ValueError("本地模型地址必须为回环地址")
+    url = urlsplit(merged["local_url"])
+    model_id = os.getenv("SYST_LOCAL_MODEL") or merged["local_model"] or "local"
+    conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=15)
     try:
-        body = dict(model=os.getenv("SYST_LOCAL_MODEL","local"),messages=compact_messages(view),
-                    temperature=0,max_tokens=40,response_format={"type":"json_object"})
-        conn.request("POST","/v1/chat/completions",body=json.dumps(body),
+        body = dict(model=model_id, messages=compact_messages(view),
+                    temperature=0, max_tokens=40, response_format={"type":"json_object"})
+        conn.request("POST", url.path, body=json.dumps(body),
                      headers={"Content-Type":"application/json"})
         response = conn.getresponse()
         if response.status!=200:

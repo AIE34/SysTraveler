@@ -38,5 +38,124 @@
       "sha256": "553a539736238b4723d588ec4f8fcd89649913146c0a10c7e5d4f5d7154d415f",
       "license": "按发行版包内许可，未随项目分发"
     }
+  ],
+  "components": [
+    {
+      "id": "qwen2.5-1.5b-q4_k_m",
+      "category": "model",
+      "name": "Qwen2.5-1.5B-Instruct (Q4_K_M GGUF)",
+      "size_bytes": 1117320736,
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "mode": "download",
+      "license": "Apache-2.0（Qwen 官方）"
+    },
+    {
+      "id": "qwen3-1.7b-q4_k_m",
+      "category": "model",
+      "name": "Qwen3-1.7B (Q4_K_M GGUF)",
+      "repo": "unsloth/Qwen3-1.7B-GGUF",
+      "mode": "guide",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "qwen3-4b-2507-q4_k_m",
+      "category": "model",
+      "name": "Qwen3-4B-Instruct-2507 (Q4_K_M GGUF)",
+      "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+      "mode": "guide",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "qwen2.5-3b-q4_k_m",
+      "category": "model",
+      "name": "Qwen2.5-3B-Instruct (Q4_K_M GGUF)",
+      "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+      "mode": "guide",
+      "license": "按上游模型卡许可"
+    },
+    {
+      "id": "qwen2.5-7b-q4_k_m",
+      "category": "model",
+      "name": "Qwen2.5-7B-Instruct (Q4_K_M GGUF)",
+      "repo": "Qwen/Qwen2.5-7B-Instruct-GGUF",
+      "mode": "guide",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "debian-13.6.0-amd64-netinst",
+      "category": "image",
+      "name": "Debian 13.6.0 amd64 netinst ISO",
+      "url": "https://cdimage.debian.org/mirror/cdimage/archive/13.6.0/amd64/iso-cd/debian-13.6.0-amd64-netinst.iso",
+      "sha512": "ce0eeee7b51fdcdbed1e5116668c1fee27e528767bdf488e5f115a67b225e5dfd0afca1d456aaa9408ceb6b8527521ff7b6b5d62fdbe6f8c5faaf8df56a96292",
+      "mode": "download",
+      "license": "按 Debian 官方许可，未随项目分发"
+    },
+    {
+      "id": "openeuler-lab-x86_64",
+      "category": "image",
+      "name": "openEuler 24.03 LTS SP3 x86_64 虚拟机镜像",
+      "url": "https://repo.openeuler.org/openEuler-24.03-LTS-SP3/virtual_machine_img/x86_64/openEuler-24.03-LTS-SP3-x86_64.qcow2.xz",
+      "sha256": "fff27c52fd7b9921d46c11215488737162a86e91819de2bf5a75743fabd1291f",
+      "mode": "download",
+      "license": "各组件适用各自许可，未随项目分发"
+    },
+    {
+      "id": "ubuntu-lab-amd64",
+      "category": "image",
+      "name": "Ubuntu 24.04.5 LTS amd64 测试镜像",
+      "url": "https://cloud-images.ubuntu.com/noble/20261215/noble-server-cloudimg-amd64.ova",
+      "sha256": "e2e1e8fbd643499f3825a75a7626071cfe935c94ee2c695ca9949ec28a71cf12",
+      "mode": "download",
+      "license": "各组件适用各自许可，未随项目分发"
+    },
+    {
+      "id": "openeuler-qemu-dnf",
+      "category": "tool",
+      "name": "QEMU 虚拟启动组件（dnf 验签安装）",
+      "packages": ["qemu", "qemu-img"],
+      "mode": "dnf",
+      "license": "按发行版包内许可"
+    },
+    {
+      "id": "openeuler-qemu",
+      "category": "tool",
+      "name": "qemu-8.2.0-58.oe2403sp3.x86_64.rpm",
+      "url": "https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/x86_64/Packages/qemu-8.2.0-58.oe2403sp3.x86_64.rpm",
+      "sha256": "f5e6bc0297aee6c3e10866252185697a54462fbaf897fcf333214c42e17a4e3e",
+      "mode": "download",
+      "license": "按发行版包内许可，未随项目分发"
+    },
+    {
+      "id": "openeuler-qemu-img",
+      "category": "tool",
+      "name": "qemu-img-8.2.0-58.oe2403sp3.x86_64.rpm",
+      "url": "https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/x86_64/Packages/qemu-img-8.2.0-58.oe2403sp3.x86_64.rpm",
+      "sha256": "553a539736238b4723d588ec4f8fcd89649913146c0a10c7e5d4f5d7154d415f",
+      "mode": "download",
+      "license": "按发行版包内许可，未随项目分发"
+    },
+    {
+      "id": "local-nic-probe",
+      "category": "driver",
+      "name": "检测并加载本机已有网卡驱动",
+      "mode": "nic_driver",
+      "license": "随本机内核分发"
+    },
+    {
+      "id": "openeuler-linux-firmware",
+      "category": "driver",
+      "name": "网卡与无线固件包 linux-firmware（dnf 验签安装）",
+      "packages": ["linux-firmware"],
+      "mode": "dnf",
+      "license": "按发行版包内固件许可"
+    },
+    {
+      "id": "gpu-driver-guide",
+      "category": "driver",
+      "name": "GPU 推理驱动说明（按本机硬件判断）",
+      "mode": "gpu_guide",
+      "license": "仅诊断说明，不自动安装闭源驱动"
+    }
   ]
 }

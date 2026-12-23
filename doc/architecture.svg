@@ -1,196 +1,105 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="2286" viewBox="0 0 1440 2286" role="img" aria-labelledby="title desc">
-<title id="title">SysTraveler · 系统架构与救援路径</title><desc id="desc">先锁定系统盘，再选择本机采样或离线评估。支持隔离虚拟启动，支持已登记实验盘修复。</desc>
-<defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#50677d"/></marker></defs>
-<g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
-<rect x="0" y="0" width="1440" height="2286" rx="0" fill="#f8fafc"/>
-<rect x="0" y="0" width="1440" height="104" rx="0" fill="#122b43"/>
-<text x="42" y="45" text-anchor="start" font-size="31" font-weight="700" fill="white">SysTraveler   /   系统架构与救援路径</text>
-<text x="42" y="81" text-anchor="start" font-size="21" font-weight="400" fill="#d3e5fa">从 BIOS / UEFI 启动外置盘中的 openEuler，进入 CLI。首版在 VMware 双盘环境验证。</text>
-<text x="1270" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#79e5d4">01   /   02</text>
-<text x="1270" y="80" text-anchor="middle" font-size="19" font-weight="400" fill="white">v2.1.11    架构</text>
-<rect x="385" y="128" width="670" height="60" rx="14" fill="#204661"/>
-<text x="720" y="166" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">选择模式   ·   用户模式自动检查   /   专业模式按需探测</text>
-<path d="M720 188V209" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M366 209H1074" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M366 209V227" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M1074 209V227" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="41" y="230" width="650" height="84" rx="14" fill="#dceafa"/>
-<text x="366" y="266" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">主机感知   HostContext</text>
-<text x="366" y="296" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">架构与固件 / CPU、内存、GPU 驱动 / 网络策略与工具库存</text>
-<rect x="749" y="230" width="650" height="84" rx="14" fill="#dceafa"/>
-<text x="1074" y="266" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">目标发现   TargetContext</text>
-<text x="1074" y="296" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">保护救援盘及底层设备，枚举分区、文件系统和系统根</text>
-<path d="M366 314V334" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M192 334H540" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M192 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M540 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M1074 314V334" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M900 334H1248" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M900 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M1248 334V351" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="37" y="354" width="310" height="84" rx="14" fill="#eae3fc"/>
-<text x="192" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">推理调度</text>
-<text x="192" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">在线 API / 本地 Qwen / 无</text>
-<rect x="385" y="354" width="310" height="84" rx="14" fill="#eae3fc"/>
-<text x="540" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">检索调度</text>
-<text x="540" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">云端向量 / 本地向量 / 全文</text>
-<rect x="745" y="354" width="310" height="84" rx="14" fill="#dceafa"/>
-<text x="900" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">自动发现</text>
-<text x="900" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">块设备 / 分区 / Linux 根</text>
-<rect x="1093" y="354" width="310" height="84" rx="14" fill="#dceafa"/>
-<text x="1248" y="390" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">手动选择</text>
-<text x="1248" y="420" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">指定目录 / 镜像文件（扩展）</text>
-<path d="M192 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M540 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M192 458H540" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M366 458V475" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M900 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M1248 438V458" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M900 458H1248" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M1074 458V475" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="41" y="478" width="650" height="84" rx="14" fill="#eae3fc"/>
-<text x="366" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">可用能力清单   →   详见图 02</text>
-<text x="366" y="544" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">断网仍保留规则与菜单，推理服务按需启动</text>
-<rect x="749" y="478" width="650" height="84" rx="14" fill="#ffebc9"/>
-<text x="1074" y="514" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">选择目标系统   ·   根分区是否唯一且可确认？</text>
-<text x="1074" y="544" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">核对 UUID、设备拓扑、挂载点与占用状态</text>
-<path d="M366 562V584H22V1170H157" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" stroke-dasharray="7 5"/>
-<path d="M1074 562V600H530V620M280 620H780" stroke="#50677d" stroke-width="2.3" fill="none"/>
-<text x="725" y="588" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">锁定目标，按交互模式展示</text>
-<path d="M280 620V641" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)"/>
-<path d="M780 620V641" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)"/>
-<rect x="50" y="644" width="460" height="84" rx="14" fill="#d2f1e9"/>
-<text x="280" y="680" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">用户模式</text>
-<text x="280" y="710" text-anchor="middle" font-size="19" fill="#2d4358">简述故障，询问是否采用推荐方案</text>
-<rect x="550" y="644" width="460" height="84" rx="14" fill="#eae3fc"/>
-<text x="780" y="680" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">专业模式</text>
-<text x="780" y="710" text-anchor="middle" font-size="19" fill="#2d4358">展示证据和推荐理由，由用户选择修复方案</text>
-<path d="M280 728V748H780V728" stroke="#50677d" stroke-width="2.3" fill="none"/>
-<path d="M530 748V767" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)"/>
-<path d="M1310 562V767" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)"/>
-<text x="1334" y="603" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">否</text>
-<g transform="translate(0 132)">
-<rect x="50" y="638" width="960" height="84" rx="14" fill="#dceafa"/>
-<text x="530" y="674" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">选择检测模式   ·   目标是当前运行的系统吗？</text>
-<text x="530" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">按目标状态选择检测方式，确认方案后自动修复并复诊。</text>
-<rect x="1067" y="638" width="330" height="84" rx="14" fill="#fbe0df"/>
-<text x="1232" y="674" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">身份冲突或设备占用</text>
-<text x="1232" y="704" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">停止写入，提示重新选择</text>
-<path d="M530 722V745" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M200 745H880" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M200 745V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M540 745V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M880 745V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="46" y="768" width="308" height="84" rx="14" fill="#d2f1e9"/>
-<text x="200" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">1   实时采样</text>
-<text x="200" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">本机推荐 · 15 秒 / 30 分钟</text>
-<rect x="386" y="768" width="308" height="84" rx="14" fill="#e6ecf2"/>
-<text x="540" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">2   离线评估</text>
-<text x="540" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">其他系统推荐 · 本机可选</text>
-<rect x="726" y="768" width="308" height="84" rx="14" fill="#e6ecf2"/>
-<text x="880" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">3   模拟启动</text>
-<text x="880" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">副本采样与离线检测 · 见下方</text>
-<path d="M1232 722V765" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="1067" y="768" width="330" height="84" rx="14" fill="#fbe0df"/>
-<text x="1232" y="804" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">保留证据并退出本次任务</text>
-<text x="1232" y="834" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">禁止猜测设备或继续写入</text>
-<path d="M200 852V872" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M540 852V872" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M880 852V872" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M200 872H880" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M540 872V889" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="70" y="892" width="940" height="60" rx="14" fill="#204661"/>
-<text x="540" y="930" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">统一 Skill 注册表   ·   只读检测与专项探测</text>
-<path d="M540 952V966H390V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M540 966H1050V993" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="160" y="996" width="460" height="84" rx="14" fill="#eae3fc"/>
-<text x="390" y="1032" text-anchor="middle" font-size="23" font-weight="700" fill="#5c408c">Agent + RAG   ·   可选</text>
-<text x="390" y="1062" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">采集证据、检索案例、提出下一步</text>
-<rect x="780" y="996" width="540" height="84" rx="14" fill="#d2f1e9"/>
-<text x="1050" y="1032" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">确定性路由   ·   始终保留</text>
-<text x="1050" y="1062" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">规则匹配 / 关键词检索 / 交互菜单</text>
-<path d="M390 1080V1100" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M1050 1080V1100" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M390 1100H1050" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M720 1100V1117" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="365" y="1120" width="710" height="84" rx="14" fill="#204661"/>
-<text x="720" y="1156" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">统一决策   ·   证据是否足够，是否需要写入？</text>
-<text x="720" y="1186" text-anchor="middle" font-size="19" font-weight="400" fill="#e2f4ff">只接受已注册的 Skill ID、受限参数和可追溯证据</text>
-<path d="M720 1204V1227" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M240 1227H1200" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M240 1227V1247" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M720 1227V1247" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M1200 1227V1247" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="45" y="1250" width="390" height="84" rx="14" fill="#dceafa"/>
-<text x="240" y="1286" text-anchor="middle" font-size="23" font-weight="700" fill="#164e85">证据不足</text>
-<text x="240" y="1316" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">限次补采或询问，超限转人工</text>
-<path d="M45 1292H35V922H67" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" stroke-dasharray="7 5"/>
-<rect x="480" y="1250" width="480" height="84" rx="14" fill="#ffebc9"/>
-<text x="720" y="1286" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">写操作   ·   策略校验与用户审批</text>
-<text x="720" y="1316" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">展示目标、差异、风险和验证计划</text>
-<rect x="1005" y="1250" width="390" height="84" rx="14" fill="#e6ecf2"/>
-<text x="1200" y="1286" text-anchor="middle" font-size="23" font-weight="700" fill="#3b5269">仅诊断 / 不支持</text>
-<text x="1200" y="1316" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">输出证据、限制和建议后结束</text>
-<path d="M720 1334V1377" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<text x="756" y="1364" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">批准</text>
-<path d="M960 1292H1002" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<text x="981" y="1276" text-anchor="middle" font-size="18" font-weight="700" fill="#435971">拒绝</text>
-<rect x="410" y="1380" width="620" height="84" rx="14" fill="#ffebc9"/>
-<text x="720" y="1416" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">修复 Skill   ·   写前复核、备份与执行</text>
-<text x="720" y="1446" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">分区、文件内容有变化或备份失败则中止</text>
-<path d="M720 1464V1501" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="410" y="1504" width="620" height="84" rx="14" fill="#d2f1e9"/>
-<text x="720" y="1540" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">独立验证   ·   静态检查与启动实测分开</text>
-<text x="720" y="1570" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">回读配置，启动故障另做隔离验证</text>
-<path d="M720 1588V1610" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M240 1610H1200" stroke="#50677d" stroke-width="2.3" fill="none"  />
-<path d="M240 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M720 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<path d="M1200 1610V1629" stroke="#50677d" stroke-width="2.3" fill="none" marker-end="url(#arr)" />
-<rect x="43" y="1632" width="394" height="84" rx="14" fill="#d2f1e9"/>
-<text x="240" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#076455">验证通过</text>
-<text x="240" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">记录复查结果和验证范围</text>
-<rect x="523" y="1632" width="394" height="84" rx="14" fill="#ffebc9"/>
-<text x="720" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#844508">尚未重启</text>
-<text x="720" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">标记待验证，不宣称已恢复</text>
-<rect x="1003" y="1632" width="394" height="84" rx="14" fill="#fbe0df"/>
-<text x="1200" y="1668" text-anchor="middle" font-size="23" font-weight="700" fill="#903537">验证失败</text>
-<text x="1200" y="1698" text-anchor="middle" font-size="19" font-weight="400" fill="#2d4358">停止，按已批准预案恢复或转人工</text>
-<rect x="38" y="1742" width="1364" height="194" rx="16" fill="#e4edf8"/>
-<text x="66" y="1781" font-size="23" font-weight="700" fill="#164e85">模拟启动  /  已登记的 Ubuntu 测试盘</text>
-<text x="1370" y="1781" text-anchor="end" font-size="19" fill="#435971">采样关机时丢弃临时写入，保留工作副本</text>
-<rect x="58" y="1800" width="308" height="116" rx="12" fill="#ffffff"/>
-<text x="212" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#164e85">原盘 → 工作副本</text>
-<text x="212" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">首次复制并校验整盘</text>
-<text x="212" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">再次进入沿用副本</text>
-<path d="M369 1858h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="394" y="1800" width="308" height="116" rx="12" fill="#d2f1e9"/>
-<text x="548" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#076455">实时采样 / 离线检测</text>
-<text x="548" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">客机指标与 QEMU 开销分列</text>
-<text x="548" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">停机后检查配置和日志</text>
-<path d="M705 1858h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="730" y="1800" width="308" height="116" rx="12" fill="#eae3fb"/>
-<text x="884" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#5c408c">注入、修复与复查</text>
-<text x="884" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">保存快照 / 回滚副本</text>
-<text x="884" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">原盘不随副本变化</text>
-<path d="M1041 1858h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="1066" y="1800" width="308" height="116" rx="12" fill="#ffebc9"/>
-<text x="1220" y="1836" text-anchor="middle" font-size="22" font-weight="700" fill="#844508">可选 · 应用到原盘</text>
-<text x="1220" y="1866" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">核对原盘 → 备份 → 确认</text>
-<text x="1220" y="1896" text-anchor="middle" font-size="18" font-weight="400" fill="#2d4358">单项修复或整盘覆盖</text>
-<rect x="38" y="1958" width="436" height="104" rx="14" fill="#d2f1e9"/>
-<text x="256" y="1998" text-anchor="middle" font-size="22" font-weight="700" fill="#076455">资料迁移</text>
-<text x="256" y="2033" text-anchor="middle" font-size="19" fill="#2d4358">按需导出用户文件与清单，逐项校验</text>
-<path d="M477 2010h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="502" y="1958" width="436" height="104" rx="14" fill="#eae3fb"/>
-<text x="720" y="1998" text-anchor="middle" font-size="22" font-weight="700" fill="#5c408c">系统安装 · 验空或重装</text>
-<text x="720" y="2033" text-anchor="middle" font-size="19" fill="#2d4358">核对 ISO，离线安装，隔离试启动</text>
-<path d="M941 2010h21" stroke="#50677d" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="966" y="1958" width="436" height="104" rx="14" fill="#ffebc9"/>
-<text x="1184" y="1998" text-anchor="middle" font-size="22" font-weight="700" fill="#844508">可选导入与确认替换</text>
-<text x="1184" y="2033" text-anchor="middle" font-size="19" fill="#2d4358">复核目标 · 写入后回读校验</text>
-<rect x="38" y="2086" width="1364" height="48" rx="14" fill="#e3eaf2"/>
-<text x="720" y="2117" text-anchor="middle" font-size="20" font-weight="700" fill="#23425b">所有出口写入审计报告   ·   不自动重放写操作   ·   灰色含扩展路径   ·   虚线表示能力输入或补采循环</text>
-</g>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1740" viewBox="0 0 1440 1740" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">系统架构与救援路径</title><desc id="desc">从 openEuler 救援环境启动 syst。先决定如何诊断，再选择系统。</desc>
+<defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#526f85"/></marker></defs>
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g fill="none" stroke="#526f85" stroke-width="2.4"><path d="M720 232 V252 H270.66666666666663 V269"  marker-end="url(#tip)"/>
+<path d="M720 232 V252 H720 V269"  marker-end="url(#tip)"/>
+<path d="M720 232 V252 H1169.3333333333333 V269"  marker-end="url(#tip)"/>
+<path d="M270.66666666666663 358 V378 H720 V395"  marker-end="url(#tip)"/>
+<path d="M720 358 V378 H720 V395"  marker-end="url(#tip)"/>
+<path d="M1169.3333333333333 358 V378 H720 V395"  marker-end="url(#tip)"/>
+<path d="M720 484 V504 H383 V521"  marker-end="url(#tip)"/>
+<path d="M720 484 V504 H1057 V521"  marker-end="url(#tip)"/>
+<path d="M383 610 V630 H720 V647"  marker-end="url(#tip)"/>
+<path d="M1057 610 V630 H720 V647"  marker-end="url(#tip)"/>
+<path d="M720 736 V756 H270.66666666666663 V773"  marker-end="url(#tip)"/>
+<path d="M720 736 V756 H720 V773"  marker-end="url(#tip)"/>
+<path d="M720 736 V756 H1169.3333333333333 V773"  marker-end="url(#tip)"/>
+<path d="M270.66666666666663 862 V882 H720 V899"  marker-end="url(#tip)"/>
+<path d="M720 862 V882 H720 V899"  marker-end="url(#tip)"/>
+<path d="M1169.3333333333333 862 V882 H720 V899"  marker-end="url(#tip)"/>
+<path d="M720 988 V1008 H270.66666666666663 V1025"  marker-end="url(#tip)"/>
+<path d="M720 988 V1008 H720 V1025"  marker-end="url(#tip)"/>
+<path d="M720 988 V1008 H1169.3333333333333 V1025"  marker-end="url(#tip)"/>
+<path d="M720 1114 V1134 H720 V1151"  marker-end="url(#tip)"/>
+<path d="M720 1240 V1260 H383 V1277"  marker-end="url(#tip)"/>
+<path d="M720 1240 V1260 H1057 V1277"  marker-end="url(#tip)"/>
+<path d="M383 1366 V1386 H720 V1403"  marker-end="url(#tip)"/>
+<path d="M1057 1366 V1386 H720 V1403"  marker-end="url(#tip)"/>
+<path d="M720 1492 V1512 H270.66666666666663 V1529"  marker-end="url(#tip)"/>
+<path d="M720 1492 V1512 H720 V1529"  marker-end="url(#tip)"/>
+<path d="M720 1492 V1512 H1169.3333333333333 V1529"  marker-end="url(#tip)"/></g>
+<rect x="0" y="0" width="1440" height="112" rx="0" fill="#132d43"/>
+<text x="44" y="52" text-anchor="start" fill="white" font-size="35" font-weight="700">SysTraveler   /   系统架构与救援路径</text>
+<text x="44" y="90" text-anchor="start" fill="#cee2f0" font-size="22" font-weight="400">从 openEuler 救援环境启动 syst。先决定如何诊断，再选择系统。</text>
+<text x="1380" y="52" text-anchor="end" fill="#69deca" font-size="29" font-weight="700">01  /  02</text>
+<text x="1380" y="89" text-anchor="end" fill="#e9f3ff" font-size="21" font-weight="500">v2.2.0</text>
+<rect x="195" y="146" width="1050" height="86" rx="16" fill="#1c425c"/>
+<text x="720" y="182" text-anchor="middle" fill="white" font-size="25" font-weight="700">系统设置  ·  检查救援环境</text>
+<text x="720" y="214" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">架构与内存、显卡驱动、磁盘工具、网络、模型服务和凭据</text>
+<rect x="59.99999999999997" y="272" width="421.3333333333333" height="86" rx="16" fill="#d4f2ea"/>
+<text x="270.66666666666663" y="308" text-anchor="middle" fill="#05685c" font-size="25" font-weight="700">1  脚本模式</text>
+<text x="270.66666666666663" y="340" text-anchor="middle" fill="#265852" font-size="20" font-weight="400">规则初筛与手选探针</text>
+<rect x="509.33333333333337" y="272" width="421.3333333333333" height="86" rx="16" fill="#ece6fd"/>
+<text x="720" y="308" text-anchor="middle" fill="#604392" font-size="25" font-weight="700">2  本地 RAG + 小模型</text>
+<text x="720" y="340" text-anchor="middle" fill="#484264" font-size="20" font-weight="400">全文检索与回环推理</text>
+<rect x="958.6666666666666" y="272" width="421.3333333333333" height="86" rx="16" fill="#deebfa"/>
+<text x="1169.3333333333333" y="308" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">3  联网 RAG + 商业模型</text>
+<text x="1169.3333333333333" y="340" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">确认联网后检查服务连接</text>
+<rect x="195" y="398" width="1050" height="86" rx="16" fill="#1c425c"/>
+<text x="720" y="434" text-anchor="middle" fill="white" font-size="25" font-weight="700">确认本次运行方式</text>
+<text x="720" y="466" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">推荐优先级为已部署的本地模型、具备条件的联网服务、脚本</text>
+<rect x="60" y="524" width="646" height="86" rx="16" fill="#deebfa"/>
+<text x="383" y="560" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">用户模式</text>
+<text x="383" y="592" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">说明影响，询问是否修复</text>
+<rect x="734" y="524" width="646" height="86" rx="16" fill="#deebfa"/>
+<text x="1057" y="560" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">专业模式</text>
+<text x="1057" y="592" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">查看证据，选择检查与修复方案</text>
+<rect x="195" y="650" width="1050" height="86" rx="16" fill="#1c425c"/>
+<text x="720" y="686" text-anchor="middle" fill="white" font-size="25" font-weight="700">发现并选择系统  ·  保护当前系统盘</text>
+<text x="720" y="718" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">核对根分区、UUID、设备拓扑和占用状态，身份冲突时停止写入</text>
+<rect x="59.99999999999997" y="776" width="421.3333333333333" height="86" rx="16" fill="#d4f2ea"/>
+<text x="270.66666666666663" y="812" text-anchor="middle" fill="#05685c" font-size="25" font-weight="700">1  实时采样</text>
+<text x="270.66666666666663" y="844" text-anchor="middle" fill="#265852" font-size="20" font-weight="400">当前系统 · 每 15 秒采样</text>
+<rect x="509.33333333333337" y="776" width="421.3333333333333" height="86" rx="16" fill="#deebfa"/>
+<text x="720" y="812" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">2  离线检查</text>
+<text x="720" y="844" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">配置、挂载引用与历史日志</text>
+<rect x="958.6666666666666" y="776" width="421.3333333333333" height="86" rx="16" fill="#ece6fd"/>
+<text x="1169.3333333333333" y="812" text-anchor="middle" fill="#604392" font-size="25" font-weight="700">3  模拟启动</text>
+<text x="1169.3333333333333" y="844" text-anchor="middle" fill="#484264" font-size="20" font-weight="400">只读基础盘或独立工作副本</text>
+<rect x="195" y="902" width="1050" height="86" rx="16" fill="#1c425c"/>
+<text x="720" y="938" text-anchor="middle" fill="white" font-size="25" font-weight="700">初筛与专项检查  ·  详见图 02</text>
+<text x="720" y="970" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">保留证据来源、异常和缺口，按需补查。模型建议须经本地校验</text>
+<rect x="59.99999999999997" y="1028" width="421.3333333333333" height="86" rx="16" fill="#e7edf3"/>
+<text x="270.66666666666663" y="1064" text-anchor="middle" fill="#39536b" font-size="25" font-weight="700">证据不足</text>
+<text x="270.66666666666663" y="1096" text-anchor="middle" fill="#40546a" font-size="20" font-weight="400">补查或输出待核实项</text>
+<rect x="509.33333333333337" y="1028" width="421.3333333333333" height="86" rx="16" fill="#ffedcb"/>
+<text x="720" y="1064" text-anchor="middle" fill="#914607" font-size="25" font-weight="700">可修复的明确故障</text>
+<text x="720" y="1096" text-anchor="middle" fill="#664729" font-size="20" font-weight="400">核对修改范围、备份与验证计划</text>
+<rect x="958.6666666666666" y="1028" width="421.3333333333333" height="86" rx="16" fill="#e7edf3"/>
+<text x="1169.3333333333333" y="1064" text-anchor="middle" fill="#39536b" font-size="25" font-weight="700">仅诊断或拒绝修改</text>
+<text x="1169.3333333333333" y="1096" text-anchor="middle" fill="#40546a" font-size="20" font-weight="400">保留结果，结束本次操作</text>
+<rect x="195" y="1154" width="1050" height="86" rx="16" fill="#1c425c"/>
+<text x="720" y="1190" text-anchor="middle" fill="white" font-size="25" font-weight="700">用户确认  ·  复核目标后执行登记操作</text>
+<text x="720" y="1222" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">副本支持快照与回滚。应用修复或覆盖已登记实验盘需要另外授权</text>
+<rect x="60" y="1280" width="646" height="86" rx="16" fill="#deebfa"/>
+<text x="383" y="1316" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">写后复查</text>
+<text x="383" y="1348" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">重新读取配置，与预期差异核对</text>
+<rect x="734" y="1280" width="646" height="86" rx="16" fill="#d4f2ea"/>
+<text x="1057" y="1316" text-anchor="middle" fill="#05685c" font-size="25" font-weight="700">独立启动验证</text>
+<text x="1057" y="1348" text-anchor="middle" fill="#265852" font-size="20" font-weight="400">适用时检查串口登录与实际挂载</text>
+<rect x="195" y="1406" width="1050" height="86" rx="16" fill="#1c425c"/>
+<text x="720" y="1442" text-anchor="middle" fill="white" font-size="25" font-weight="700">汇总验证结果并记录操作</text>
+<text x="720" y="1474" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">区分配置检查与启动验证。失败时停止并保留恢复依据</text>
+<rect x="59.99999999999997" y="1532" width="421.3333333333333" height="86" rx="16" fill="#d4f2ea"/>
+<text x="270.66666666666663" y="1568" text-anchor="middle" fill="#05685c" font-size="25" font-weight="700">已验证</text>
+<text x="270.66666666666663" y="1600" text-anchor="middle" fill="#265852" font-size="20" font-weight="400">注明测试系统和通过的检查</text>
+<rect x="509.33333333333337" y="1532" width="421.3333333333333" height="86" rx="16" fill="#ffedcb"/>
+<text x="720" y="1568" text-anchor="middle" fill="#914607" font-size="25" font-weight="700">待验证</text>
+<text x="720" y="1600" text-anchor="middle" fill="#664729" font-size="20" font-weight="400">说明尚缺的启动或运行证据</text>
+<rect x="958.6666666666666" y="1532" width="421.3333333333333" height="86" rx="16" fill="#ffe1df"/>
+<text x="1169.3333333333333" y="1568" text-anchor="middle" fill="#983333" font-size="25" font-weight="700">验证失败</text>
+<text x="1169.3333333333333" y="1600" text-anchor="middle" fill="#76383a" font-size="20" font-weight="400">保留证据，评估回滚或人工处理</text>
+<rect x="35" y="1658" width="1370" height="58" rx="16" fill="#e1ebf4"/>
+<text x="720" y="1695" text-anchor="middle" fill="#20445e" font-size="21" font-weight="600">迁移、重装与空盘安装各自独立授权，均不作为修复失败后的自动操作。</text>
 </svg>

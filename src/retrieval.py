@@ -70,9 +70,16 @@ def search(query, online=False, evidence=None, **context):
     public = [c for c in cards if c.key not in data and relevant(c)]
     if online and public:
         try:
-            from embedding import similarity, model_name
-            vectors = dict(zip((c.key for c in public), similarity(query, [c.text for c in public])))
-            backend = "bm25+" + model_name()
+            if online == "local":
+                from embedding import similarity_local
+                from preferences import load as load_prefs
+                cfg = load_prefs()
+                vectors = dict(zip((c.key for c in public), similarity_local(query, [c.text for c in public], cfg)))
+                backend = "bm25+" + (cfg.get("local_embed_model") or "local-embed")
+            else:
+                from embedding import similarity, model_name
+                vectors = dict(zip((c.key for c in public), similarity(query, [c.text for c in public])))
+                backend = "bm25+" + model_name()
         except Exception:
             backend = "bm25-fallback"
     high = max(lexical) or 1

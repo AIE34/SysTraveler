@@ -25,7 +25,7 @@ from storage import EXT, recheck
 from service import ACTIONS, client_devices, control, serve
 from targets import extras, path_row
 
-VERSION = "2.1.4"
+VERSION = "2.1.5"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -336,7 +336,13 @@ def show_overview(knowledge, brief=False):
             field("省略", f"另有 {len(events)-20} 条，完整记录见 JSON")
 
 
-def show_options(result, brief=False):
+def show_hints(option):
+    from kb.model import hint_lines
+    for label, text in hint_lines(option):
+        field(label, text)
+
+
+def show_options(result, brief=False, *, hints=False):
     if result.get("library_error"):
         field("个人卡片", "读取失败，当前仅显示内置卡")
     if result.get("backend") == "bm25-fallback":
@@ -348,6 +354,8 @@ def show_options(result, brief=False):
         if not brief:
             field("排除条件", option["counter"])
             field("下一步", option["check"])
+            if hints:
+                show_hints(option)
             field("案例", option["id"] + "  " + " ".join(option["refs"][:4]))
             if option.get("source", "").startswith("https://"):
                 field("参考", option["source"])
@@ -737,7 +745,8 @@ def candidate_page(report):
                 field("依据", f"{record['scope']} · {record['source']} · {record['ref']}")
         field("排除条件", selected["counter"])
         field("下一步", selected["check"])
-        if selected["id"].startswith("user."):
+        show_hints(selected)
+        if selected.get("source") == "local" or selected["id"].startswith("user."):
             field("个人卡片", "仅供参考，未绑定修复操作")
             return
         if input("  [1] 查看修复指引   [0] 返回  > ").strip() == "1":
@@ -1077,7 +1086,7 @@ def search_page(argv):
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         heading("故障知识库 · " + result["backend"])
-        show_options(result)
+        show_options(result, hints=True)
         if not result["options"]:
             print("  未找到相关案例")
     return 0
@@ -1095,6 +1104,9 @@ def main():
         return manage(select_item)
     if sys.argv[1:2] == ["search"]:
         return search_page(sys.argv[2:])
+    if sys.argv[1:2] == ["probes"]:
+        from probe_cli import main as probe_main
+        return probe_main(sys.argv[2:])
     if sys.argv[1:2] == ["--blank-install"] and len(sys.argv) == 3:
         from blank import run
         return run(sys.argv[2], select_item)

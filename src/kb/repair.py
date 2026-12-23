@@ -33,7 +33,17 @@ GUIDES = (
     ("service.crash service.library", "已知最近可用的软件版本", "恢复同架构、同版本系列的软件包与依赖", "重复原请求并检查崩溃记录"),
     ("service.fd service.fdglobal service.zombie", "定位泄漏或未回收资源的进程", "先修复资源回收逻辑，再按容量复核限制", "相同流量下句柄和进程数量稳定"),
     ("deb.dpkg deb.lock rpm.repo", "确认无并发事务且来源可信", "恢复受信仓库和中断的包事务，不直接删除锁文件", "检查依赖一致性与仓库元数据"),
-    ("guest.controller guest.serial guest.firmware", "仅限隔离副本", "按原机调整模拟总线、控制台和固件配置，不回写原盘", "对照串口和启动状态复测"),
+    ("guest.controller guest.serial guest.firmware guest.network guest.display guest.timeout", "仅限隔离副本", "按原机调整模拟总线、控制台、固件与加速配置，不回写原盘", "对照串口和启动状态复测"),
+    ("boot.cmdline boot.grub_env", "已核实目标内核与默认启动项", "在副本或引导配置中恢复受信启动参数和有效环境块，保留回退项", "以恢复后的默认项试启动并核对内核参数"),
+    ("disk.mount_opts disk.journal boot.crypttab", "已核对文件系统类型、挂载选项及加密映射", "在保全数据的前提下修正兼容选项或映射关系，不强行跳过日志恢复", "只读验证挂载或解锁并在副本复测启动"),
+    ("auth.pam auth.sudoers auth.account", "已保留单用户或离线救援入口，绝不泄露凭据", "对照发行版默认模板恢复 PAM、sudoers 语法或账户状态，避免开放无密码权限", "验证合法账户可正常登录与提权"),
+    ("security.mac euler.selinux", "已核对安全策略模式与文件安全上下文", "按策略修复文件标签或最小权限规则，不全局关闭强制访问控制", "在保持策略启用下复测服务访问"),
+    ("network.firewall network.proxy network.conflict network.sockets rpm.network", "已保留本地管理通道并确认网络规划", "按最小放行原则修正防火墙、代理、地址规划或连接档案", "复测目标端口、外网及并发连接稳定性"),
+    ("service.timeout service.env service.timer service.pids", "已核对服务依赖、环境文件与资源限额", "补齐缺失配置或合理调整超时与任务上限，不掩盖底层阻塞", "重新启动服务并核对正常就绪与限额余量"),
+    ("hardware.gpu x86.nvme", "已核实硬件型号、固件存储模式与可回退内核", "恢复匹配的内核驱动组合或原机固件存储模式，保留文本控制台入口", "冷启动后核对硬件识别与显示或存储枚举"),
+    ("disk.tmpfs memory.psi kernel.dstate clock.jump", "已对齐异常时段与占用进程或底层设备", "清理异常临时占用、缓解内存/存储阻塞或恢复时钟同步，不强行断电", "连续观测资源等待、阻塞任务与时钟偏差恢复"),
+    ("config.hosts config.resolv config.ssh", "已核对目标主机命名、解析归属与远程访问策略", "对照备份恢复本机映射、有效解析配置或合法 SSH 配置，不削弱认证要求", "核对本机名解析、域名查询或安全远程登录"),
+    ("rpm.db deb.sources ubuntu.snap", "已确认无并发包事务且备份现有元数据", "按对应发行版规程重建包索引、更新受信签名密钥或清理冗余挂载", "验证包查询、仓库更新与磁盘占用恢复正常"),
 )
 CONFIG = {
     "hostname": ("已确认主机命名策略", "从可信本机记录恢复有效名称", "核对名称与本机解析"),
@@ -53,7 +63,7 @@ def lookup(key, **context):
         raise ValueError("诊断编号不存在或不适用于当前范围")
     pre, action, verify = PLANS[key]
     skill = "repair.boot" if key == "disk.changed" else None
-    if key.startswith("config."):
-        skill = "repair." + key.split(".")[1]
+    if key.startswith("config.") and key.partition(".")[2] in CONFIG:
+        skill = "repair." + key.partition(".")[2]
     return dict(id=key, prerequisite=pre, guidance=action, verification=verify,
                 related_skill=skill, advisory_only=True)

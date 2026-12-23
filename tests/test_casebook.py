@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from casebook import CARDS, RUNBOOKS, eligible
 from host import release
 from kb.repair import lookup, PLANS
+from kb.model import Card, card
 from retrieval import explain, search
 from skills import REGISTRY
 from symptoms import log_signals
@@ -15,6 +16,52 @@ from symptoms import log_signals
 
 def ids(**kwargs):
     return {c.key for c in eligible(**kwargs)}
+
+
+class CardContract(unittest.TestCase):
+    def test_old_six_arguments_keep_text_and_defaults(self):
+        old = Card("test", ("a", "b"), "标题", "现象", "反证", "下一步")
+        self.assertEqual(old, card("test", "a b", "标题", "现象", "反证", "下一步"))
+        self.assertEqual(old.text, "标题。现象。反证。下一步")
+        self.assertEqual((old.user_phrases, old.questions, old.probes, old.route), ((), (), (), ""))
+
+    def test_only_spoken_phrases_extend_search_text(self):
+        example = card("test", "a", "标题", "现象", "反证", "下一步",
+                       user_phrases=("口述甲", "口述乙"), questions=("补问？",),
+                       probes=("probe.network",), route="分流说明")
+        self.assertEqual(example.text, "标题。现象。反证。下一步。口述甲。口述乙")
+        with patch("library.changes", return_value={}):
+            for key in ("disk.space", "boot.emergency"):
+                entry = next(c for c in CARDS if c.key == key)
+                self.assertTrue(entry.questions and entry.route and entry.user_phrases)
+                phrase = entry.user_phrases[0]
+                self.assertIn(phrase, entry.text)
+                self.assertEqual(search(phrase)["options"][0]["id"], key)
+
+    def test_contracts_only_reference_registered_read_only_probes(self):
+        allowed = {op["id"] for op in REGISTRY.catalog()
+                   if op["read_only"] and op["actions"] == ["probe"]}
+        self.assertEqual({entry.key for entry in CARDS if entry.user_phrases and entry.questions
+                          and entry.route.strip()}, set(PLANS))
+        for entry in CARDS:
+            with self.subTest(key=entry.key):
+                self.assertIsInstance(entry.probes, tuple)
+                self.assertLessEqual(set(entry.probes), allowed)
+                self.assertIn(entry.key, PLANS)
+        for invalid in ("probe.unknown", "repair.boot", "disk.publish", "lab.verify"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                card("bad", "", "标题", "现象", "反证", "检查", probes=(invalid,))
+
+    def test_local_edits_do_not_inherit_or_supply_probes(self):
+        from library import overlay
+        row = dict(title="本地", symptoms="症状", counter="反证", check="检查",
+                   probes=("probe.network",), route="本地路由")
+        original = next(c for c in CARDS if c.key == "boot.emergency")
+        self.assertTrue(original.probes)
+        cards = overlay((original,), {}, True, {original.key: row, "user." + "a"*32: row})
+        self.assertEqual(len(cards), 2)
+        for entry in cards:
+            self.assertEqual((entry.probes, entry.route), ((), ""))
 
 
 class Cases(unittest.TestCase):

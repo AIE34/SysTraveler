@@ -152,6 +152,11 @@ def manage(select):
                 print("  适用范围 ·", " / ".join(data[c.key].get(k) or "不限"
                                               for k in ("mode","system","version","arch")))
             print("  证据 ·", " / ".join(c.signals) or "仅手动检索")
+            if c.user_phrases:
+                from kb.model import hint_lines
+                print("  口述示例 ·", " / ".join(c.user_phrases))
+                for label, text in hint_lines(c.hints()):
+                    print(" ", label, "·", text)
             op = input("  [1] 编辑   [2] 删除   [0] 返回 > ").strip()
             if op == "1":
                 edit(select, c, data.get(c.key))

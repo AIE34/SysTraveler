@@ -99,7 +99,7 @@ def search(query, online=False, evidence=None, **context):
         options.append(dict(id=card.key, source="local" if card.key in data else reference(card.key), auto=bool(card.signals), title=card.title, symptoms=card.symptoms,
                             counter=card.counter, check=card.check, confidence=grade,
                             refs=[r["ref"] for r in matches], relevance=round(score, 4),
-                            current=bool(current)))
+                            current=bool(current), **card.hints(context.get("mode"))))
     priority = {"高": 3, "中": 2, "低": 1, "待核实": 0}
     # 先看本轮证据，再看可信程度。同一缺盘现象保留两种解释，不按相似度定因。
     options.sort(key=lambda x: (x["current"], priority[x["confidence"]], x["relevance"]), reverse=True)

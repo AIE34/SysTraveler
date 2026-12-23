@@ -2,6 +2,45 @@
 from casebook import CARDS
 
 SIGNALS = {
+    # symptoms 已停止自动触发的标签（防火墙拦截、系统时间大幅跳变、内存回收颠簸、
+    # 静态解析配置失效、NVMe 控制器模式异常、模拟环境软件仿真超时）保留映射，仅用于解码旧历史记录。
+    "内核启动参数异常": "cmdline",
+    "挂载选项不兼容": "mount_opts",
+    "文件系统日志回放失败": "fs_journal",
+    "PAM 认证异常": "pam",
+    "sudoers 语法异常": "sudoers",
+    "账户锁定或登录异常": "account_lock",
+    "强制访问控制拦截": "mac_denied",
+    "防火墙拦截": "firewall",
+    "代理配置不可达": "proxy",
+    "IP 地址冲突": "ip_conflict",
+    "服务启动超时": "timeout",
+    "服务环境或程序缺失": "env_missing",
+    "定时任务执行异常": "timer",
+    "显卡驱动或显示异常": "gpu",
+    "内存临时目录写满": "tmpfs_full",
+    "进程或线程数超限": "pids_limit",
+    "内存回收颠簸": "mem_thrash",
+    "端口或连接队列耗尽": "socket_exhaust",
+    "任务长期不可中断阻塞": "blocked_task",
+    "系统时间大幅跳变": "clock_jump",
+    "GRUB 环境块异常": "grub_env",
+    "加密卷映射配置异常": "crypttab",
+    "本机解析映射缺失": "hosts_map",
+    "静态解析配置失效": "resolv_broken",
+    "SSH 配置异常": "sshd_config",
+    "SELinux 上下文异常": "selinux_relabel",
+    "RPM 数据库异常": "rpmdb",
+    "NetworkManager 配置冲突": "nm_profile",
+    "APT 密钥异常": "apt_key",
+    "Snap 挂载异常": "snap_mount",
+    "NVMe 控制器模式异常": "nvme_mode",
+    # 仿真专用码：新标签按事实命名；旧标签保留为别名，便于解码既有历史记录。
+    "网络等待服务超时": "virt_network",
+    "显示管理器启动失败": "virt_display",
+    "模拟环境网络隔离等待": "virt_network",
+    "模拟环境显示服务退出": "virt_display",
+    "模拟环境软件仿真超时": "virt_slow",
     "传统引导分区缺失": "bios_grub",
     "ARM 启动文件缺失": "arm_efi",
     "模块版本冲突": "vermagic",
@@ -46,6 +85,9 @@ SIGNALS = {
     "进入紧急模式": "emergency", "权限拒绝": "denied",
 }
 KNOWN = {tag for card in CARDS for tag in card.signals} | {"inventory", "unsupported"}
+# guest.* 卡专用码只对模拟会话的串口/静默证据成立；原机、离线与检查日志命中同类措辞时，
+# 不把原机证据改写成模拟结论，仍按原作用域丢弃这些码。
+SIMULATION_ONLY = frozenset({"silent", "virt_controller", "virt_firmware", "virt_network", "virt_display", "virt_slow"})
 SCOPE = {"offline": {"offline", "offline_boot", "configuration"},
          "local_static": {"local_static", "configuration"}, "check": {"check"},
          "live": {"live"}, "simulation": {"simulation"}}
@@ -86,7 +128,14 @@ def normalize(report):
     records = []
 
     def record(ref, source, status, codes, scope, when):
-        records.append(dict(ref=ref, source=source, status=status, codes=sorted(set(codes) & KNOWN),
+        codes = set(codes) & KNOWN
+        if scope != "simulation":
+            kept = codes - SIMULATION_ONLY
+            # 只命中模拟专用码的非模拟来源不成证据，避免原机日志产出 virt_* 或空记录。
+            if codes and not kept:
+                return
+            codes = kept
+        records.append(dict(ref=ref, source=source, status=status, codes=sorted(codes),
                             scope=scope, time=when))
 
     groups = [("", report, mode)]

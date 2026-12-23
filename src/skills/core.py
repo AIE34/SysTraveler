@@ -38,6 +38,11 @@ class Operation:
     verification: str = ""
     rollback: str = ""
     systems: tuple[str, ...] = ("linux",)
+    purpose: str = ""
+
+
+PROBE_ONLY_MODES = {"offline", "local_static", "simulation"}
+OP_MODES = {"host", "copy", "registered", "workspace"} | PROBE_ONLY_MODES
 
 
 class Registry:
@@ -55,9 +60,10 @@ class Registry:
         for op in operations:
             if (not isinstance(op, Operation) or not op.id or op.id in self._skills
                     or op.id in self._operations or not callable(op.execute)
-                    or not op.modes or not set(op.modes) <= {"host", "copy", "registered", "workspace", "offline"}
-                    or ("offline" in op.modes and op.action != "probe")
+                    or not op.modes or not set(op.modes) <= OP_MODES
+                    or (set(op.modes) & PROBE_ONLY_MODES and op.action != "probe")
                     or not op.sources or not op.systems
+                    or not isinstance(op.purpose, str)
                     or op.action not in {"probe", "repair", "verify", "rollback", "snapshot",
                                          "simulate", "inject", "publish"}
                     or op.risk not in {"read", "backup", "modify", "overwrite"}
@@ -73,7 +79,8 @@ class Registry:
         """导出可展示的能力描述，不把内部可调用对象交给外部调用者。"""
         result = [dict(id=s.id, name=s.name, modes=s.modes, sources=s.sources,
                        actions=["detect"], read_only=True, risk="read", parameters=[],
-                       systems=["linux"], approval="none", verification="", rollback="")
+                       systems=["linux"], approval="none", verification="", rollback="",
+                       purpose="")
                   for s in self._skills.values()]
         if not detect_only:
             for op in self._operations.values():
@@ -81,6 +88,7 @@ class Registry:
                                    actions=[op.action], risk=op.risk, systems=op.systems,
                                    read_only=op.risk == "read", parameters=op.parameters,
                                    verification=op.verification, rollback=op.rollback,
+                                   purpose=op.purpose,
                                    approval={"read": "none", "backup": "menu", "modify": "confirm",
                                              "overwrite": "double"}[op.risk]))
         return result

@@ -1,9 +1,67 @@
-"""将内核、服务与启动日志中的已知错误归类为诊断线索。"""
+"""将内核、服务与启动日志中的已知错误归类为诊断线索。
+
+只收录有明确错误语义、能在真实日志文本中复现的措辞；正常启动提示、配置键名、
+构建警告和无法证实来源的措辞不自动触发，相关卡片保持手动排查或补充探针。
+"""
 
 from collections import Counter
 import re
 
 SIGNALS = {
+    # 启动参数只在明确解析失败或 root= 非法时触发；未知参数会交给用户态，属正常提示。
+    "内核启动参数异常": r"root= is invalid|disabling rootwait|failed to parse kernel command line",
+    # mount(8) 的 “wrong fs type, bad option, bad superblock” 同时涵盖坏超级块/缺 helper，不能归为选项不兼容。
+    "挂载选项不兼容": r"unrecognized mount option|unknown mount option",
+    "文件系统日志回放失败": r"jbd2:.{0,80}(?:recovery failed|error [-\d]+ while recovering)|xfs.{0,80}log recovery failed",
+    # 只认 PAM 加载/配置错误；普通登录失败（pam_unix authentication failure）是用户输错密码，不报 PAM 配置异常。
+    "PAM 认证异常": r"pam_\w+\([^)]+\):\s*(?:module is unknown|bad item)|unable to dlopen\([^)]*pam[^)]*\)|adding faulty module:[^\n]{0,80}pam|PAM[^\n]{0,20}(?:module is unknown|bad item)",
+    # 同时覆盖 sudo 输出、MESSAGE-only 的 “parse error in /etc/sudoers” 与 visudo 行。
+    "sudoers 语法异常": r"/etc/sudoers[^\n]{0,40}syntax error near line \d+|parse error in /etc/sudoers|syntax error near line \d+[^\n]{0,40}sudoers",
+    # 去掉裸 faillock：pam_faillock 的常规计数/查询也会出现该词；/bin 只限定常见登录 shell。
+    "账户锁定或登录异常": r"account (?:is )?locked due to|Consecutive login failures for user [^\n]{1,64} account temporarily locked|user account has expired|failed to execute /bin/(?:bash|sh|dash|zsh|fish): no such file",
+    # 只认 AppArmor 实际拒绝或同时含 selinux 与 denied 的行；sealert 命令/提示本身不是拒绝。
+    "强制访问控制拦截": r'apparmor="denied"|selinux[^\n]{0,80}denied',
+    # 防火墙拦截：UFW/iptables 的放行/丢弃行格式不统一，规则清理告警又会误命中，保持手动（证据映射保留兼容旧历史）。
+    "代理配置不可达": r"could not connect to proxy|proxyconnect tcp|failed to connect to [^\n]{0,60}\bproxy\b",
+    "IP 地址冲突": r"IPv6 duplicate address [0-9a-fA-F:]+ used by [0-9a-fA-F:]+ detected|(?<!no )duplicate address detected|arp[^\n]{0,50}duplicate",
+    "服务启动超时": r"start operation timed out",
+    "服务环境或程序缺失": r"status=203/exec|status=200/chdir|failed to load environment files",
+    # 只认 cron 单元/守护进程失败与 crontab 语法错误，不把 pam_unix(cron:session) 等会话行算进来。
+    "定时任务执行异常": r"(?:cron\.service|anacron|crond)[^\n]{0,60}(?:failed|error)|bad minute|bad hour|bad day|error in crontab|systemd-timer[^\n]{0,40}(?:failed|error)",
+    # 只认显卡驱动自身的加载/探测错误；模块 taint、未签名提示和显示管理器普通报错不算显卡驱动故障。
+    "显卡驱动或显示异常": r"(?:nvidia|amdgpu|nouveau|i915)[^\n]{0,80}(?:probe of [^\n]{0,40} failed|failed to (?:load|initialize|probe|resume|bind)|\[drm\][^\n]{0,25}\*ERROR\*|error [-\d]+|conflict)",
+    # 路径紧邻报错才触发，避免把根分区写满误报成 tmpfs。
+    "内存临时目录写满": r"(?:/tmp|/run)[^\n]{0,30}no space left on device|no space left on device[^\n]{0,20}[\s(]/(?:tmp|run)\b|tmpfs[^\n]{0,40}(?:full|no space left)",
+    # pthread_create 需带资源暂时不可用语义；内存不足（Cannot allocate memory）不走进程数超限。
+    "进程或线程数超限": r"fork: retry: resource temporarily unavailable|cgroup: fork rejected by pids|pthread_create[^\n]{0,20}(?:failed|error)[^\n]{0,40}(?:Resource temporarily unavailable|EAGAIN)",
+    # 内存回收颠簸：未找到可复现的内核/服务日志措辞，保持手动（证据映射保留）。
+    # EADDRNOTAVAIL 只在连接/发送路径触发；bind() 绑定未配置 IP 的报错不算端口耗尽。
+    "端口或连接队列耗尽": r"possible syn flooding|tcp: out of memory|(?:connect|connect\(\)|sendto|send|socket)[^\n]{0,40}Cannot assign requested address",
+    # 去掉 sysctl 配置名 hung_task_timeout_secs，只认任务真正被报告阻塞。
+    "任务长期不可中断阻塞": r"task [^\n]{1,80} blocked for more than \d+ seconds",
+    # 系统时间大幅跳变：'Time has been changed' 为 debug 级高频正常消息，make clock skew 是构建警告，保持手动。
+    "GRUB 环境块异常": r"invalid environment block|grubenv[^\n]{0,40}(?:corrupt|invalid)",
+    "加密卷映射配置异常": r"failed to (?:parse|load|read) /etc/crypttab|crypttab[^\n]{0,80}(?:invalid|missing|malformed|not found|failed)|/etc/crypttab[^\n]{0,80}(?:error|invalid|failed)",
+    # 去掉泛化的 unable to resolve host（wget 解析外网域名也会命中），只认本机名解析失败或 sudo 警告。
+    "本机解析映射缺失": r"sudo:\s*unable to resolve host|unable to resolve host [^\s:]+: (?:Name or service not known|Temporary failure in name resolution|No such file or directory)",
+    # 静态解析配置失效：resolv.conf 是文件状态而非日志事件，保持手动（证据映射保留）。
+    # 行号告警只认真正的语法/支持错误；Deprecated/Unsupported 等不阻止 sshd 启动的提示不触发。
+    "SSH 配置异常": r"sshd_config line \d+:[^\n]{0,40}bad configuration options?|bad configuration option:\s*\S+|terminating, \d+ bad configuration options|sshd[^\n]{0,40}bad configuration options?",
+    # 正常 autorelabel 维护（更新策略或 touch /.autorelabel）不触发；只在 relabel 失败或标签错误时触发。
+    "SELinux 上下文异常": r"selinux[^\n]{0,60}relabel[^\n]{0,60}(?:fail|error)|selinux[^\n]{0,60}(?:unlabeled_t|invalid context)",
+    "RPM 数据库异常": r"error: rpmdb|rpmdb[^\n]{0,80}(?:corrupt|open failed|BDB\d+|failed)",
+    # NetworkManager 自身消息在 MESSAGE-only 路径不含进程名；只认 nmcli 的档案/设备不匹配报错，不用泛化的 connection failed。
+    "NetworkManager 配置冲突": r"No suitable device found for this connection|profile is not suitable for this device",
+    # 去掉裸 signed-by：它是配置字段名，正常仓库配置文本也会出现。
+    "APT 密钥异常": r"no_pubkey|expkeysig|the following signatures couldn.t be verified",
+    # 去掉裸 loop device：snapd 正常操作也会提到 loop 设备。
+    "Snap 挂载异常": r"snapd[^\n]{0,80}(?:mount failed|cannot mount|failed to mount)|snap-[^\n]{0,80}\.mount[^\n]{0,40}failed",
+    # NVMe 控制器模式异常：vmd/nvme 措辞未经真实日志证实，保持手动（证据映射保留）。
+    # 等待联网/显示管理器失败在原机与模拟副本都会出现，标签按事实命名；normalize 只在 simulation 作用域把
+    # 它们落成 virt_network/virt_display，原机、离线与检查日志不会得到 guest.* 结论。
+    "网络等待服务超时": r"(?:systemd-networkd-wait-online|NetworkManager-wait-online)(?:\.service|\[\d+\])?[^\n]{0,80}(?:timeout|timed out|Timeout|failed|Failed)|Timeout occurred while waiting for network connectivity|Timed out waiting for network connectivity",
+    "显示管理器启动失败": r"(?:gdm|lightdm|sddm|xorg)\.service:[^\n]{0,50}Failed with result|(?:failed to start|Failed to start) (?:gdm|lightdm|sddm|xorg)|no screens found|(?:gdm|lightdm|sddm|xorg)[^\n]{0,80}failed to start|Gdm:[^\n]{0,80}Failed",
+    # 模拟环境软件仿真超时：串口看不到可靠的 TCG 超时措辞，guest.timeout 保持手动（证据映射保留）。
     "传统引导分区缺失": r"no bios boot partition|no bios boot|gpt partition label contains no bios boot",
     "ARM 启动文件缺失": r"(?:failed to (?:load|open)|not found).{0,80}bootaa64\.efi|bootaa64\.efi.{0,60}not found",
     "模块版本冲突": r"version magic .{0,160}should be|invalid module format",

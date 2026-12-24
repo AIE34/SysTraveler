@@ -1424,7 +1424,7 @@ def offline_config_probe(context):
 
     if not isinstance(context, StaticTarget):
         raise ValueError("静态目标未绑定")
-    rules = tuple(rule for rule in RULES if rule.key != "boot")
+    rules = tuple(rule for rule in RULES if rule.key not in ("boot", "grub"))
     rule_paths = tuple(rule.path for rule in rules)
     readable, cache = [], {}
 

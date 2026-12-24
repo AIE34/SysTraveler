@@ -14,6 +14,7 @@ import time
 import uuid
 
 from faults import CASES, BY_KEY
+from linuxfs import DIRECT_FS, btrfs_mount_kwargs, safe_mount, verify_direct_target
 from repair import (mounted, atomic, audit, boot_ref, config, diagnose, digest, layout, locked_case,
                     plan, private_file, read_config, sync_directory)
 from simulation import (Monitor, accelerator, discover, inventory, layer, machine,
@@ -25,6 +26,7 @@ REPAIRS = Path("/var/lib/syst/repairs")
 
 
 def require(ok, message):
+    """安全不变量断言：条件不成立时抛出 ValueError，阻断后续扫描或写入。"""
     if not ok:
         raise ValueError(message)
 
@@ -66,9 +68,14 @@ def inspect_target(binding, token, *, installed=False):
 
 
 @contextmanager
-def partition(row, write=False, mount_parent=None):
-    """按已核对的设备号挂载 ext4（或只读挂载 vfat 核验 EFI），确认实际文件系统确属所选设备。"""
-    fs = row.get("fs") or "ext4"
+def partition(row, write=False, mount_parent=None, subvol=None, subvolid=None):
+    """按已核对的设备号挂载 ext4/XFS/Btrfs（或只读挂载 vfat 核验 EFI），确认实际文件系统确属所选设备。"""
+    fs = (row.get("fs") or "ext4").lower()
+    if fs in ("xfs", "btrfs"):
+        parent = mount_parent or LAB
+        with safe_mount(row, write=write, subvol=subvol, subvolid=subvolid, mount_parent=parent) as path:
+            yield path
+        return
     if fs == "vfat":
         require(not write, "vfat 分区仅允许只读核验")
         opts = "nodev,nosuid,noexec,ro"
@@ -94,11 +101,13 @@ def partition(row, write=False, mount_parent=None):
 
 
 def current(root):
+    """只读挂载已核对的根分区并返回 /etc/fstab 原始字节。"""
     with partition(root) as path:
         return config(path).read_bytes()
 
 
 def original_config(binding):
+    """读取登记时的原始 fstab 备份并核验 SHA-256 摘要，防止恢复基准被篡改。"""
     original = private_file(LAB / "original.fstab").read_bytes()
     require(digest(original) == binding["config"], "原配置备份异常")
     return original
@@ -136,6 +145,7 @@ def verified_backup(binding, root, quiet=False):
 
 
 def changes(before, original, rows, root, boot, inject):
+    """计算登记盘 /boot 故障注入或撤销的目标字节；发现备份以外的额外改动即拒绝覆盖。"""
     clean = diagnose(original, rows, root)
     entry = boot_ref(clean)
     require(clean.status == "clear" and entry["reference"] == "LABEL=BOOT"
@@ -155,6 +165,7 @@ def changes(before, original, rows, root, boot, inject):
 
 
 def startup(root, quiet=False):
+    """以只读基础盘+临时写层启动登记盘并监听串口，出现 emergency mode 即判失败。"""
     with open_target(root) as (fd, size), layer(size) as overlay, \
             machine(fd, overlay, accelerator()) as proc:
         mon = Monitor(proc)
@@ -173,6 +184,7 @@ def startup(root, quiet=False):
 
 
 def active_fault(root):
+    """对比 fault.json 摘要与当前磁盘文件；若已被外部修改则抛错停止，避免误撤销。"""
     record = LAB / "fault.json"
     if not record.exists():
         return None
@@ -187,6 +199,7 @@ def active_fault(root):
 
 
 def record_fault(case, before, after):
+    """以临时文件+fsync+os.replace 原子记录当前注入故障的键名及前后文件摘要。"""
     with tempfile.NamedTemporaryFile(dir=LAB, mode="w", delete=False) as out:
         json.dump(dict(key=case.key, before=digest(before), after=digest(after)), out)
         out.flush()
@@ -196,6 +209,7 @@ def record_fault(case, before, after):
 
 
 def config_change(case, original, before, inject):
+    """生成非启动配置故障注入或精确撤销后的字节，内容与基线不符时中止。"""
     bad = case.inject(original)
     if inject:
         require(before == original, "配置与备份不符，已取消")
@@ -243,6 +257,7 @@ def config_task(binding, token, root, case, action):
 
 
 def select_fault(*, include_cycle=False, cycle_active=False):
+    """交互展示可选注入故障编号；仅在模拟工作区中按需追加多分支依赖环演示项。"""
     print("\n  选择故障\n  [1] 启动挂载失败")
     for number, case in enumerate(CASES, 2):
         print(f"  [{number}] {case.label}")
@@ -257,11 +272,11 @@ def select_fault(*, include_cycle=False, cycle_active=False):
 
 def independent(binding, token, root, rows, guided, skills=None):
     """根据现场证据执行通用修复，只有启动挂载修复才追加隔离启动检查。"""
-    from treatment import has_kernel, run
+    from treatment import check_boot_media, run
 
     def kernel(row):
         with partition(row) as path:
-            return has_kernel(path)
+            return check_boot_media(row, path)
 
     def recheck():
         again, _, group = inspect_target(binding, token)
@@ -276,13 +291,15 @@ def independent(binding, token, root, rows, guided, skills=None):
         from agent import batch
         done = batch(LAB, rows, root, lambda write: partition(root, write), kernel,
                      recheck, skills, "registered", guided)
-        if "repair.boot" in done:
-            return verify(root, current(root))
+        if not done:
+            return 1
+        if "repair.boot" in done or "repair.grub" in done:
+            return verify(root, current(root), guided)
         return 0
     result = run(LAB, rows, root, lambda write: partition(root, write), kernel, recheck, guided)
     if result == "boot":
         return verify(root, current(root), guided)
-    return int(guided and result is None)
+    return 1 if result is None else 0
 
 
 def perform(binding, token, action, key="boot"):
@@ -371,20 +388,31 @@ def direct_folder(root_uuid):
 
 
 def direct_target(token):
-    """通用离线目标复核：不限制主板厂商，严格按身份令牌、挂载状态和同盘分区校验。"""
+    """通用离线目标复核：不限制主板厂商，支持普通单盘 ext4/XFS/Btrfs 与单盘线性已激活 LV。"""
     from simulation import identity
     rows = discover(inventory())
-    matches = [r for r in rows if r.get("os") and r.get("type") == "part"
-               and r.get("uuid") and r.get("partuuid") and identity(r) == token]
+    matches = [r for r in rows if r.get("os") and r.get("type") in ("part", "lvm")
+               and r.get("uuid") and (r.get("partuuid") or r.get("type") == "lvm")
+               and identity(r) == token]
     require(len(matches) == 1, "目标分区缺失、重复或身份已变化")
     root = matches[0]
     require(root.get("selectable") and not root.get("protected") and not root.get("mounts")
-            and not root.get("ro") and not root.get("conflict") and root.get("fs") == "ext4",
-            "仅支持未挂载、未受保护且可写的离线 ext4 根分区")
-    group = [r for r in rows if r.get("disk") == root.get("disk") and r.get("type") == "part"]
+            and not root.get("ro") and not root.get("conflict") and root.get("fs") in DIRECT_FS,
+            "仅支持未挂载、未受保护且可写的离线 ext4/XFS/Btrfs 根分区或单盘线性 LV")
+    if root.get("type") == "lvm":
+        parents = sorted(set(root.get("lvm_parents") or ([root["disk"]] if root.get("disk") else [])))
+        require(len(parents) == 1, "LVM 目标跨多块物理盘或父盘不明，拒绝写入")
+    group = [r for r in rows if r.get("disk") == root.get("disk") and r.get("type") in ("part", "lvm")]
     uuids = [r["uuid"] for r in group if r.get("uuid")]
     require(len(uuids) == len(set(uuids)) and not any(r.get("conflict") or r.get("protected") for r in group),
             "目标盘存在冲突、受保护分区或重复 UUID")
+    if root.get("fs") in ("xfs", "btrfs") or root.get("type") == "lvm":
+        verified = verify_direct_target(root, group)
+        if root.get("fs") == "btrfs":
+            require(verified.get("subvol") is not None, "Btrfs 根子卷不明确，拒绝写入")
+            root = dict(root, subvol=verified["subvol"])
+        elif verified.get("subvol") is not None:
+            root = dict(root, subvol=verified["subvol"])
     return root, group
 
 
@@ -398,9 +426,15 @@ def direct_repair(token, guided=False, skills=None):
         with partition(row, mount_parent=folder) as path:
             return check_boot_media(row, path)
 
+    def access(write):
+        if root.get("fs") == "btrfs":
+            return partition(root, write, mount_parent=folder, **btrfs_mount_kwargs(root.get("subvol")))
+        return partition(root, write, mount_parent=folder)
+
     def recheck():
         again, group = direct_target(token)
         require(again["device"] == root["device"] and
+                again.get("subvol") == root.get("subvol") and
                 [(r["device"], r["uuid"]) for r in group] ==
                 [(r["device"], r["uuid"]) for r in rows], "分区已变化，停止写入")
 
@@ -409,15 +443,21 @@ def direct_repair(token, guided=False, skills=None):
             print(f"  离线系统盘 · {root['path']}（UUID {root['uuid']}）")
         if skills is not None:
             from agent import batch
-            batch(folder, rows, root, lambda write: partition(root, write, mount_parent=folder),
-                  kernel, recheck, skills, "direct", guided)
+            done = batch(folder, rows, root, access, kernel, recheck, skills, "direct", guided)
+            if not done:
+                return 1
+            print("  说明 · 仅完成配置写入与回读复查，尚未验证启动。")
             return 0
-        result = run(folder, rows, root, lambda write: partition(root, write, mount_parent=folder),
-                     kernel, recheck, guided, mode="direct")
-        return int(guided and result is None)
+        result = run(folder, rows, root, access, kernel, recheck, guided, mode="direct")
+        if result is None:
+            return 1
+        if result != "cancelled":
+            print("  说明 · 仅完成配置写入与回读复查，尚未验证启动。")
+        return 0
 
 
 def main(argv):
+    """syst lab 入口：匹配已登记实验盘时走整盘保护路径，否则仅允许 direct 单文件受控修复。"""
     parser = argparse.ArgumentParser(prog="syst lab")
     parser.add_argument("action", choices=("inject", "restore", "repair", "verify", "guided", "agent"))
     parser.add_argument("token")

@@ -1,0 +1,690 @@
+"""离线根目录的跨发行版 GRUB、initramfs 与内核版本配对只读诊断。
+
+安全边界：
+1. 仅使用独立只读访问器读取目标根目录内的有限元数据与配置文本。
+2. 逐级拒绝符号链接、绝对路径、父目录穿越、跨设备访问与 Windows 重解析点。
+3. 严禁执行目标系统中的任何程序，也不自动执行任何宿主机修复命令。
+4. 仅产出适配发行版的修复前置条件与需人工审批建议，绝不混淆目标与救援机证据。
+"""
+import re
+
+from platform_matrix import (
+    INITRAMFS_STACKS,
+    MATRIX,
+    normalize_distro_id,
+)
+
+SCHEMA_VERSION = "syst.boot_health/1"
+
+MAX_DIR_ENTRIES = 1024
+MAX_CONFIG_BYTES = 131072
+MAX_BLS_FILES = 64
+MAX_BLS_BYTES = 16384
+MAX_GRUB_ENTRIES = 64
+
+# 常见的无版本号内核/镜像命名（主要见于 Arch Linux mkinitcpio 体系）。
+ARCH_PRESET_KERNEL_RE = re.compile(r"^vmlinuz-(linux(?:-[a-z0-9_.-]+)?)$")
+ARCH_PRESET_INITRD_RE = re.compile(r"^initramfs-(linux(?:-[a-z0-9_.-]+)?)\.img$")
+# 标准带版本号内核命名。
+VERSIONED_KERNEL_RE = re.compile(r"^vmlinuz-([0-9][A-Za-z0-9_.+-]*)$")
+# 标准带版本号 initramfs 命名（Debian/Ubuntu、RHEL/Fedora/openEuler/Rocky、openSUSE）。
+VERSIONED_INITRD_PATTERNS = (
+    re.compile(r"^initrd\.img-([0-9][A-Za-z0-9_.+-]*)$"),
+    re.compile(r"^initramfs-([0-9][A-Za-z0-9_.+-]*)\.img$"),
+    re.compile(r"^initrd-([0-9][A-Za-z0-9_.+-]*)$"),
+)
+
+# 各发行版需人工审批的修复建议模板（仅作文字建议，绝不自动执行）。
+DISTRO_REPAIR_PLANS = {
+    "ubuntu": {
+        "initramfs_cmd": "update-initramfs -u -k <内核版本>",
+        "grub_cmd": "grub-mkconfig -o /boot/grub/grub.cfg",
+        "grub_cfg": "boot/grub/grub.cfg",
+        "initramfs_tool": "initramfs-tools",
+        "notes": "若目标改用 dracut，请改用 `dracut --force /boot/initramfs-<内核版本>.img <内核版本>`。",
+    },
+    "debian": {
+        "initramfs_cmd": "update-initramfs -u -k <内核版本>",
+        "grub_cmd": "grub-mkconfig -o /boot/grub/grub.cfg",
+        "grub_cfg": "boot/grub/grub.cfg",
+        "initramfs_tool": "initramfs-tools",
+        "notes": "若目标改用 dracut，请确认 /etc/dracut.conf 后再手工重建。",
+    },
+    "openeuler": {
+        "initramfs_cmd": "dracut --force /boot/initramfs-<内核版本>.img <内核版本>",
+        "grub_cmd": "grub2-mkconfig -o /boot/grub2/grub.cfg",
+        "grub_cfg": "boot/grub2/grub.cfg",
+        "initramfs_tool": "dracut",
+        "notes": "UEFI 系统需核对 /boot/efi/EFI/openEuler/grub.cfg 是否为转发配置，避免误覆盖。",
+    },
+    "rocky": {
+        "initramfs_cmd": "dracut --force /boot/initramfs-<内核版本>.img <内核版本>",
+        "grub_cmd": "grub2-mkconfig -o /boot/grub2/grub.cfg",
+        "grub_cfg": "boot/grub2/grub.cfg",
+        "initramfs_tool": "dracut",
+        "notes": "若启用 BLS（GRUB_ENABLE_BLSCFG=true），请同时核对 /boot/loader/entries/*.conf。",
+    },
+    "rhel": {
+        "initramfs_cmd": "dracut --force /boot/initramfs-<内核版本>.img <内核版本>",
+        "grub_cmd": "grub2-mkconfig -o /boot/grub2/grub.cfg",
+        "grub_cfg": "boot/grub2/grub.cfg",
+        "initramfs_tool": "dracut",
+        "notes": "若启用 BLS，请勿手工覆盖转发用 grub.cfg；涉订阅源变更需人工确认。",
+    },
+    "fedora": {
+        "initramfs_cmd": "dracut --force /boot/initramfs-<内核版本>.img <内核版本>",
+        "grub_cmd": "grub2-mkconfig -o /boot/grub2/grub.cfg",
+        "grub_cfg": "boot/grub2/grub.cfg",
+        "initramfs_tool": "dracut",
+        "notes": "Fedora 默认使用 BLS（/boot/loader/entries/*.conf），重建前确认 /etc/kernel/cmdline。",
+    },
+    "arch": {
+        "initramfs_cmd": "mkinitcpio -P",
+        "grub_cmd": "grub-mkconfig -o /boot/grub/grub.cfg",
+        "grub_cfg": "boot/grub/grub.cfg",
+        "initramfs_tool": "mkinitcpio",
+        "notes": "可按预设仅重建单个内核（如 `mkinitcpio -p linux`）；若改用 dracut 请相应替换。",
+    },
+    "opensuse": {
+        "initramfs_cmd": "dracut --force /boot/initramfs-<内核版本>.img <内核版本>",
+        "grub_cmd": "grub2-mkconfig -o /boot/grub2/grub.cfg",
+        "grub_cfg": "boot/grub2/grub.cfg",
+        "initramfs_tool": "dracut",
+        "notes": "若使用 Btrfs 快照，请确认当前子卷挂载点与 /boot 归属一致后再操作。",
+    },
+}
+
+
+def _safe_list_dir(accessor, relative):
+    """通过访问器安全列出目录项（限制最大条目数），不支持或不可读时返回 None。"""
+    lister = accessor.get("list_dir")
+    if lister is None:
+        return None
+    try:
+        items = lister(relative)
+    except OSError:
+        return None
+    if items is None:
+        return None
+    return sorted(items)[:MAX_DIR_ENTRIES]
+
+
+def _safe_read_text(accessor, relative, max_bytes=MAX_CONFIG_BYTES):
+    """通过访问器安全读取有限大小文本，返回截断标记。"""
+    reader = accessor.get("read_text")
+    if reader is None:
+        return None
+    try:
+        text = reader(relative)
+    except OSError:
+        return None
+    if text is None:
+        return None
+    if len(text) > max_bytes:
+        return text[:max_bytes]
+    return text
+
+
+def _safe_file_size(accessor, relative):
+    """通过访问器获取常规文件字节数，不可用时返回 None。"""
+    sizer = accessor.get("file_size")
+    if sizer is None:
+        return None
+    try:
+        return sizer(relative)
+    except OSError:
+        return None
+
+
+def _is_rescue_initrd(name):
+    """识别 dracut 救援镜像，避免将通用救援镜像误判为无配对内核的孤立文件。"""
+    return name.startswith("initramfs-0-rescue-") and name.endswith(".img")
+
+
+def _classify_boot_files(accessor, boot_entries):
+    """从 boot/ 目录条目中分类内核、initramfs 与其他引导文件（不跟进符号链接）。"""
+    kernels = []
+    initramfs = []
+    for name in boot_entries:
+        rel = f"boot/{name}"
+        if name.startswith("vmlinuz-"):
+            size = _safe_file_size(accessor, rel)
+            m_ver = VERSIONED_KERNEL_RE.fullmatch(name)
+            m_arch = None if m_ver else ARCH_PRESET_KERNEL_RE.fullmatch(name)
+            if m_ver:
+                key, kind = m_ver.group(1), "versioned"
+            elif m_arch:
+                key, kind = m_arch.group(1), "preset"
+            else:
+                key, kind = name.removeprefix("vmlinuz-"), "unknown"
+            kernels.append({
+                "name": name,
+                "path": rel,
+                "key": key,
+                "naming": kind,
+                "bytes": size,
+                "matched_initramfs": [],
+                "modules_present": None,
+            })
+            continue
+
+        if _is_rescue_initrd(name):
+            initramfs.append({
+                "name": name,
+                "path": rel,
+                "key": "0-rescue",
+                "naming": "rescue",
+                "fallback": False,
+                "bytes": _safe_file_size(accessor, rel),
+                "matched_kernel": None,
+            })
+            continue
+
+        matched = False
+        for pat in VERSIONED_INITRD_PATTERNS:
+            m = pat.fullmatch(name)
+            if m:
+                initramfs.append({
+                    "name": name,
+                    "path": rel,
+                    "key": m.group(1),
+                    "naming": "versioned",
+                    "fallback": False,
+                    "bytes": _safe_file_size(accessor, rel),
+                    "matched_kernel": None,
+                })
+                matched = True
+                break
+        if matched:
+            continue
+
+        m_arch = ARCH_PRESET_INITRD_RE.fullmatch(name)
+        if m_arch:
+            arch_key = m_arch.group(1)
+            is_fallback = arch_key.endswith("-fallback")
+            if is_fallback:
+                arch_key = arch_key[: -len("-fallback")]
+            initramfs.append({
+                "name": name,
+                "path": rel,
+                "key": arch_key,
+                "naming": "preset",
+                "fallback": is_fallback,
+                "bytes": _safe_file_size(accessor, rel),
+                "matched_kernel": None,
+            })
+    return kernels, initramfs
+
+
+def _scan_module_dirs(accessor):
+    """只读收集 lib/modules 与 usr/lib/modules 目录名；二者均不存在时视为缺证。"""
+    modules = set()
+    found_any_root = False
+    for rel in ("usr/lib/modules", "lib/modules"):
+        entries = _safe_list_dir(accessor, rel)
+        if entries is not None:
+            found_any_root = True
+            modules.update(entries)
+    return modules if found_any_root else None
+
+
+def _parse_grub_cfg(text, boot_file_map, root_info=None):
+    """静态解析 grub.cfg 中的字面内核、initramfs 与 root= 引用（不解析动态脚本）。"""
+    refs = []
+    missing_targets = []
+    empty_targets = []
+    root_mismatches = []
+    unresolved = []
+
+    expected_root = root_info or {}
+    for line_no, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split()
+        cmd = parts[0]
+        if cmd not in ("linux", "linuxefi", "linux16", "initrd", "initrdefi", "initrd16"):
+            continue
+        is_kernel = cmd.startswith("linux")
+        if len(parts) < 2:
+            unresolved.append({"line": line_no, "reason": f"{cmd} 缺少路径参数"})
+            continue
+        args = parts[1:2] if is_kernel else parts[1:]
+        for arg in args:
+            if arg.startswith("#"):
+                break
+            m = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", arg)
+            if not m:
+                unresolved.append({"line": line_no, "reason": f"非常规或动态引用：{arg[:80]}"})
+                continue
+            fname = m.group(1)
+            fsize = boot_file_map.get(fname)
+            present = fname in boot_file_map
+            ref = {
+                "line": line_no,
+                "kind": "kernel" if is_kernel else "initrd",
+                "name": fname,
+                "present": present,
+                "bytes": fsize,
+            }
+            if not present:
+                missing_targets.append({"line": line_no, "kind": ref["kind"], "name": fname})
+            elif fsize == 0:
+                empty_targets.append({"line": line_no, "kind": ref["kind"], "name": fname})
+            if is_kernel:
+                root_arg = next((a[5:] for a in parts[2:] if a.startswith("root=")), "")
+                key, _, val = root_arg.partition("=")
+                exp = expected_root.get(key.lower()) if key else None
+                if root_arg and exp and val and "$" not in val:
+                    matched = (exp.lower() == val.lower() if key.endswith("UUID") else exp == val)
+                    ref["root_match"] = matched
+                    if not matched:
+                        root_mismatches.append({
+                            "line": line_no,
+                            "reference": root_arg,
+                            "expected": f"{key}={exp}",
+                        })
+                elif root_arg and ("$" in val or not exp):
+                    unresolved.append({"line": line_no, "reason": f"root 引用未核实：{root_arg[:80]}"})
+            refs.append(ref)
+        if len(refs) >= MAX_GRUB_ENTRIES:
+            unresolved.append({"line": line_no, "reason": f"解析达到上限（{MAX_GRUB_ENTRIES} 条）"})
+            break
+    return {
+        "entries": refs,
+        "missing_targets": missing_targets,
+        "empty_targets": empty_targets,
+        "root_mismatches": root_mismatches,
+        "unresolved": unresolved,
+    }
+
+
+def _scan_bls_entries(accessor, boot_file_map):
+    """只读检查 boot/loader/entries/*.conf（Fedora/RHEL/Rocky 常见 BLS 引导条目）。"""
+    names = _safe_list_dir(accessor, "boot/loader/entries")
+    if names is None:
+        return {"present": False, "entries": [], "missing_targets": [], "empty_targets": [], "truncated": False}
+    conf_names = [n for n in names if n.endswith(".conf")]
+    truncated = len(conf_names) > MAX_BLS_FILES
+    entries = []
+    missing_targets = []
+    empty_targets = []
+    for name in conf_names[:MAX_BLS_FILES]:
+        rel = f"boot/loader/entries/{name}"
+        text = _safe_read_text(accessor, rel, max_bytes=MAX_BLS_BYTES)
+        if text is None:
+            continue
+        item = {"file": rel, "linux": None, "initrd": [], "version": None}
+        for line in text.splitlines():
+            parts = line.strip().split()
+            if len(parts) < 2:
+                continue
+            if parts[0] == "version":
+                item["version"] = parts[1]
+            elif parts[0] == "linux":
+                item["linux"] = parts[1]
+                m = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", parts[1])
+                if m:
+                    fname = m.group(1)
+                    if fname not in boot_file_map:
+                        missing_targets.append({"file": rel, "kind": "kernel", "name": fname})
+                    elif boot_file_map[fname] == 0:
+                        empty_targets.append({"file": rel, "kind": "kernel", "name": fname})
+            elif parts[0] == "initrd":
+                item["initrd"].extend(parts[1:])
+                for arg in parts[1:]:
+                    m = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", arg)
+                    if m:
+                        fname = m.group(1)
+                        if fname not in boot_file_map:
+                            missing_targets.append({"file": rel, "kind": "initrd", "name": fname})
+                        elif boot_file_map[fname] == 0:
+                            empty_targets.append({"file": rel, "kind": "initrd", "name": fname})
+        entries.append(item)
+    return {
+        "present": True,
+        "entries": entries,
+        "missing_targets": missing_targets,
+        "empty_targets": empty_targets,
+        "truncated": truncated,
+    }
+
+
+def _select_grub_candidates(distro_id):
+    spec = MATRIX.get(distro_id)
+    if spec and spec["grub"]["variant"] == "grub2":
+        return ("grub2", ("boot/grub2/grub.cfg", "boot/grub/grub.cfg"))
+    if spec and spec["grub"]["variant"] == "grub":
+        return ("grub", ("boot/grub/grub.cfg", "boot/grub2/grub.cfg"))
+    return ("unknown", ("boot/grub/grub.cfg", "boot/grub2/grub.cfg"))
+
+
+def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_report=None):
+    """生成适配发行版的修复前置条件与需人工审批建议（绝不自动执行宿主命令）。"""
+    plan = DISTRO_REPAIR_PLANS.get(distro_id)
+    detected_initrd_tools = []
+    if platform_report:
+        detected_initrd_tools = [
+            item["id"]
+            for item in platform_report.get("components", {}).get("initramfs", {}).get("detected", [])
+        ]
+    initramfs_tool = detected_initrd_tools[0] if detected_initrd_tools else (
+        plan["initramfs_tool"] if plan else "unknown"
+    )
+    grub_cfg_path = grub_info.get("config") or (plan["grub_cfg"] if plan else "boot/grub/grub.cfg 或 boot/grub2/grub.cfg")
+
+    prerequisites = [
+        "确认当前诊断仅读取目标根目录独立证据，未混入救援宿主机 /boot 或配置",
+        "如目标存在独立 /boot 或 /boot/efi 分区，先核验其设备标识、文件系统与归属再执行任何手工修复",
+        "任何写入或重建前必须完成目标关键配置文件备份（/etc/fstab、grub.cfg 与待重建镜像）",
+        "如在救援环境 chroot 重建镜像，须由运维人员人工核对并挂载目标根、/boot、/proc、/sys、/dev 并审批",
+        "重构或修改完成后须回读核验并在独立环境验证启动（本模块不自动执行宿主机命令）",
+    ]
+    if distro_id == "opensuse":
+        prerequisites.append("若为 Btrfs 根文件系统，先确认默认根子卷与快照层级，避免在错误子卷上重建")
+    elif distro_id in ("fedora", "rhel", "rocky"):
+        prerequisites.append("若启用 BLS，先核对 /etc/kernel/cmdline 与 /boot/loader/entries/*.conf 一致性")
+
+    suggestions = []
+
+    def add_suggestion(action_id, title, command_hint, rationale):
+        suggestions.append({
+            "id": action_id,
+            "title": title,
+            "distro_id": distro_id,
+            "initramfs_tool": initramfs_tool,
+            "command_hint": command_hint,
+            "rationale": rationale,
+            "approval_required": True,
+            "auto_execute": False,
+        })
+
+    if pairing["missing_initramfs"] or any(m["kind"] == "initrd" for m in pairing["empty_media"]):
+        missing_keys = [m["key"] for m in pairing["missing_initramfs"]]
+        if plan:
+            cmd = plan["initramfs_cmd"]
+            if initramfs_tool == "dracut" and distro_id in ("ubuntu", "debian"):
+                cmd = "dracut --force /boot/initramfs-<内核版本>.img <内核版本>"
+            elif initramfs_tool == "dracut" and distro_id == "arch":
+                cmd = "dracut --force /boot/initramfs-<预设>.img <内核版本>"
+        else:
+            cmd = "按实际工具手工执行 update-initramfs / dracut / mkinitcpio"
+        add_suggestion(
+            "boot.rebuild_initramfs",
+            "按目标发行版人工审批重建缺失或空 initramfs",
+            cmd,
+            f"检测到缺少或为空的 initramfs 配对项：{', '.join(missing_keys) or '详见 empty_media'}",
+        )
+
+    if pairing["missing_grub_targets"] or pairing["root_mismatches"] or not grub_info.get("config"):
+        cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
+        add_suggestion(
+            "boot.regenerate_grub",
+            "人工核对后重新生成或修正 GRUB 配置",
+            cmd,
+            "存在 GRUB 引用缺失、root= 不匹配或主配置缺失；不执行目标程序、不自动写入",
+        )
+
+    if pairing["missing_modules"]:
+        add_suggestion(
+            "boot.verify_kernel_modules",
+            "核对目标内核包与模块目录完整性",
+            "进入受控环境核对已安装内核包与 /lib/modules/<内核版本> 是否完整",
+            f"以下内核未见对应模块目录：{', '.join(pairing['missing_modules'])}",
+        )
+
+    if pairing["orphan_initramfs"]:
+        add_suggestion(
+            "boot.review_orphan_initramfs",
+            "人工复核孤立 initramfs 镜像",
+            "核对是否因卸载内核残留或自定义命名导致，确认前不要直接删除",
+            f"未找到对应内核的镜像：{', '.join(item['name'] for item in pairing['orphan_initramfs'])}",
+        )
+
+    if gaps and not suggestions:
+        add_suggestion(
+            "boot.collect_missing_evidence",
+            "补齐缺失的离线引导证据后复检",
+            "只读挂载目标独立 /boot 或提供完整根目录副本后重新运行 capabilities --target",
+            "；".join(gaps[:3]),
+        )
+
+    if plan:
+        prerequisites.append(plan["notes"])
+
+    return prerequisites, suggestions
+
+
+def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_info=None):
+    """对离线根目录样本执行跨发行版 GRUB + initramfs + 内核版本配对只读诊断。"""
+    distro_id = normalize_distro_id(os_info)
+    in_matrix = distro_id in MATRIX
+    base_result = {
+        "schema": SCHEMA_VERSION,
+        "evidence_scope": "offline_target" if accessor is not None else "none",
+        "source": accessor.get("source", "unknown") if accessor is not None else "none",
+        "distro_id": distro_id,
+        "in_matrix": in_matrix,
+        "executed_target_programs": False,
+        "executed_host_commands": False,
+        "auto_execute": False,
+    }
+
+    if accessor is None:
+        gaps = ["未提供离线目标根目录只读访问器，无法诊断 GRUB、initramfs 与内核版本配对"]
+        prerequisites, suggestions = _build_suggestions(
+            distro_id,
+            "unknown",
+            {
+                "missing_initramfs": [],
+                "empty_media": [],
+                "missing_grub_targets": [],
+                "root_mismatches": [],
+                "missing_modules": [],
+                "orphan_initramfs": [],
+            },
+            {"config": None},
+            gaps,
+            platform_report,
+        )
+        base_result.update({
+            "status": "unknown",
+            "summary": "证据不足：未提供离线目标根目录访问器",
+            "grub": {"variant": "unknown", "config": None, "entries": [], "unresolved": [], "bls": None},
+            "kernels": [],
+            "initramfs": [],
+            "pairing": {
+                "status": "unknown",
+                "paired_kernels": [],
+                "missing_initramfs": [],
+                "empty_media": [],
+                "orphan_initramfs": [],
+                "missing_grub_targets": [],
+                "root_mismatches": [],
+                "missing_modules": [],
+            },
+            "findings": [],
+            "gaps": gaps,
+            "prerequisites": prerequisites,
+            "suggestions": suggestions,
+        })
+        return base_result
+
+    gaps = []
+    findings = []
+
+    boot_entries = _safe_list_dir(accessor, "boot")
+    boot_file_map = {}
+    if boot_entries is None:
+        gaps.append("未找到或无法安全列举目标 boot/ 目录（可能为独立 /boot 分区、符号链接或缺失）")
+        kernels, initramfs = [], []
+    else:
+        for name in boot_entries:
+            boot_file_map[name] = _safe_file_size(accessor, f"boot/{name}")
+        kernels, initramfs = _classify_boot_files(accessor, boot_entries)
+        if not kernels:
+            gaps.append("目标 boot/ 目录内未发现 vmlinuz-* 内核文件")
+        if not initramfs:
+            gaps.append("目标 boot/ 目录内未发现已知 initramfs/initrd 镜像")
+
+    module_dirs = _scan_module_dirs(accessor)
+    if module_dirs is None:
+        gaps.append("目标根目录未见 lib/modules 或 usr/lib/modules，无法核对内核模块目录")
+
+    # 配对内核与 initramfs
+    paired_kernels = []
+    missing_initramfs = []
+    empty_media = []
+    missing_modules = []
+
+    for k in kernels:
+        matches = [img for img in initramfs if img["key"] == k["key"] and img["naming"] != "rescue"]
+        k["matched_initramfs"] = [img["name"] for img in matches]
+        if k["bytes"] == 0:
+            empty_media.append({"kind": "kernel", "name": k["name"], "key": k["key"]})
+            findings.append(f"内核文件为空：{k['path']}")
+        if matches:
+            paired_kernels.append({
+                "kernel": k["name"],
+                "key": k["key"],
+                "initramfs": [img["name"] for img in matches],
+            })
+            for img in matches:
+                img["matched_kernel"] = k["name"]
+                if img["bytes"] == 0:
+                    empty_media.append({"kind": "initrd", "name": img["name"], "key": img["key"]})
+                    findings.append(f"initramfs 镜像为空：{img['path']}")
+        else:
+            missing_initramfs.append({"kernel": k["name"], "key": k["key"]})
+            findings.append(f"内核 {k['name']} 缺少配对的 initramfs 镜像")
+
+        if module_dirs is not None and k["naming"] == "versioned":
+            present = k["key"] in module_dirs
+            k["modules_present"] = present
+            if not present:
+                missing_modules.append(k["key"])
+                findings.append(f"内核 {k['name']} 缺少模块目录 lib/modules/{k['key']}")
+
+    orphan_initramfs = [
+        {"name": img["name"], "key": img["key"], "fallback": img["fallback"]}
+        for img in initramfs
+        if img["matched_kernel"] is None and img["naming"] != "rescue"
+    ]
+
+    # 检查 GRUB 配置与可选 BLS 配置
+    expected_variant, grub_candidates = _select_grub_candidates(distro_id)
+    grub_cfg = None
+    grub_text = None
+    for candidate in grub_candidates:
+        text = _safe_read_text(accessor, candidate)
+        if text is not None:
+            grub_cfg = candidate
+            grub_text = text
+            break
+
+    default_grub = _safe_read_text(accessor, "etc/default/grub", max_bytes=MAX_BLS_BYTES)
+    bls_enabled = bool(
+        default_grub and re.search(r"^\s*GRUB_ENABLE_BLSCFG\s*=\s*['\"]?true['\"]?", default_grub, re.M | re.I)
+    )
+    bls_info = _scan_bls_entries(accessor, boot_file_map)
+
+    if grub_text is not None:
+        parsed = _parse_grub_cfg(grub_text, boot_file_map, root_info=root_info)
+        grub_variant = "grub2" if grub_cfg.startswith("boot/grub2/") else "grub"
+    else:
+        parsed = {
+            "entries": [],
+            "missing_targets": [],
+            "empty_targets": [],
+            "root_mismatches": [],
+            "unresolved": [],
+        }
+        grub_variant = expected_variant
+        gaps.append(f"未读取到 GRUB 主配置（已检查：{', '.join(grub_candidates)}）")
+
+    # 合并 BLS 发现的问题
+    missing_grub_targets = list(parsed["missing_targets"]) + list(bls_info["missing_targets"])
+    empty_grub_targets = list(parsed["empty_targets"]) + list(bls_info["empty_targets"])
+    for item in missing_grub_targets:
+        findings.append(f"引导配置引用了不存在的文件：{item['name']}")
+    seen_empty = {(m["kind"], m["name"]) for m in empty_media}
+    for item in empty_grub_targets:
+        findings.append(f"引导配置引用了空文件：{item['name']}")
+        if (item["kind"], item["name"]) not in seen_empty:
+            seen_empty.add((item["kind"], item["name"]))
+            empty_media.append({"kind": item["kind"], "name": item["name"], "key": item["name"]})
+    for item in parsed["root_mismatches"]:
+        findings.append(f"GRUB L{item['line']} root 引用失配：{item['reference']}（预期 {item['expected']}）")
+    if parsed["unresolved"]:
+        gaps.append(f"GRUB 存在 {len(parsed['unresolved'])} 条动态或未核实引用，未将其判定为正常")
+    if bls_info["truncated"]:
+        gaps.append(f"BLS 条目数超过上限 {MAX_BLS_FILES}，仅核对前 {MAX_BLS_FILES} 项")
+    if orphan_initramfs:
+        findings.append(
+            f"发现 {len(orphan_initramfs)} 个无对应内核的 initramfs 镜像："
+            + ", ".join(item["name"] for item in orphan_initramfs[:3])
+        )
+
+    pairing = {
+        "status": "unknown",
+        "paired_kernels": paired_kernels,
+        "missing_initramfs": missing_initramfs,
+        "empty_media": empty_media,
+        "orphan_initramfs": orphan_initramfs,
+        "missing_grub_targets": missing_grub_targets,
+        "root_mismatches": parsed["root_mismatches"],
+        "missing_modules": missing_modules,
+    }
+
+    has_risk = bool(
+        missing_initramfs
+        or empty_media
+        or missing_grub_targets
+        or parsed["root_mismatches"]
+        or missing_modules
+    )
+    if has_risk:
+        status = "risk"
+        summary = "发现内核/initramfs/GRUB 配对风险：" + "；".join(findings[:2])
+    elif gaps:
+        status = "unknown"
+        summary = "证据不足，无法确认引导配对健康：" + "；".join(gaps[:2])
+    elif orphan_initramfs:
+        status = "clue"
+        summary = f"发现 {len(orphan_initramfs)} 个孤立 initramfs 镜像，已配对内核 {len(paired_kernels)} 个"
+    else:
+        status = "clear"
+        summary = (
+            f"静态核对通过：{len(paired_kernels)} 对内核与 initramfs 匹配"
+            + (f"，GRUB 引用 {len(parsed['entries'])} 条" if parsed["entries"] else "")
+            + "（不代表已通过实际启动验证）"
+        )
+    pairing["status"] = status
+
+    grub_info = {
+        "variant": grub_variant,
+        "expected_variant": expected_variant,
+        "config": grub_cfg,
+        "default_grub_present": default_grub is not None,
+        "bls_enabled": bls_enabled,
+        "entries": parsed["entries"],
+        "unresolved": parsed["unresolved"],
+        "bls": bls_info,
+    }
+    prerequisites, suggestions = _build_suggestions(
+        distro_id, status, pairing, grub_info, gaps, platform_report
+    )
+
+    base_result.update({
+        "status": status,
+        "summary": summary,
+        "grub": grub_info,
+        "kernels": kernels,
+        "initramfs": initramfs,
+        "pairing": pairing,
+        "findings": findings,
+        "gaps": gaps,
+        "prerequisites": prerequisites,
+        "suggestions": suggestions,
+    })
+    return base_result

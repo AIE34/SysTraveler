@@ -4,7 +4,7 @@ from remedies import INDEX
 from repair import digest, mounted
 from skills import REGISTRY
 from skills.operations import RepairTarget
-from treatment import evaluate, has_kernel
+from treatment import check_boot_media, evaluate
 
 
 def eligible(folder, simulated, original, rows, root, kernel):
@@ -35,7 +35,7 @@ def apply_one(ctx):
 
     def kernel(row):
         with lab.partition(row) as path:
-            return has_kernel(path)
+            return check_boot_media(row, path)
 
     with mounted(ctx.disk, ctx.root) as simulated, lab.partition(root) as original:
         plans = eligible(ctx.folder, simulated, original, rows, root, kernel)
@@ -61,5 +61,10 @@ def apply_one(ctx):
 
     target = RepairTarget("registered", lab.LAB, rows, root,
                           lambda write: lab.partition(root, write), kernel, recheck, False, plan)
-    if REGISTRY.invoke("repair." + plan.key, "registered", context=target) and plan.key == "boot":
-        lab.verify(root, lab.current(root))
+    if REGISTRY.invoke("repair." + plan.key, "registered", context=target):
+        if plan.key in ("boot", "grub"):
+            lab.verify(root, lab.current(root))
+        else:
+            print("  配置已写入并回读复查通过；实际效果仍需启动验证。")
+    else:
+        print("  已取消，未做更改。")

@@ -62,7 +62,7 @@ def lookup(key, **context):
     if key not in {c.key for c in eligible(**context)}:
         raise ValueError("诊断编号不存在或不适用于当前范围")
     pre, action, verify = PLANS[key]
-    skill = "repair.boot" if key == "disk.changed" else None
+    skill = "repair.boot" if key == "disk.changed" else "repair.grub" if key == "boot.root" else None
     if key.startswith("config.") and key.partition(".")[2] in CONFIG:
         skill = "repair." + key.partition(".")[2]
     return dict(id=key, prerequisite=pre, guidance=action, verification=verify,

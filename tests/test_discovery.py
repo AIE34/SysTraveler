@@ -50,6 +50,42 @@ class TestDiscovery(unittest.TestCase):
         self.rescue["mountpoints"] = [None]
         self.assertFalse(any(r["selectable"] for r in self.rows()))
 
+    def test_live_iso_root_protects_media_and_allows_offline_target(self):
+        live_iso = {"path": "/dev/sr0", "type": "rom", "size": 4000000000,
+                    "maj:min": "11:0", "uuid": "2026-01-01",
+                    "fstype": "iso9660", "mountpoints": ["/cdrom"]}
+        rofs = {"path": "/dev/loop0", "type": "loop", "size": 2000000000,
+                "maj:min": "7:0", "uuid": "sqfs-1",
+                "fstype": "squashfs", "mountpoints": ["/rofs"]}
+        blank = {"path": "/dev/sdc", "type": "disk", "size": 10 * 2**30,
+                 "maj:min": "8:32", "ro": False, "pttype": None,
+                 "log-sec": 512, "disk-seq": 9, "mountpoints": [None]}
+        mountinfo = "24 1 0:23 / / rw,relatime shared:1 - overlay overlay rw,lowerdir=/rofs,upperdir=/cow\n"
+        with patch("storage._detect_live_root", wraps=storage._detect_live_root):
+            with patch.object(storage.Path, "is_file", return_value=True), \
+                    patch.object(storage.Path, "read_text", return_value=mountinfo):
+                rows = storage.discover([live_iso, rofs, self.data, blank], lambda row: self.system)
+        by_path = {r["path"]: r for r in rows}
+        self.assertTrue(by_path["/dev/sr0"]["protected"])
+        self.assertTrue(by_path["/dev/loop0"]["protected"])
+        self.assertFalse(by_path["/dev/sdb"]["protected"])
+        self.assertTrue(by_path["/dev/sdb"]["selectable"])
+        # Live ISO 下保持禁用待验空盘安装候选
+        self.assertFalse(by_path["/dev/sdc"].get("install_candidate"))
+
+        # 块设备作为 / 却未被 lsblk 上报时，仍必须拒绝
+        block_mi = "24 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n"
+        with patch.object(storage.Path, "is_file", return_value=True), \
+                patch.object(storage.Path, "read_text", return_value=block_mi):
+            rows_block = storage.discover([live_iso, self.data], lambda row: self.system)
+        self.assertFalse(any(r["selectable"] for r in rows_block))
+
+        # 没有已挂载 Live 介质时，即便 / 为 overlay 也必须拒绝
+        with patch.object(storage.Path, "is_file", return_value=True), \
+                patch.object(storage.Path, "read_text", return_value=mountinfo):
+            rows_nomedia = storage.discover([self.data], lambda row: self.system)
+        self.assertFalse(any(r["selectable"] for r in rows_nomedia))
+
     def test_duplicate_uuid(self):
         self.data["uuid"] = "base"
         self.assertFalse(self.rows()[1]["selectable"])

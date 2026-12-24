@@ -1,0 +1,298 @@
+"""跨发行版 GRUB / initramfs / 内核版本配对诊断单元测试。"""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import boot_health as bh
+import platform_matrix as pm
+
+
+EIGHT_DISTRO_BOOT_SAMPLES = {
+    "ubuntu": {
+        "entries": {"usr/lib/modules/6.8.0-45-generic", "etc/default/grub"},
+        "files": {
+            "boot/grub/grub.cfg": (
+                "linux /boot/vmlinuz-6.8.0-45-generic root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initrd.img-6.8.0-45-generic\n"
+            ),
+            "etc/default/grub": "GRUB_DEFAULT=0\n",
+        },
+        "sizes": {
+            "boot/vmlinuz-6.8.0-45-generic": 14000000,
+            "boot/initrd.img-6.8.0-45-generic": 64000000,
+        },
+        "expected_grub": "grub",
+        "expected_tool": "update-initramfs",
+    },
+    "debian": {
+        "entries": {"usr/lib/modules/6.1.0-25-amd64"},
+        "files": {
+            "boot/grub/grub.cfg": (
+                "linux /boot/vmlinuz-6.1.0-25-amd64 root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initrd.img-6.1.0-25-amd64\n"
+            ),
+        },
+        "sizes": {
+            "boot/vmlinuz-6.1.0-25-amd64": 9000000,
+            "boot/initrd.img-6.1.0-25-amd64": 42000000,
+        },
+        "expected_grub": "grub",
+        "expected_tool": "update-initramfs",
+    },
+    "openeuler": {
+        "entries": {"usr/lib/modules/6.6.0-28.0.0.34.oe2403.x86_64"},
+        "files": {
+            "boot/grub2/grub.cfg": (
+                "linuxefi /boot/vmlinuz-6.6.0-28.0.0.34.oe2403.x86_64 root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrdefi /boot/initramfs-6.6.0-28.0.0.34.oe2403.x86_64.img\n"
+            ),
+        },
+        "sizes": {
+            "boot/vmlinuz-6.6.0-28.0.0.34.oe2403.x86_64": 13000000,
+            "boot/initramfs-6.6.0-28.0.0.34.oe2403.x86_64.img": 38000000,
+            "boot/initramfs-0-rescue-abcdef.img": 80000000,
+        },
+        "expected_grub": "grub2",
+        "expected_tool": "dracut",
+    },
+    "rocky": {
+        "entries": {"usr/lib/modules/5.14.0-427.el9.x86_64"},
+        "files": {
+            "boot/grub2/grub.cfg": (
+                "linux /boot/vmlinuz-5.14.0-427.el9.x86_64 root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initramfs-5.14.0-427.el9.x86_64.img\n"
+            ),
+            "etc/default/grub": "GRUB_ENABLE_BLSCFG=true\n",
+            "boot/loader/entries/rocky.conf": (
+                "version 5.14.0-427.el9.x86_64\n"
+                "linux /vmlinuz-5.14.0-427.el9.x86_64\n"
+                "initrd /initramfs-5.14.0-427.el9.x86_64.img\n"
+            ),
+        },
+        "sizes": {
+            "boot/vmlinuz-5.14.0-427.el9.x86_64": 12000000,
+            "boot/initramfs-5.14.0-427.el9.x86_64.img": 36000000,
+        },
+        "expected_grub": "grub2",
+        "expected_tool": "dracut",
+    },
+    "rhel": {
+        "entries": {"usr/lib/modules/5.14.0-362.el9.x86_64"},
+        "files": {
+            "boot/grub2/grub.cfg": (
+                "linux /boot/vmlinuz-5.14.0-362.el9.x86_64 root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initramfs-5.14.0-362.el9.x86_64.img\n"
+            ),
+            "etc/default/grub": "GRUB_ENABLE_BLSCFG=true\n",
+        },
+        "sizes": {
+            "boot/vmlinuz-5.14.0-362.el9.x86_64": 12000000,
+            "boot/initramfs-5.14.0-362.el9.x86_64.img": 35000000,
+        },
+        "expected_grub": "grub2",
+        "expected_tool": "dracut",
+    },
+    "fedora": {
+        "entries": {"usr/lib/modules/6.10.10-200.fc40.x86_64"},
+        "files": {
+            "boot/grub2/grub.cfg": (
+                "linux /boot/vmlinuz-6.10.10-200.fc40.x86_64 root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initramfs-6.10.10-200.fc40.x86_64.img\n"
+            ),
+            "etc/default/grub": "GRUB_ENABLE_BLSCFG=true\n",
+            "boot/loader/entries/fedora.conf": (
+                "version 6.10.10-200.fc40.x86_64\n"
+                "linux /vmlinuz-6.10.10-200.fc40.x86_64\n"
+                "initrd /initramfs-6.10.10-200.fc40.x86_64.img\n"
+            ),
+        },
+        "sizes": {
+            "boot/vmlinuz-6.10.10-200.fc40.x86_64": 15000000,
+            "boot/initramfs-6.10.10-200.fc40.x86_64.img": 40000000,
+        },
+        "expected_grub": "grub2",
+        "expected_tool": "dracut",
+    },
+    "arch": {
+        "entries": {"usr/lib/modules/6.10.9-arch1-2"},
+        "files": {
+            "boot/grub/grub.cfg": (
+                "linux /boot/vmlinuz-linux root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initramfs-linux.img\n"
+            ),
+        },
+        "sizes": {
+            "boot/vmlinuz-linux": 14000000,
+            "boot/initramfs-linux.img": 18000000,
+            "boot/initramfs-linux-fallback.img": 52000000,
+        },
+        "expected_grub": "grub",
+        "expected_tool": "mkinitcpio",
+    },
+    "opensuse": {
+        "entries": {"lib/modules/6.4.0-150600.21-default"},
+        "files": {
+            "boot/grub2/grub.cfg": (
+                "linux /boot/vmlinuz-6.4.0-150600.21-default root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                "initrd /boot/initrd-6.4.0-150600.21-default\n"
+            ),
+        },
+        "sizes": {
+            "boot/vmlinuz-6.4.0-150600.21-default": 12000000,
+            "boot/initrd-6.4.0-150600.21-default": 34000000,
+        },
+        "expected_grub": "grub2",
+        "expected_tool": "dracut",
+    },
+}
+
+
+class BootHealthTests(unittest.TestCase):
+    """验证八大发行版引导配对、缺证处理、安全边界与审批建议。"""
+
+    def test_all_eight_distros_clear_without_executing_commands(self):
+        root_info = {"uuid": "11111111-1111-1111-1111-111111111111"}
+        with (
+            patch("subprocess.run", side_effect=AssertionError("禁止执行宿主机命令")),
+            patch("subprocess.Popen", side_effect=AssertionError("禁止启动子进程")),
+        ):
+            for distro_id, sample in EIGHT_DISTRO_BOOT_SAMPLES.items():
+                with self.subTest(distro=distro_id):
+                    acc = pm.make_memory_accessor(
+                        sample["entries"],
+                        files=sample["files"],
+                        sizes=sample["sizes"],
+                        source=f"mem:{distro_id}",
+                    )
+                    res = bh.diagnose_boot_health(acc, {"id": distro_id}, root_info=root_info)
+                    self.assertEqual(res["schema"], bh.SCHEMA_VERSION)
+                    self.assertEqual(res["status"], "clear", msg=res["summary"])
+                    self.assertEqual(res["evidence_scope"], "offline_target")
+                    self.assertEqual(res["grub"]["variant"], sample["expected_grub"])
+                    self.assertEqual(len(res["pairing"]["paired_kernels"]), 1)
+                    self.assertFalse(res["pairing"]["orphan_initramfs"])
+                    self.assertFalse(res["executed_target_programs"])
+                    self.assertFalse(res["executed_host_commands"])
+                    self.assertFalse(res["auto_execute"])
+                    self.assertIn(sample["expected_tool"], bh.DISTRO_REPAIR_PLANS[distro_id]["initramfs_cmd"])
+
+    def test_missing_evidence_reports_unknown_not_clear(self):
+        # 1. 无访问器
+        none_res = bh.diagnose_boot_health(None, {"id": "ubuntu"})
+        self.assertEqual(none_res["status"], "unknown")
+        self.assertEqual(none_res["evidence_scope"], "none")
+        self.assertTrue(none_res["gaps"])
+        self.assertTrue(all(s["approval_required"] and not s["auto_execute"] for s in none_res["suggestions"]))
+
+        # 2. 缺少 boot/ 与 grub.cfg 与 modules
+        empty_acc = pm.make_memory_accessor({"etc/hostname"}, source="mem:empty")
+        empty_res = bh.diagnose_boot_health(empty_acc, {"id": "fedora"})
+        self.assertEqual(empty_res["status"], "unknown")
+        self.assertGreaterEqual(len(empty_res["gaps"]), 2)
+
+        # 3. GRUB 含动态变量引用时应标记为 unknown/gaps，而非误判丢失
+        dyn_acc = pm.make_memory_accessor(
+            {"usr/lib/modules/6.8.0-45-generic"},
+            files={"boot/grub/grub.cfg": "linux ${kernel_path} root=${root_dev}\n"},
+            sizes={
+                "boot/vmlinuz-6.8.0-45-generic": 1000,
+                "boot/initrd.img-6.8.0-45-generic": 2000,
+            },
+            source="mem:dyn",
+        )
+        dyn_res = bh.diagnose_boot_health(dyn_acc, {"id": "ubuntu"})
+        self.assertEqual(dyn_res["status"], "unknown")
+        self.assertTrue(dyn_res["grub"]["unresolved"])
+        self.assertFalse(dyn_res["pairing"]["missing_grub_targets"])
+
+    def test_detects_missing_initramfs_empty_media_and_root_mismatch(self):
+        acc = pm.make_memory_accessor(
+            {"usr/lib/modules/6.6.0-1.oe2403.x86_64"},
+            files={
+                "boot/grub2/grub.cfg": (
+                    "linux /boot/vmlinuz-6.6.0-1.oe2403.x86_64 root=UUID=deadbeef-0000-0000-0000-000000000000 ro\n"
+                    "initrd /boot/initramfs-missing.img\n"
+                ),
+            },
+            sizes={
+                "boot/vmlinuz-6.6.0-1.oe2403.x86_64": 0,
+            },
+            source="mem:broken-oe",
+        )
+        res = bh.diagnose_boot_health(
+            acc,
+            {"id": "openeuler"},
+            root_info={"uuid": "11111111-1111-1111-1111-111111111111"},
+        )
+        self.assertEqual(res["status"], "risk")
+        self.assertEqual(len(res["pairing"]["missing_initramfs"]), 1)
+        self.assertEqual(len(res["pairing"]["empty_media"]), 1)
+        self.assertEqual(len(res["pairing"]["missing_grub_targets"]), 1)
+        self.assertEqual(len(res["pairing"]["root_mismatches"]), 1)
+        ids = {s["id"] for s in res["suggestions"]}
+        self.assertIn("boot.rebuild_initramfs", ids)
+        self.assertIn("boot.regenerate_grub", ids)
+        for sug in res["suggestions"]:
+            self.assertTrue(sug["approval_required"])
+            self.assertFalse(sug["auto_execute"])
+        self.assertIn("dracut", next(s["command_hint"] for s in res["suggestions"] if s["id"] == "boot.rebuild_initramfs"))
+
+    def test_detects_missing_modules_and_orphan_initramfs(self):
+        acc = pm.make_memory_accessor(
+            {"usr/lib/modules/6.8.0-10-generic"},
+            files={
+                "boot/grub/grub.cfg": (
+                    "linux /boot/vmlinuz-6.8.0-45-generic root=UUID=11111111-1111-1111-1111-111111111111 ro\n"
+                    "initrd /boot/initrd.img-6.8.0-45-generic\n"
+                ),
+            },
+            sizes={
+                "boot/vmlinuz-6.8.0-45-generic": 12000,
+                "boot/initrd.img-6.8.0-45-generic": 24000,
+                "boot/initrd.img-6.8.0-10-generic": 20000,
+            },
+            source="mem:orphan",
+        )
+        res = bh.diagnose_boot_health(acc, {"id": "ubuntu"})
+        self.assertEqual(res["status"], "risk")
+        self.assertEqual(res["pairing"]["missing_modules"], ["6.8.0-45-generic"])
+        self.assertEqual(len(res["pairing"]["orphan_initramfs"]), 1)
+        ids = {s["id"] for s in res["suggestions"]}
+        self.assertIn("boot.verify_kernel_modules", ids)
+        self.assertIn("boot.review_orphan_initramfs", ids)
+
+    def test_dir_accessor_blocks_symlinks_and_parent_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            boot_dir = root / "boot"
+            grub_dir = boot_dir / "grub"
+            grub_dir.mkdir(parents=True)
+            (root / "usr" / "lib" / "modules" / "6.8.0-1-generic").mkdir(parents=True)
+            (boot_dir / "vmlinuz-6.8.0-1-generic").write_bytes(b"kernel")
+            (boot_dir / "initrd.img-6.8.0-1-generic").write_bytes(b"initrd")
+            (grub_dir / "grub.cfg").write_text(
+                "linux /boot/vmlinuz-6.8.0-1-generic\ninitrd /boot/initrd.img-6.8.0-1-generic\n",
+                encoding="utf-8",
+            )
+            acc = pm.make_dir_accessor(root)
+            self.assertIsNone(acc["list_dir"]("../outside"))
+            res = bh.diagnose_boot_health(acc, {"id": "ubuntu"})
+            self.assertEqual(res["status"], "clear")
+
+            # 若平台支持创建符号链接，确认 list_dir/read_text 忽略或拒绝链接文件。
+            link = boot_dir / "vmlinuz-6.8.0-link"
+            try:
+                os.symlink(boot_dir / "vmlinuz-6.8.0-1-generic", link)
+            except OSError:
+                return
+            self.assertNotIn("vmlinuz-6.8.0-link", acc["list_dir"]("boot"))
+            self.assertIsNone(acc["file_size"]("boot/vmlinuz-6.8.0-link"))
+
+
+if __name__ == "__main__":
+    unittest.main()

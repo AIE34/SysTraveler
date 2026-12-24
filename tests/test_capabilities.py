@@ -1,0 +1,609 @@
+"""跨发行版兼容矩阵与能力自检单元测试（仅使用内存模拟和独立临时目录）。"""
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import capabilities
+import platform_matrix as pm
+from storage import discover
+
+EXPECTED_DIMENSIONS = {
+    "locate",
+    "read",
+    "diagnose",
+    "inject",
+    "repair_prerequisites",
+    "tested",
+}
+
+DISTRO_FIXTURES = {
+    "ubuntu": (
+        {
+            "usr/bin/apt",
+            "usr/bin/dpkg",
+            "etc/apt/sources.list.d/ubuntu.sources",
+            "var/lib/dpkg/status",
+            "usr/share/keyrings/ubuntu-archive-keyring.gpg",
+            "usr/sbin/netplan",
+            "etc/netplan/01-netcfg.yaml",
+            "usr/sbin/grub-mkconfig",
+            "boot/grub/grub.cfg",
+            "etc/default/grub",
+            "usr/sbin/update-initramfs",
+            "etc/initramfs-tools/initramfs.conf",
+        },
+        "apt-dpkg",
+        "netplan",
+        "grub",
+        "initramfs-tools",
+    ),
+    "debian": (
+        {
+            "usr/bin/apt",
+            "usr/bin/dpkg",
+            "etc/apt/sources.list",
+            "var/lib/dpkg/status",
+            "usr/sbin/ifup",
+            "etc/network/interfaces",
+            "usr/sbin/grub-mkconfig",
+            "boot/grub/grub.cfg",
+            "usr/sbin/update-initramfs",
+            "etc/initramfs-tools/initramfs.conf",
+        },
+        "apt-dpkg",
+        "ifupdown",
+        "grub",
+        "initramfs-tools",
+    ),
+    "openeuler": (
+        {
+            "usr/bin/dnf",
+            "usr/bin/rpm",
+            "etc/yum.repos.d/openEuler.repo",
+            "var/lib/rpm",
+            "usr/sbin/NetworkManager",
+            "etc/NetworkManager/NetworkManager.conf",
+            "usr/sbin/grub2-mkconfig",
+            "boot/grub2/grub.cfg",
+            "usr/bin/dracut",
+            "etc/dracut.conf",
+        },
+        "dnf-rpm",
+        "network-manager",
+        "grub2",
+        "dracut",
+    ),
+    "rocky": (
+        {
+            "usr/bin/dnf",
+            "usr/bin/rpm",
+            "etc/yum.repos.d/rocky.repo",
+            "var/lib/rpm",
+            "usr/sbin/NetworkManager",
+            "etc/NetworkManager/NetworkManager.conf",
+            "usr/sbin/grub2-mkconfig",
+            "boot/grub2/grub.cfg",
+            "usr/bin/dracut",
+            "etc/dracut.conf",
+        },
+        "dnf-rpm",
+        "network-manager",
+        "grub2",
+        "dracut",
+    ),
+    "rhel": (
+        {
+            "usr/bin/dnf",
+            "usr/bin/rpm",
+            "etc/yum.repos.d/redhat.repo",
+            "etc/rhsm/rhsm.conf",
+            "var/lib/rpm",
+            "etc/sysconfig/network-scripts/ifcfg-eth0",
+            "usr/sbin/grub2-mkconfig",
+            "boot/grub2/grub.cfg",
+            "usr/bin/dracut",
+            "etc/dracut.conf",
+        },
+        "dnf-rpm",
+        "ifcfg",
+        "grub2",
+        "dracut",
+    ),
+    "fedora": (
+        {
+            "usr/bin/dnf5",
+            "usr/bin/rpm",
+            "etc/yum.repos.d/fedora.repo",
+            "usr/lib/sysimage/rpm",
+            "usr/sbin/NetworkManager",
+            "etc/NetworkManager/NetworkManager.conf",
+            "usr/sbin/grub2-mkconfig",
+            "boot/grub2/grub.cfg",
+            "usr/bin/dracut",
+            "etc/dracut.conf",
+        },
+        "dnf-rpm",
+        "network-manager",
+        "grub2",
+        "dracut",
+    ),
+    "arch": (
+        {
+            "usr/bin/pacman",
+            "etc/pacman.conf",
+            "etc/pacman.d/mirrorlist",
+            "var/lib/pacman/local",
+            "usr/lib/systemd/systemd-networkd",
+            "etc/systemd/network/20-wired.network",
+            "usr/bin/grub-mkconfig",
+            "boot/grub/grub.cfg",
+            "usr/bin/mkinitcpio",
+            "etc/mkinitcpio.conf",
+        },
+        "pacman",
+        "systemd-networkd",
+        "grub",
+        "mkinitcpio",
+    ),
+    "opensuse": (
+        {
+            "usr/bin/zypper",
+            "usr/bin/rpm",
+            "etc/zypp/zypp.conf",
+            "etc/zypp/repos.d/oss.repo",
+            "var/lib/rpm",
+            "usr/sbin/wicked",
+            "etc/wicked/common.xml",
+            "usr/sbin/grub2-mkconfig",
+            "boot/grub2/grub.cfg",
+            "usr/bin/dracut",
+            "etc/dracut.conf",
+        },
+        "zypper-rpm",
+        "wicked",
+        "grub2",
+        "dracut",
+    ),
+}
+
+
+def _fake_block_tree():
+    """构造仅存在于内存中的块设备树，供 storage.discover 测试。"""
+    return [
+        {
+            "name": "sda",
+            "path": "/dev/sda",
+            "maj:min": "8:0",
+            "type": "disk",
+            "size": 40 * 2**30,
+            "mountpoints": [],
+            "children": [
+                {
+                    "name": "sda1",
+                    "path": "/dev/sda1",
+                    "maj:min": "8:1",
+                    "type": "part",
+                    "size": 40 * 2**30,
+                    "fstype": "ext4",
+                    "uuid": "00000000-0000-0000-0000-000000000001",
+                    "partuuid": "part-host-1",
+                    "mountpoints": ["/"],
+                }
+            ],
+        },
+        {
+            "name": "sdb",
+            "path": "/dev/sdb",
+            "maj:min": "8:16",
+            "type": "disk",
+            "size": 20 * 2**30,
+            "mountpoints": [],
+            "children": [
+                {
+                    "name": "sdb1",
+                    "path": "/dev/sdb1",
+                    "maj:min": "8:17",
+                    "type": "part",
+                    "size": 20 * 2**30,
+                    "fstype": "ext4",
+                    "uuid": "11111111-1111-1111-1111-111111111111",
+                    "partuuid": "part-target-1",
+                    "mountpoints": [],
+                }
+            ],
+        },
+    ]
+
+
+class PlatformMatrixTests(unittest.TestCase):
+    """验证八大发行版矩阵、探测安全性与机器验证接口。"""
+
+    def test_supported_distros_covers_all_eight_and_returns_copy(self):
+        distros = pm.supported_distros()
+        ids = {d["id"] for d in distros}
+        self.assertEqual(ids, set(DISTRO_FIXTURES.keys()))
+        distros[0]["name"] = "TAMPERED"
+        self.assertNotEqual(pm.supported_distros()[0]["name"], "TAMPERED")
+
+    def test_normalize_distro_aliases(self):
+        self.assertEqual(pm.normalize_distro_id({"id": "opensuse-leap"}), "opensuse")
+        self.assertEqual(pm.normalize_distro_id({"id": "opensuse-tumbleweed"}), "opensuse")
+        self.assertEqual(pm.normalize_distro_id({"id": "archlinux"}), "arch")
+        self.assertEqual(pm.normalize_distro_id({"id": "unknownos"}), "unknownos")
+        self.assertEqual(pm.normalize_distro_id(None), "unknown")
+
+    def test_probe_all_eight_distros_without_executing_programs(self):
+        with (
+            patch("subprocess.run", side_effect=AssertionError("禁止执行目标程序")) as run_mock,
+            patch("subprocess.Popen", side_effect=AssertionError("禁止启动子进程")) as popen_mock,
+        ):
+            for distro_id, (entries, pkg_id, net_id, grub_var, initrd_id) in DISTRO_FIXTURES.items():
+                with self.subTest(distro=distro_id):
+                    accessor = pm.make_memory_accessor(entries, source=f"mem:{distro_id}")
+                    report = pm.probe_platform(accessor, {"id": distro_id, "name": distro_id})
+                    self.assertTrue(report["in_matrix"])
+                    self.assertFalse(report["executed_target_programs"])
+                    comps = report["components"]
+                    self.assertEqual(comps["package_manager"]["status"], "detected")
+                    self.assertEqual(comps["package_manager"]["detected"][0]["id"], pkg_id)
+                    self.assertEqual(comps["network"]["status"], "detected")
+                    self.assertEqual(comps["network"]["detected"][0]["id"], net_id)
+                    self.assertEqual(comps["grub"]["status"], "detected")
+                    self.assertEqual(comps["grub"]["detected"][0]["variant"], grub_var)
+                    self.assertEqual(comps["initramfs"]["status"], "detected")
+                    self.assertEqual(comps["initramfs"]["detected"][0]["id"], initrd_id)
+                    # 文件存在绝不等同可修复。
+                    for comp in comps.values():
+                        self.assertFalse(comp["verified_repairable"])
+            run_mock.assert_not_called()
+            popen_mock.assert_not_called()
+
+    def test_dir_accessor_rejects_symlinks_and_parent_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "etc" / "pacman.conf"
+            target.parent.mkdir(parents=True)
+            target.write_text("[options]\n", encoding="utf-8")
+            (root / "usr" / "bin").mkdir(parents=True)
+            (root / "usr" / "bin" / "pacman").write_bytes(b"")
+            (root / "etc" / "pacman.d").mkdir(parents=True)
+            (root / "etc" / "pacman.d" / "mirrorlist").write_text("", encoding="utf-8")
+            (root / "var" / "lib" / "pacman" / "local").mkdir(parents=True)
+
+            accessor = pm.make_dir_accessor(root)
+            self.assertTrue(accessor["exists"]("etc/pacman.conf"))
+            self.assertFalse(accessor["exists"]("../outside"))
+            self.assertFalse(accessor["exists"]("/etc/passwd"))
+            report = pm.probe_platform(accessor, {"id": "arch"})
+            self.assertEqual(report["components"]["package_manager"]["status"], "detected")
+            self.assertFalse(report["components"]["package_manager"]["verified_repairable"])
+
+            # 若平台支持创建符号链接，确认访问器拒绝穿越符号链接。
+            link = root / "etc" / "link.conf"
+            try:
+                os.symlink(target, link)
+            except OSError:
+                return
+            self.assertFalse(accessor["exists"]("etc/link.conf"))
+            self.assertIsNone(accessor["read_text"]("etc/link.conf"))
+
+    def test_dispatch_profile_and_validate_dispatch_dynamic_and_no_auth(self):
+        ubuntu_noble = {"id": "ubuntu", "version": "24.04.5", "codename": "noble"}
+        debian_info = {"id": "debian", "version": "13", "codename": "trixie"}
+        accessor = pm.make_memory_accessor(DISTRO_FIXTURES["ubuntu"][0])
+        probed = pm.probe_platform(accessor, ubuntu_noble)
+
+        profile = pm.dispatch_profile(ubuntu_noble, probed)
+        self.assertEqual(profile["authorization"], "never_granted_by_matrix")
+        self.assertEqual(profile["tested_level"], "unverified_in_current_run")
+        self.assertEqual(set(profile["supported_direct_fs"]), {"ext4", "xfs", "btrfs"})
+
+        # Ubuntu noble 允许条件式 updates，Debian 拒绝。
+        self.assertEqual(profile["write_policies"]["repair.updates"]["policy"], "conditional")
+        self.assertEqual(pm.dispatch_profile(debian_info, probed)["write_policies"]["repair.updates"]["policy"], "denied")
+
+        # 包管理、网络、GRUB、initramfs 写能力一律不授权。
+        for cap_id in ("repair.package_manager", "repair.network", "repair.grub", "repair.initramfs"):
+            res = pm.validate_dispatch(cap_id, {"platform": "linux", "os": ubuntu_noble}, probed)
+            self.assertFalse(res["allowed"])
+            self.assertFalse(res["authorized"])
+            self.assertFalse(res["prerequisites_met"])
+
+        # 未提供备份与确认绑定时，repair.boot 前提未满足且不授权。
+        unbacked = {
+            "platform": "linux",
+            "os": ubuntu_noble,
+            "protected": False,
+            "mounts": [],
+            "fs": "xfs",
+            "uuid": "11111111-1111-1111-1111-111111111111",
+            "partuuid": "part-1",
+            "verified_backup": False,
+        }
+        v_unbacked = pm.validate_dispatch("repair.boot", unbacked, probed)
+        self.assertFalse(v_unbacked["allowed"])
+        self.assertFalse(v_unbacked["authorized"])
+        self.assertFalse(v_unbacked["prerequisites_met"])
+
+        # 即便所有静态前提都满足（含 XFS / Btrfs / 单盘线性 LV），仍绝不报告授权！
+        backed_xfs = dict(unbacked, verified_backup=True)
+        verdict = pm.validate_dispatch("repair.boot", backed_xfs, probed)
+        self.assertTrue(verdict["prerequisites_met"])
+        self.assertFalse(verdict["allowed"])
+        self.assertFalse(verdict["authorized"])
+        self.assertEqual(verdict["mode"], "prerequisites_met_requires_approval")
+        self.assertFalse(verdict["tested"])
+        self.assertTrue(any("XFS" in s for s in verdict["unverified_scope"]))
+
+        backed_lvm = {
+            "platform": "linux",
+            "os": ubuntu_noble,
+            "type": "lvm",
+            "lvm_single_disk": True,
+            "protected": False,
+            "mounts": [],
+            "fs": "btrfs",
+            "uuid": "22222222-2222-2222-2222-222222222222",
+            "partuuid": "",
+            "verified_backup": True,
+        }
+        lvm_verdict = pm.validate_dispatch("repair.config", backed_lvm, probed)
+        self.assertTrue(lvm_verdict["prerequisites_met"])
+        self.assertFalse(lvm_verdict["authorized"])
+        self.assertTrue(any("Btrfs" in s for s in lvm_verdict["unverified_scope"]))
+
+
+class CapabilitiesCliTests(unittest.TestCase):
+    """验证能力自检报告结构、六维度区分与 capabilities.main CLI。"""
+
+    def test_inspect_capabilities_with_discover_and_six_dimensions(self):
+        def fake_reader(row):
+            if row["path"] == "/dev/sdb1":
+                return {"id": "ubuntu", "name": "Ubuntu 24.04.5 LTS", "version": "24.04.5"}
+            return None
+
+        rows = discover(_fake_block_tree(), reader=fake_reader)
+        accessor = pm.make_memory_accessor(DISTRO_FIXTURES["ubuntu"][0], source="mem:ubuntu")
+        report = capabilities.inspect_capabilities(
+            devices=rows,
+            host_info={"os": {"id": "openeuler", "name": "openEuler 24.03"}, "architecture": "x86_64", "firmware": "UEFI"},
+            accessor=accessor,
+        )
+        self.assertEqual(report["schema"], "syst.capabilities/1")
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["authorized"])
+        self.assertFalse(report["executed_target_programs"])
+        self.assertFalse(report["executed_host_commands"])
+        self.assertFalse(report["evidence_separation"]["mixed"])
+        self.assertEqual(report["discovery"]["device_count"], 4)
+        self.assertEqual(report["discovery"]["target"]["path"], "/dev/sdb1")
+
+        by_id = {c["id"]: c for c in report["capabilities"]}
+        for item in report["capabilities"]:
+            self.assertEqual(set(item["dimensions"].keys()), EXPECTED_DIMENSIONS)
+            self.assertTrue(item["reason"])
+            self.assertFalse(item["authorized"])
+            # 未提供实测证据时不得伪造已实测状态。
+            self.assertEqual(item["dimensions"]["tested"]["state"], "unverified")
+
+        # 自检阶段所有写/注入能力都必须不授权。
+        for write_id in ("repair.boot", "repair.config", "repair.updates", "lab.inject", "disk.publish"):
+            self.assertFalse(by_id[write_id]["allowed"])
+            self.assertFalse(by_id[write_id]["authorized"])
+            self.assertEqual(by_id[write_id]["status"], "blocked")
+
+        # 未提供 target_accessor 时不得将救援机根目录误判为离线目标 boot_health。
+        self.assertEqual(report["boot_health"]["evidence_scope"], "none")
+        self.assertEqual(report["boot_health"]["status"], "unknown")
+
+        # 离线读取与诊断在模拟未挂载 Ubuntu ext4 分区上可用（非 Linux 下检查缺少 debugfs 时如实受阻）。
+        self.assertEqual(by_id["target.read_offline"]["allowed"], sys.platform == "linux" and report["host"]["tools"].get("debugfs", False))
+
+    def test_target_and_rescue_evidence_strictly_separated_with_boot_health(self):
+        with tempfile.TemporaryDirectory() as tmp_target, tempfile.TemporaryDirectory() as tmp_rescue:
+            target = Path(tmp_target)
+            rescue = Path(tmp_rescue)
+            # 目标为 Arch 离线根目录样本
+            (target / "etc").mkdir(parents=True)
+            (target / "etc" / "os-release").write_text('ID=arch\nNAME="Arch Linux"\n', encoding="utf-8")
+            (target / "boot" / "grub").mkdir(parents=True)
+            (target / "usr" / "lib" / "modules" / "6.10.9-arch1-2").mkdir(parents=True)
+            (target / "boot" / "vmlinuz-linux").write_bytes(b"kernel")
+            (target / "boot" / "initramfs-linux.img").write_bytes(b"initrd")
+            (target / "boot" / "grub" / "grub.cfg").write_text(
+                "linux /boot/vmlinuz-linux\ninitrd /boot/initramfs-linux.img\n",
+                encoding="utf-8",
+            )
+            (target / "usr" / "bin").mkdir(parents=True)
+            (target / "usr" / "bin" / "pacman").write_bytes(b"")
+            (target / "etc" / "pacman.conf").write_text("", encoding="utf-8")
+            (target / "var" / "lib" / "pacman" / "local").mkdir(parents=True)
+
+            # 救援机为 openEuler（拥有 dnf，没有 pacman）
+            (rescue / "usr" / "bin").mkdir(parents=True)
+            (rescue / "usr" / "bin" / "dnf").write_bytes(b"")
+            (rescue / "usr" / "bin" / "rpm").write_bytes(b"")
+            (rescue / "etc" / "yum.repos.d").mkdir(parents=True)
+            (rescue / "var" / "lib" / "rpm").mkdir(parents=True)
+
+            json_buf = io.StringIO()
+            with patch("sys.stdout", json_buf):
+                rc = capabilities.main([
+                    "--json",
+                    "--target", str(target),
+                    "--rescue-root", str(rescue),
+                ])
+            self.assertEqual(rc, 0)
+            payload = json.loads(json_buf.getvalue())
+            self.assertFalse(payload["evidence_separation"]["mixed"])
+            self.assertEqual(payload["platform"]["evidence_scope"], "offline_target")
+            self.assertEqual(payload["host_platform"]["evidence_scope"], "rescue_host")
+            self.assertEqual(payload["platform"]["components"]["package_manager"]["detected"][0]["id"], "pacman")
+            self.assertEqual(payload["host_platform"]["components"]["package_manager"]["detected"][0]["id"], "dnf-rpm")
+            self.assertEqual(payload["boot_health"]["evidence_scope"], "offline_target")
+            self.assertEqual(payload["boot_health"]["status"], "clear")
+            self.assertEqual(payload["boot_health"]["distro_id"], "arch")
+
+    def test_windows_and_ovmf_dynamic_reporting(self):
+        win_row = {
+            "path": "C:\\",
+            "type": "root",
+            "name": "Windows",
+            "os": {"id": "windows", "name": "Windows", "version": ""},
+            "status": "系统目录候选",
+            "protected": False,
+            "selectable": True,
+        }
+        report = capabilities.inspect_capabilities(
+            devices=[],
+            host_info={"os": {"id": "openeuler"}, "architecture": "x86_64", "firmware": "UEFI"},
+            host_tools={"ntfsls": True, "ovmf_firmware": True, "qemu": True, "qemu_img": True, "setpriv": True},
+            test_evidence={"target.locate": {"state": "verified", "detail": "单测证据", "source": "unit"}},
+        )
+        by_id = {c["id"]: c for c in report["capabilities"]}
+        self.assertEqual(by_id["target.locate"]["dimensions"]["tested"]["state"], "verified")
+        self.assertIn("OVMF", by_id["simulation.qemu"]["unverified_scope"][0])
+        self.assertEqual(by_id["repair.boot"]["dimensions"]["tested"]["state"], "unverified")
+
+        win_report = capabilities.inspect_capabilities(
+            devices=[win_row],
+            host_info={"os": {"id": "openeuler"}, "architecture": "x86_64", "firmware": "UEFI"},
+            host_tools={"ntfsls": True},
+        )
+        win_by_id = {c["id"]: c for c in win_report["capabilities"]}
+        self.assertIn("Windows", win_by_id["target.read_offline"]["reason"])
+        self.assertEqual(win_by_id["target.read_offline"]["status"], "limited")
+        self.assertNotIn("仅支持定位", win_by_id["target.read_offline"]["reason"])
+        self.assertFalse(win_by_id["windows.forensics"]["allowed"])
+        self.assertFalse(win_by_id["windows.forensics"]["authorized"])
+        self.assertEqual(win_by_id["windows.forensics"]["status"], "unsupported")
+        self.assertEqual(win_by_id["windows.forensics"]["dimensions"]["repair_prerequisites"]["state"], "not_satisfied")
+        self.assertIn("当前不适配 Windows", win_by_id["windows.forensics"]["reason"])
+
+    def test_no_inspect_getsource_and_seabios_vs_uefi_lab_dynamic(self):
+        cap_source = Path(capabilities.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("getsource", cap_source)
+
+        # 仅提供 OVMF_CODE、缺少 OVMF_VARS 时，UEFI 验证必须受阻
+        with patch.object(sys, "platform", "linux"):
+            r_no_vars = capabilities.inspect_capabilities(
+                devices=[],
+                host_info={"os": {"id": "openeuler"}, "architecture": "x86_64", "firmware": "UEFI"},
+                host_tools={
+                    "qemu": True,
+                    "qemu_img": True,
+                    "setpriv": True,
+                    "ovmf_firmware": True,
+                    "ovmf_vars": False,
+                },
+            )
+            by_no_vars = {c["id"]: c for c in r_no_vars["capabilities"]}
+            self.assertTrue(r_no_vars["code_capabilities"]["qemu_seabios_wired"])
+            self.assertTrue(r_no_vars["code_capabilities"]["uefi_lab_wired"])
+            self.assertNotIn("sandbox.lab", by_no_vars)
+            self.assertIn("SeaBIOS", by_no_vars["simulation.qemu"]["unverified_scope"][0])
+            self.assertIn("OVMF_VARS", by_no_vars["simulation.qemu"]["unverified_scope"][0])
+            self.assertEqual(by_no_vars["simulation.uefi_lab"]["status"], "blocked")
+            self.assertFalse(by_no_vars["simulation.uefi_lab"]["allowed"])
+            self.assertFalse(by_no_vars["simulation.uefi_lab"]["authorized"])
+
+            # 提供 OVMF_CODE + OVMF_VARS 工具齐全时为 available，但仍不授权且未实测
+            r_full = capabilities.inspect_capabilities(
+                devices=[],
+                host_info={"os": {"id": "openeuler"}, "architecture": "x86_64", "firmware": "UEFI"},
+                host_tools={
+                    "qemu": True,
+                    "qemu_img": True,
+                    "setpriv": True,
+                    "ovmf_firmware": True,
+                    "ovmf_vars": True,
+                },
+            )
+            by_full = {c["id"]: c for c in r_full["capabilities"]}
+            self.assertEqual(by_full["simulation.uefi_lab"]["status"], "available")
+            self.assertTrue(by_full["simulation.uefi_lab"]["allowed"])
+            self.assertFalse(by_full["simulation.uefi_lab"]["authorized"])
+            self.assertEqual(by_full["simulation.uefi_lab"]["dimensions"]["tested"]["state"], "unverified")
+
+            # VMware 独立实验不等于直接修复
+            self.assertFalse(r_full["code_capabilities"]["vmware_lab_is_direct_repair"])
+            self.assertEqual(by_full["lab.vmware_standalone"]["status"], "limited")
+            self.assertFalse(by_full["lab.vmware_standalone"]["allowed"])
+            self.assertFalse(by_full["lab.vmware_standalone"]["authorized"])
+            self.assertEqual(by_full["lab.vmware_standalone"]["dimensions"]["repair_prerequisites"]["state"], "not_satisfied")
+            self.assertIn("不等于直接修复", by_full["lab.vmware_standalone"]["reason"])
+
+    def test_target_offline_sample_is_strictly_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp_target:
+            target = Path(tmp_target)
+            (target / "etc").mkdir(parents=True)
+            os_rel = target / "etc" / "os-release"
+            os_rel.write_text('ID=debian\nNAME="Debian GNU/Linux"\n', encoding="utf-8")
+            before_snapshot = {
+                str(p.relative_to(target)): (p.read_bytes() if p.is_file() else None)
+                for p in sorted(target.rglob("*"))
+            }
+
+            json_buf = io.StringIO()
+            with patch("sys.stdout", json_buf):
+                rc = capabilities.main(["--json", "--target", str(target)])
+            self.assertEqual(rc, 0)
+            payload = json.loads(json_buf.getvalue())
+            self.assertTrue(payload["read_only"])
+            self.assertFalse(payload["authorized"])
+            self.assertTrue(payload["code_capabilities"]["target_sample_read_only"])
+
+            after_snapshot = {
+                str(p.relative_to(target)): (p.read_bytes() if p.is_file() else None)
+                for p in sorted(target.rglob("*"))
+            }
+            self.assertEqual(before_snapshot, after_snapshot)
+
+    def test_main_cli_json_and_text_with_rescue_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "usr" / "bin").mkdir(parents=True)
+            (root / "usr" / "bin" / "dnf").write_bytes(b"")
+            (root / "usr" / "bin" / "rpm").write_bytes(b"")
+            (root / "etc" / "yum.repos.d").mkdir(parents=True)
+            (root / "var" / "lib" / "rpm").mkdir(parents=True)
+
+            json_buf = io.StringIO()
+            with patch("sys.stdout", json_buf):
+                rc = capabilities.main(["--json", "--distro", "openeuler", "--rescue-root", str(root)])
+            self.assertEqual(rc, 0)
+            payload = json.loads(json_buf.getvalue())
+            self.assertEqual(payload["schema"], "syst.capabilities/1")
+            self.assertEqual(payload["platform"]["distro_id"], "openeuler")
+            self.assertEqual(payload["platform"]["components"]["package_manager"]["status"], "detected")
+            self.assertFalse(payload["platform"]["components"]["package_manager"]["verified_repairable"])
+
+            text_buf = io.StringIO()
+            with patch("sys.stdout", text_buf):
+                rc = capabilities.main(["--distro", "openeuler", "--rescue-root", str(root)])
+            self.assertEqual(rc, 0)
+            text = text_buf.getvalue()
+            self.assertIn("SysTraveler 能力自检", text)
+            self.assertIn("定位 / 读取 / 诊断 / 注入 / 可修复前提 / 实测", text)
+            self.assertIn("platform.package_manager", text)
+
+    def test_main_cli_rejects_unlisted_dev_target(self):
+        json_buf = io.StringIO()
+        with patch("sys.stdout", json_buf):
+            rc = capabilities.main(["--json", "--target", "/dev/nonexistent99"])
+        self.assertEqual(rc, 0)
+        payload = json.loads(json_buf.getvalue())
+        self.assertIn("清单", payload["discovery"]["target_error"])
+        self.assertEqual(payload["platform"]["evidence_scope"], "none")
+        self.assertEqual(payload["boot_health"]["evidence_scope"], "none")
+
+
+if __name__ == "__main__":
+    unittest.main()

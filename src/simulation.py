@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 
+from linuxfs import LINUX_FS, inspect_btrfs, inspect_lvm, inspect_xfs
 from observe import INTERVAL, WINDOW
 from skills import REGISTRY
 from symptoms import log_signals
@@ -29,11 +30,18 @@ LIMIT = 2 * 1024**3
 
 
 def reason(row):
+    """判定目标是否具备隔离试启动条件；不满足时返回可读原因，空串表示允许。"""
     if not row.get("selectable") or "device" not in row or not row.get("os"):
         return "需要独立的离线系统盘"
-    if (row.get("type") != "part" or row.get("fs") not in EXT or row["mounts"]
-            or row["protected"] or not row.get("uuid")):
-        return "需要未挂载的 Linux 根分区"
+    fs = (row.get("fs") or "").lower()
+    if (row.get("type") not in ("part", "lvm") or fs not in LINUX_FS or row["mounts"]
+            or row["protected"] or row.get("conflict") or not row.get("uuid")):
+        return "需要未挂载的 Linux 根分区或单盘 LVM"
+    if row.get("type") == "lvm":
+        raw_parents = row.get("lvm_parents")
+        parents = sorted(set(raw_parents)) if raw_parents else []
+        if len(parents) != 1 or parents[0] != row.get("disk"):
+            return "不支持多盘或父盘不明的 LVM 试启动"
     if sys.platform != "linux" or platform.machine() != "x86_64":
         return "需要 x86_64 Linux"
     if not Path("/usr/bin/setpriv").is_file():
@@ -49,6 +57,24 @@ def identity(row):
     return hashlib.sha256(json.dumps([row[k] for k in keys], sort_keys=True).encode()).hexdigest()
 
 
+def verify_simulation_storage(row):
+    """只读试启动前核验 XFS/Btrfs/单盘 LVM 的单盘单卷身份，防止多设备或跨盘卷进入模拟启动。"""
+    fs = (row.get("fs") or "").lower()
+    if row.get("type") == "lvm":
+        lvm = inspect_lvm(row)
+        if not lvm["single_disk"]:
+            raise ValueError("LVM 不符合单盘线性已激活要求：" + lvm["reason"])
+    if fs == "xfs":
+        info = inspect_xfs(row["path"], expected_uuid=row.get("uuid"))
+        if not info.get("uuid") or info["uuid"].lower() != (row.get("uuid") or "").lower():
+            raise ValueError("XFS 超级块 UUID 缺失或不符")
+    elif fs == "btrfs":
+        info = inspect_btrfs(row["path"], expected_uuid=row.get("uuid"))
+        if (not info.get("uuid") or info["uuid"].lower() != (row.get("uuid") or "").lower()
+                or info["multi_device"] or info["num_devices"] != 1):
+            raise ValueError("仅支持可验证的单设备 Btrfs 只读试启动")
+
+
 def target_disk(row, rows):
     """复核整盘的所有子设备，排除多系统、已挂载、受保护或映射关系复杂的磁盘。"""
     root = recheck(row, rows)
@@ -58,12 +84,19 @@ def target_disk(row, rows):
     disks = [r for r in group if r["type"] == "disk" and r["path"] == root["disk"]]
     if (len(disks) != 1 or len(disks[0].get("systems", [])) != 1
             or any(r["protected"] or r["mounts"] or r.get("conflict")
-                   or r["type"] not in ("disk", "part") for r in group)):
+                   or r["type"] not in ("disk", "part", "lvm") for r in group)):
         raise ValueError("整盘存在占用、分层设备、标识冲突或多个系统")
+    for item in group:
+        if item["type"] == "lvm":
+            raw_parents = item.get("lvm_parents")
+            parents = sorted(set(raw_parents)) if raw_parents else []
+            if parents != [root["disk"]]:
+                raise ValueError("整盘包含跨盘或父盘不明的 LVM，拒绝操作")
     return disks[0]
 
 
 def accelerator():
+    """探测 QEMU 可用加速后端：有 /dev/kvm 读写权限时优先 kvm，否则回退 tcg。"""
     result = subprocess.run([QEMU, "-accel", "help"], check=True, capture_output=True,
                             text=True, timeout=5).stdout.split()
     if "kvm" in result and os.access("/dev/kvm", os.R_OK | os.W_OK):
@@ -74,6 +107,7 @@ def accelerator():
 
 
 def command(base, overlay, accel, block=True):
+    """构造后台采样 QEMU 参数：只读 fd 基础盘+临时 qcow2 写层，禁用网卡、图形与重启。"""
     driver = "host_device" if block else "file"
     return [QEMU, "-machine", "pc", "-accel", accel, "-m", "1024", "-smp", "1",
             "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
@@ -175,8 +209,13 @@ class Monitor:
 
 @contextmanager
 def open_target(row, *, write=False):
-    """复核路径和已打开设备的身份与容量。试启动只读，覆盖流程需显式请求写入。"""
-    disk = target_disk(row, discover(inventory()))
+    """复核路径和已打开设备的身份与容量。试启动只读，覆盖流程仅限普通 ext 分区。"""
+    if write and (row.get("type") != "part" or (row.get("fs") or "").lower() not in EXT):
+        raise ValueError("仅允许对普通 ext 分区执行整盘写入/覆盖，XFS/Btrfs/LVM 仅支持只读试启动")
+    rows = discover(inventory())
+    disk = target_disk(row, rows)
+    if not write and ((row.get("fs") or "").lower() in ("xfs", "btrfs") or row.get("type") == "lvm"):
+        verify_simulation_storage(row)
     fd = os.open(disk["path"], (os.O_RDWR if write else os.O_RDONLY) | os.O_EXCL | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
@@ -198,10 +237,12 @@ STAGES = ((b"Linux version ", "内核已加载"), (b"systemd[1]", "已进入 sys
 
 
 def evidence(data):
+    """按 STAGES 优先级识别串口输出已到达的最深启动阶段索引（0 表示尚无有效标记）。"""
     return next((i for i in range(len(STAGES), 0, -1) if STAGES[i-1][0] in data), 0)
 
 
 def resources(pid):
+    """读取 /proc/<pid>/stat 计算 QEMU 进程累计 CPU 秒数与驻留内存（MiB）。"""
     stat_fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     cpu = (int(stat_fields[11]) + int(stat_fields[12])) / os.sysconf("SC_CLK_TCK")
     rss = int(stat_fields[21]) * os.sysconf("SC_PAGE_SIZE") / 1024**2
@@ -438,6 +479,7 @@ def console(row=None, disk=None):
 
 
 def sample(row=None, disk=None, token=None, feed=None):
+    """校验宿主机可用内存>=1.5 GiB 后拉起隔离 QEMU 采样会话，退出时自动释放覆盖层。"""
     if feed and feed.stop.is_set():
         return 0
     if int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) < 1536*1024:
@@ -457,6 +499,7 @@ def sample(row=None, disk=None, token=None, feed=None):
 
 
 def simulate(row, select_item):
+    """交互确认后生成目标身份令牌并拉起模拟启动会话；非 root 时通过 sudo 传递令牌而非路径。"""
     import profiles
     print("  模拟启动 ·", ascii(row["disk"]))
     if input("  [1] 进入   [0] 返回 > ").strip().lower() not in ("1", "y"):

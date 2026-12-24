@@ -13,13 +13,14 @@ class Rule:
     path: str
     symptom: str
     explanation: str
+    max_bytes: int = 65536
 
     def file(self, root):
         from repair import private_file
         if not regular(root, self.path):
             raise ValueError("配置文件不可用")
         file = private_file(root / self.path)
-        if file.stat().st_size > 65536:
+        if file.stat().st_size > self.max_bytes:
             raise ValueError("配置文件过大")
         return file
 
@@ -32,8 +33,13 @@ RULES = (
     Rule("clock", "时间同步异常", "etc/systemd/timesyncd.conf", "系统时间可能无法同步。", "移除无效地址，使用系统默认时间源"),
     Rule("logs", "日志轮转异常", "etc/logrotate.conf", "旧日志可能无法自动整理。", "保留最近 4 份轮转日志"),
     Rule("console", "控制台乱码", "etc/default/console-setup", "屏幕上的文字可能显示不全。", "使用 UTF-8 编码"),
+    Rule("grub", "引导根分区引用失配", "boot/grub/grub.cfg", "系统找不到根分区，可能停在 initramfs。",
+         "将失效的 GRUB root=UUID 恢复为当前核验的根分区 UUID", max_bytes=262144),
 )
 INDEX = {r.key: r for r in RULES}
+CONFIG_RULES = tuple(r for r in RULES if r.key not in ("boot", "grub"))
+MOUNT_KEYS = ("UUID", "PARTUUID", "LABEL", "PARTLABEL")
+MOUNT_ROLES = ("root", "swap", "data", "boot", "efi")
 HOST = re.compile(r"(?=.{1,63}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*", re.I)
 FIELDS = {"keyboard": "XKBLAYOUT", "updates": "URIs", "clock": "NTP",
           "logs": "rotate", "console": "CHARMAP"}
@@ -159,7 +165,7 @@ def propose(key, text, read):
 def inspect(read):
     """收集异常项供初筛展示，写入前还需重新读取文件并生成方案。"""
     findings = []
-    for rule in RULES[1:]:
+    for rule in CONFIG_RULES:
         try:
             text = read(rule.path)
             if not text or propose(rule.key, text, read) is False:

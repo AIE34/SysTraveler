@@ -9,7 +9,7 @@ from skills import REGISTRY
 from skills.operations import RepairTarget
 from remedies import INDEX, RULES, propose
 from repair import (atomic, audit, candidate_rows, diagnose, digest, efi_candidates,
-                    mounted, plan, plan_efi, private_file, sync_directory)
+                    inspect_grub, mounted, plan, plan_efi, private_file, sync_directory)
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,13 @@ def evaluate(rule, path, rows, root, kernel):
             if not any(i["mount"] in ("/boot", "/boot/efi") and i["status"] == "risk" for i in report.evidence):
                 return False
             after = boot_change(data, rows, root, kernel)
+        elif rule.key == "grub":
+            status, _, after = inspect_grub(data, path, rows, root)
+            if status == "clear":
+                return False
+            if status != "fix" or not after or after == data or len(after) > rule.max_bytes:
+                return None
+            return Proposal(rule.key, data, after, target_id(root))
         else:
             read = lambda name: directory_text(path, name)
             fixed = propose(rule.key, text, read)
@@ -149,10 +156,95 @@ def confirm(item, guided, *, confirm_path=None):
     return input("  [1] 修复   [0] 取消 > ").strip() == "1"
 
 
+def _boot_reason(path, rule, rows, root, kernel):
+    """细分 boot/EFI 规则无法生成方案的具体原因，不改变 evaluate 的三态返回值。"""
+    try:
+        data = rule.file(path).read_bytes()
+        data.decode()
+    except (OSError, ValueError):
+        return "read_error", "无法读取配置文件"
+    try:
+        report = diagnose(data, rows, root)
+    except (OSError, ValueError):
+        return "read_error", "无法解析挂载配置"
+    boot_risk = any(r["mount"] == "/boot" and r["status"] == "risk" for r in report.evidence)
+    efi_risk = any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in report.evidence)
+    if not boot_risk and not efi_risk:
+        if any(r["mount"] == "/" and r["status"] != "clear" for r in report.evidence):
+            return "root_unverified", "根分区尚未核实"
+        if any(r["status"] != "clear" for r in report.evidence):
+            return "other_risk", "存在其他配置风险"
+        return "clear", "未发现需要修复的配置风险"
+    if not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence):
+        return "root_unverified", "根分区尚未核实"
+    if boot_risk and efi_risk:
+        return "ambiguous", "同时存在 /boot 与 /boot/efi 异常"
+    other_risk = any(
+        r["mount"] not in ("/", "/boot", "/boot/efi") and r["status"] != "clear"
+        for r in report.evidence
+    )
+    if efi_risk:
+        options = efi_candidates(data, rows, root)
+        if len(options) > 1:
+            return "ambiguous", "存在多个 /boot/efi vfat 候选"
+        if len(options) == 0:
+            if other_risk:
+                return "other_risk", "存在其他配置风险"
+            return "other_risk", "无唯一可用的 /boot/efi vfat 候选"
+        efi = options[0]
+        if efi.get("protected") or not re.fullmatch(r"[a-fA-F0-9]{4}-[a-fA-F0-9]{4}", efi["uuid"]):
+            return "other_risk", "候选 /boot/efi 分区受保护或 UUID 无效"
+        try:
+            has_media = bool(kernel(efi))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return "read_error", "无法读取候选 /boot/efi 分区"
+        if not has_media:
+            return "missing_efi", "缺少有效的 .efi 引导文件"
+        return "other_risk", "存在其他配置风险"
+    options = candidate_rows(data, rows, root)
+    if len(options) > 1:
+        return "ambiguous", "存在多个 /boot 候选"
+    if len(options) == 0:
+        if other_risk:
+            return "other_risk", "存在其他配置风险"
+        return "other_risk", "无唯一可用的 /boot 候选"
+    boot = options[0]
+    if (boot.get("protected")
+            or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", boot["uuid"])):
+        return "other_risk", "候选 /boot 分区受保护或 UUID 无效"
+    try:
+        has_media = bool(kernel(boot))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "read_error", "无法读取候选 /boot 分区"
+    if not has_media:
+        return "missing_kernel", "缺少有效的内核文件"
+    return "other_risk", "存在其他配置风险"
+
+
+def _rule_reason(rule, path, rows, root, kernel):
+    """返回 (原因代码, 中文说明)，仅用于界面区分无方案的具体原因。"""
+    if rule.key == "boot":
+        return _boot_reason(path, rule, rows, root, kernel)
+    if rule.key == "grub":
+        try:
+            data = rule.file(path).read_bytes()
+        except (OSError, ValueError):
+            return "read_error", "无法读取引导配置文件"
+        status, detail, _ = inspect_grub(data, path, rows, root)
+        return status, detail
+    try:
+        data = rule.file(path).read_bytes()
+        data.decode()
+    except (OSError, ValueError):
+        return "read_error", "无法读取配置文件"
+    return "other_risk", "存在其他配置风险"
+
+
 def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False,
         mode="registered", selected=None):
     """先只读列出候选，预览模式不写入。一次最多确认执行一项，避免后续方案依赖旧证据。"""
     available = []
+    reasons = []
     with access(False) as path:
         for rule in RULES:
             if selected and selected != "repair." + rule.key:
@@ -160,10 +252,25 @@ def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False
             result = evaluate(rule, path, rows, root, kernel)
             if result:
                 available.append(result)
-            elif result is None and not guided:
-                print("  无法自动判断 ·", rule.label)
+            elif result is None:
+                code, detail = _rule_reason(rule, path, rows, root, kernel)
+                reasons.append((rule, code, detail))
+                if not guided:
+                    print(f"  无法自动判断 · {rule.label}：{detail}")
+            elif rule.key == "boot":
+                code, detail = _boot_reason(path, rule, rows, root, kernel)
+                if code != "clear":
+                    reasons.append((rule, code, detail))
+                    if not guided:
+                        print(f"  {rule.label}：{detail}")
     if not available:
-        if not guided:
+        if not reasons:
+            print("  当前未发现需要修复的问题，未做更改。" if guided else "  未发现需要修复的配置风险。")
+            return None
+        if guided:
+            details = list(dict.fromkeys(detail for _, _, detail in reasons))
+            print(f"  {'；'.join(details)}，暂无法安全生成修复方案，未做更改。")
+        else:
             print("  没有可安全执行的修复方案。")
         return None
     for i, item in enumerate(available, 1):
@@ -175,15 +282,16 @@ def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False
     if len(available) > 1 and not guided:
         key = input("  选择一项，0 返回 > ").strip()
         if key not in {str(i + 1) for i in range(len(available))}:
-            return None
+            print("  已取消，未做更改。")
+            return "cancelled"
         item = available[int(key)-1]
     else:
         item = available[0]
     ctx = RepairTarget(mode, folder, rows, root, access, kernel, recheck, guided, item)
     if REGISTRY.invoke("repair." + item.key, mode, context=ctx):
-        print("  配置复查通过。实际效果仍需启动验证。")
+        print("  配置已写入并回读复查通过；实际效果仍需启动验证。")
         return item.key
-    print("  未做更改。")
+    print("  已取消，未做更改。")
     return "cancelled"
 
 
@@ -205,7 +313,12 @@ def has_efi(path):
 
 def check_boot_media(row, path):
     """按分区文件系统选择核验项：vfat 核查 .efi 引导文件，ext4 核查 vmlinuz 内核。"""
-    return has_efi(path) if row.get("fs") == "vfat" else has_kernel(path)
+    fs = row.get("fs") or "ext4"
+    if fs == "vfat":
+        return has_efi(path)
+    if fs == "ext4":
+        return has_kernel(path)
+    return False
 
 
 def on_copy(folder, disk, rows, root, preview=False, mode="copy", selected=None):
@@ -222,3 +335,47 @@ def on_copy(folder, disk, rows, root, preview=False, mode="copy", selected=None)
     print("  工作副本 ·", folder.name)
     return run(folder, rows, root, lambda write: mounted(disk, root, write),
                kernel, recheck, preview=preview, mode=mode, selected=selected)
+
+
+def evaluate_mount(rule, path, rows, root, kernel, *, evidence=()):
+    """按独立绑定证据评估根、swap、数据、boot 与 efi 挂载引用最小修复方案。
+
+    保持三态返回约定：可执行 Proposal、无须修复 False、证据不足或冲突 None。
+    原有 evaluate / boot_change 的 boot/EFI 唯一性逻辑不被削弱。
+    """
+    from mount_plan import plan_single_mount
+    if rule.key != "boot":
+        return evaluate(rule, path, rows, root, kernel)
+    try:
+        data = rule.file(path).read_bytes()
+        data.decode("utf-8")
+        after, mp = plan_single_mount(data, rows, root, evidence=evidence, media_check=kernel)
+        if mp.status == "clear":
+            return False
+        if not after or after == data or len(after) > 65536:
+            return None
+        return Proposal(rule.key, data, after, target_id(root))
+    except (ValueError, OSError):
+        return None
+
+
+def execute_mount(folder, item, rows, root, access, kernel, approve, recheck, *, evidence=()):
+    """执行挂载引用扩展方案，复用现有审批、重算比对、备份、原子替换、回退和审计。"""
+    from mount_plan import apply_mount_plan
+    if item.key != "boot":
+        return execute(folder, item, rows, root, access, kernel, approve, recheck)
+    if item.target != target_id(root):
+        raise ValueError("修复目标已变化")
+    return apply_mount_plan(
+        folder,
+        item.before,
+        item.after,
+        rows,
+        root,
+        access,
+        approve,
+        recheck,
+        evidence=evidence,
+        media_check=kernel,
+        skill="repair." + item.key,
+    )

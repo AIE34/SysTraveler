@@ -1,13 +1,17 @@
 """从目标系统文件提取离线证据，不将救援机当前负载归给被救援系统。"""
+import os
 import re
 import subprocess
-from remedies import RULES
+from contextlib import nullcontext
+from remedies import CONFIG_RULES
 from history import journal_history
 from unitfiles import static_unit, validate
 from datetime import datetime
 from pathlib import Path
 
 from bootfiles import artifacts
+from linuxfs import (btrfs_mount_kwargs, inspect_btrfs, inspect_xfs, probe_unmounted,
+                     read_regular_file, safe_mount)
 from skills import FREE_LIMIT, REGISTRY
 from storage import EXT, debug_read, recheck
 from targets import regular
@@ -78,32 +82,54 @@ def apply_skills(text, rows, report):
             report["risks" if item["status"] == "risk" else "gaps"].append(msg)
 
 
-def assess(row, rows, unit=None, *, probe=None):
-    """分区需重新匹配设备并核对文件系统标识，目录模式只能使用可读取的文件。"""
-    if unit is not None:
-        validate(unit)
-    if not row["selectable"] or not row["os"] or row["os"]["id"] == "windows":
-        raise ValueError("离线评估仅支持已识别的 Linux 根目录或未挂载 ext 分区")
-    report = new_report("offline", row["path"], row["os"]["name"])
-    report["target_os"] = row["os"]
-    if "device" in row:
-        row = recheck(row, rows)
-        if row["mounts"] or row["fs"] not in EXT:
-            raise ValueError("仅检查未挂载 ext 分区，已挂载时请指定离线系统根目录")
-        path = row["path"]
-        report["uuid"] = row["uuid"]
-        header = debug_read(path, "show_super_stats -h")
-        if row["uuid"] and not re.search(r"^Filesystem UUID:[ \t]+" + re.escape(row["uuid"]) + r"$", header, re.M | re.I):
-            raise ValueError("目标 UUID 无法复核")
-        filesystem(header, report)
-        read = lambda name: disk_text(path, name)
+def _statvfs_usage(mount_path, report):
+    """通过只读 statvfs 获取 XFS/Btrfs 的块与 inode 余量。"""
+    facts = report["filesystem"]
+    try:
+        st = os.statvfs(mount_path)
+    except (OSError, AttributeError):
+        report["gaps"].append("文件系统容量不可用")
+        return
+    if st.f_blocks > 0:
+        pct = round(100 * st.f_bfree / st.f_blocks, 2)
+        facts["free_blocks_pct"] = pct
+        if pct < FREE_LIMIT:
+            report["risks"].append("空闲块不足 5%（含保留空间）")
     else:
-        report["gaps"].append("目录模式不推算原分区容量或文件系统状态")
-        read = lambda name: directory_text(Path(row["path"]), name)
-    if probe is not None:
-        from routing import static_probe
-        report["probe_result"] = static_probe(probe,read,rows,row["path"])
-        return report
+        report["gaps"].append("块 用量未知")
+    if st.f_files > 0:
+        pct = round(100 * st.f_ffree / st.f_files, 2)
+        facts["free_inodes_pct"] = pct
+        if pct < FREE_LIMIT:
+            report["risks"].append("空闲inode不足 5%（含保留空间）")
+
+
+def _linuxfs_status(info, report):
+    """将 XFS / Btrfs 只读超级块检查结果写入报告，区分脏卷与状态未知。"""
+    facts = report["filesystem"]
+    facts["fs"] = info["fs"]
+    facts["summary"] = info["summary"]
+    if info.get("uuid"):
+        facts["uuid"] = info["uuid"]
+    if not info.get("uuid"):
+        report["gaps"].append(f"{info['fs'].upper()} 超级块 UUID 缺失，拒绝直接写入")
+    if info["fs"] == "btrfs":
+        if info.get("num_devices") is None:
+            report["gaps"].append("Btrfs 设备数未知，拒绝直接写入")
+        else:
+            facts["num_devices"] = info["num_devices"]
+            if info["num_devices"] != 1:
+                report["risks"].append(f"多设备 Btrfs（{info['num_devices']} 台），拒绝直接写入")
+    if info.get("clean") is True:
+        facts["Filesystem state"] = "clean"
+    elif info.get("clean") is False:
+        facts["Filesystem state"] = "dirty"
+        report["risks"].append(info["summary"])
+    else:
+        report["gaps"].append(info["summary"])
+
+
+def _finish_assess(report, row, rows, read, unit, art_reader, mount_root=None):
     collect(report, rows, read)
     try:
         history = journal_history(row, read)
@@ -115,7 +141,7 @@ def assess(row, rows, unit=None, *, probe=None):
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__
         report["gaps"].append("离线 journal · " + reason)
     try:
-        files = artifacts(row, rows, report["mount_checks"], disk_text if "device" in row else directory_text)
+        files = artifacts(row, rows, report["mount_checks"], art_reader, mount_root=mount_root)
         findings = REGISTRY.run("offline_boot", artifacts=files)
     except (OSError, ValueError) as exc:
         findings = REGISTRY.run("offline_boot", gap=str(exc))
@@ -128,9 +154,74 @@ def assess(row, rows, unit=None, *, probe=None):
         if item["status"] == "risk":
             report["risks"].append(item["summary"])
             report["assessment"] = "发现静态风险"
+            if item.get("id") == "boot.grub" and any(
+                any(entry.get("root_match") is False for entry in ev.get("entries", ()))
+                for ev in item.get("evidence", ())
+            ):
+                candidates = report.setdefault("repair_candidates", [])
+                if "repair.grub" not in candidates:
+                    candidates.insert(0, "repair.grub")
         elif item["status"] == "unknown" and not report["risks"] and not report["history"]:
             report["assessment"] = "证据不足，需进一步核对"
     return report
+
+
+def assess(row, rows, unit=None, *, probe=None):
+    """分区需重新匹配设备并核对文件系统标识，目录模式只能使用可读取的文件。"""
+    if unit is not None:
+        validate(unit)
+    if not row["selectable"] or not row["os"] or row["os"]["id"] == "windows":
+        raise ValueError("离线评估仅支持已识别的 Linux 根目录或未挂载 ext/XFS/Btrfs 分区")
+    report = new_report("offline", row["path"], row["os"]["name"])
+    report["target_os"] = row["os"]
+    if "device" in row:
+        row = recheck(row, rows)
+        if row["mounts"]:
+            raise ValueError("仅检查未挂载 Linux 卷，已挂载时请指定离线系统根目录")
+        path = row["path"]
+        report["uuid"] = row["uuid"]
+        fs = (row["fs"] or "").lower()
+        if fs in EXT:
+            header = debug_read(path, "show_super_stats -h")
+            if row["uuid"] and not re.search(r"^Filesystem UUID:[ \t]+" + re.escape(row["uuid"]) + r"$", header, re.M | re.I):
+                raise ValueError("目标 UUID 无法复核")
+            filesystem(header, report)
+            read = lambda name: disk_text(path, name)
+            ctx = nullcontext(None)
+            art_reader = disk_text
+        elif fs in ("xfs", "btrfs"):
+            info = (inspect_xfs(path, expected_uuid=row["uuid"]) if fs == "xfs"
+                    else inspect_btrfs(path, expected_uuid=row["uuid"]))
+            _linuxfs_status(info, report)
+            subvol = row.get("subvol")
+            if fs == "btrfs" and subvol is None:
+                os_info, subvol = probe_unmounted(row)
+                if not os_info or subvol is None:
+                    raise ValueError("无法唯一确定 Btrfs 根子卷")
+                report["filesystem"]["subvol"] = subvol
+            elif fs == "btrfs":
+                report["filesystem"]["subvol"] = subvol
+            mount_kwargs = btrfs_mount_kwargs(subvol) if fs == "btrfs" else {}
+            ctx = safe_mount(row, write=False, **mount_kwargs)
+            art_reader = directory_text
+            read = None
+        else:
+            raise ValueError("仅检查未挂载 ext/XFS/Btrfs 分区，已挂载时请指定离线系统根目录")
+    else:
+        report["gaps"].append("目录模式不推算原分区容量或文件系统状态")
+        read = lambda name: directory_text(Path(row["path"]), name)
+        ctx = nullcontext(None)
+        art_reader = directory_text
+    with ctx as mnt:
+        if mnt is not None:
+            _statvfs_usage(mnt, report)
+            read = lambda name: read_regular_file(mnt, name, log_tail=name in LOGS)
+            art_reader = read
+        if probe is not None:
+            from routing import static_probe
+            report["probe_result"] = static_probe(probe, read, rows, row["path"])
+            return report
+        return _finish_assess(report, row, rows, read, unit, art_reader, mount_root=mnt)
 
 
 def new_report(mode, path, name):
@@ -187,7 +278,7 @@ def collect(report, rows, read):
     from extra_checks import static_events
     report["extra_checks"] = static_events(report)
     files = {}
-    for rule in RULES[1:]:
+    for rule in CONFIG_RULES:
         try:
             files[rule.path] = read(rule.path)
         except OSError:

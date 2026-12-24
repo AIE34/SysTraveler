@@ -114,7 +114,7 @@ def response(request, rows):
             return assess(recheck(target,rows),rows,probe=target["probe_query"])
         return assess(recheck(target, rows), rows, target.get("unit_query"))
     except (ValueError, TypeError, KeyError, RecursionError, OSError):
-        return {"error": "请确认目标身份、未挂载状态和 ext 读取权限"}
+        return {"error": "请确认目标身份、未挂载状态和文件系统读取权限（ext/XFS/Btrfs）"}
 
 
 def serve():

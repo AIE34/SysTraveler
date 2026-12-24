@@ -30,6 +30,7 @@ def private_file(path):
 
 
 def case_path(name):
+    """校验副本名与父目录链均为 root 私有真实目录，防止符号链接穿越或非授权篡改。"""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", name):
         raise ValueError("实验名无效")
     directory = CASES / name
@@ -102,6 +103,7 @@ def mounted(disk, row, write=False):
 
 
 def config(path):
+    """定位挂载根下的 /etc/fstab，拒绝符号链接、非普通文件及超限（>64 KiB）配置。"""
     if not stat.S_ISDIR((path / "etc").lstat().st_mode):
         raise ValueError("etc 非目录")
     file = private_file(path / "etc/fstab")
@@ -137,10 +139,12 @@ def boot(disk, expected, quiet=False):
 
 
 def diagnose(data, rows, root):
+    """以离线模式调用 fstab 引用检测器，返回不含本机设备猜测的评估报告。"""
     return detect(dict(fstab=data.decode(), rows=rows, target=root["path"], local=False))
 
 
 def boot_ref(report):
+    """提取唯一且非可选的 /boot 挂载条目；缺失、重复或带 nofail/noauto 时拒绝自动修复。"""
     entries = [r for r in report.evidence if r["mount"] == "/boot"]
     if len(entries) != 1 or entries[0]["optional"]:
         raise ValueError("需要唯一且必需的 /boot 挂载")
@@ -148,6 +152,7 @@ def boot_ref(report):
 
 
 def efi_ref(report):
+    """提取唯一且非可选的 /boot/efi 挂载条目；存在歧义或非必需挂载时抛错拦截。"""
     entries = [r for r in report.evidence if r["mount"] == "/boot/efi"]
     if len(entries) != 1 or entries[0]["optional"]:
         raise ValueError("需要唯一且必需的 /boot/efi 挂载")
@@ -165,6 +170,7 @@ def plan_efi(data, rows, root, uid):
     candidates = [r for r in rows if (r.get("uuid") or "").lower() == (uid or "").lower()]
     if (len(candidates) != 1 or candidates[0] == root or candidates[0]["fs"] != "vfat"
             or candidates[0].get("protected")
+            or not re.fullmatch(r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", candidates[0].get("uuid") or "")
             or any(candidates[0]["path"] in r["matches"] for r in report.evidence)):
         raise ValueError("需选择同盘唯一、未被引用的 vfat EFI 分区")
     lines = data.decode().splitlines(keepends=True)
@@ -214,11 +220,174 @@ def plan(data, rows, root, uid):
     return result, candidates[0]
 
 
+_UUID36_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+_GRUB_MAX_BYTES = 262144
+
+
+def _grub_has_separate_boot(mount_root):
+    """若根分区 etc/fstab 声明了独立 /boot 挂载，则禁止直接修改根分区内的 shadow grub.cfg。"""
+    from targets import regular
+    if not regular(mount_root, "etc/fstab"):
+        return False
+    try:
+        raw = private_file(mount_root / "etc/fstab").read_bytes()
+    except (OSError, ValueError):
+        return False
+    if len(raw) > 65536:
+        return True
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        parts = line.split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        if len(parts) >= 2 and parts[1] == "/boot":
+            return True
+    return False
+
+
+def _grub_kernel_present(mount_root, kernel_arg):
+    """核验 linux 行引用的内核文件确为目标根分区内的非空普通文件。"""
+    from targets import regular
+    match = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", kernel_arg)
+    if not match:
+        return False
+    rel = kernel_arg.lstrip("/")
+    if not regular(mount_root, rel):
+        return False
+    try:
+        return (mount_root / rel).stat().st_size > 0
+    except OSError:
+        return False
+
+
+def inspect_grub(data, mount_root, rows, root, *, _verify=True):
+    """检查并最小化修复根分区 /boot/grub/grub.cfg 中单一失效的 root=UUID= 引用。
+
+    返回 (status, detail, new_bytes | None)。
+    约束：不碰其他真实分区 UUID（如双系统），拒绝独立 /boot、多个不同未知 UUID 或异常 search --fs-uuid。
+    """
+    root_uuid = (root.get("uuid") or "").strip()
+    if root.get("protected") or not _UUID36_RE.fullmatch(root_uuid):
+        return "invalid_root", "根分区受保护或 UUID 无效", None
+    if not isinstance(data, (bytes, bytearray)) or len(data) > _GRUB_MAX_BYTES:
+        return "read_error", "grub.cfg 体积超限或不可读", None
+    raw = bytes(data)
+    if b"\x00" in raw:
+        return "read_error", "grub.cfg 含非法空字节", None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return "read_error", "grub.cfg 不是合法 UTF-8", None
+    if "\ufffd" in text:
+        return "read_error", "grub.cfg 含损坏字符", None
+    if _grub_has_separate_boot(mount_root):
+        return "separate_boot", "目标存在独立 /boot 分区，跳过根分区内 grub.cfg", None
+
+    known_uuids = {(r.get("uuid") or "").lower() for r in rows if r.get("uuid")}
+    known_uuids.add(root_uuid.lower())
+
+    lines = text.splitlines(keepends=True)
+    mismatches = []
+    matched_count = 0
+    unresolved = 0
+    bad_search_uuids = set()
+
+    for idx, line in enumerate(lines):
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        tokens = stripped.split()
+        cmd = tokens[0]
+        if cmd == "search":
+            # 若 search --fs-uuid 也指向未知 UUID，说明不只是 root= 失配，拒绝盲目只改 linux 行。
+            active = []
+            for tok in tokens[1:]:
+                if tok.startswith("#"):
+                    break
+                active.append(tok)
+            if any(t in ("--fs-uuid", "-u") for t in active):
+                for tok in reversed(active):
+                    if _UUID36_RE.fullmatch(tok) and tok.lower() not in known_uuids:
+                        bad_search_uuids.add(tok.lower())
+                        break
+            continue
+        if cmd not in ("linux", "linuxefi", "linux16"):
+            continue
+        if len(tokens) < 2:
+            unresolved += 1
+            continue
+        kernel_arg = tokens[1]
+        root_tokens = []
+        for tok in tokens[2:]:
+            if tok.startswith("#"):
+                break
+            if tok.startswith("root="):
+                root_tokens.append(tok)
+        if not root_tokens:
+            continue
+        if len(root_tokens) > 1:
+            return "ambiguous", "同一启动项存在多个 root= 参数", None
+        root_tok = root_tokens[0]
+        rhs = root_tok[5:]
+        if "$" in rhs:
+            unresolved += 1
+            continue
+        key, sep, val = rhs.partition("=")
+        if key != "UUID" or not sep or not _UUID36_RE.fullmatch(val):
+            unresolved += 1
+            continue
+        if val.lower() == root_uuid.lower():
+            matched_count += 1
+            continue
+        if val.lower() in known_uuids:
+            # 属于其他真实可见分区（如双系统菜单项），保持原样。
+            continue
+        if not _grub_kernel_present(mount_root, kernel_arg):
+            return "missing_kernel", f"启动项内核不存在或不可读：{kernel_arg}", None
+        mismatches.append((idx, val))
+
+    if not mismatches:
+        if matched_count > 0 or not unresolved:
+            return "clear", "未发现失效的 GRUB root=UUID 引用", None
+        return "no_root_uuid", "未发现可核对的字面 root=UUID 启动项", None
+    if bad_search_uuids:
+        return "ambiguous", "GRUB search --fs-uuid 同样指向未知 UUID，请人工核对", None
+    distinct_bad = {val.lower() for _, val in mismatches}
+    if len(distinct_bad) != 1:
+        return "ambiguous", "存在多个不同的未知 root=UUID，拒绝猜测", None
+
+    new_lines = list(lines)
+    for idx, bad_val in mismatches:
+        pattern = re.compile(r"(?<!\S)root=UUID=" + re.escape(bad_val) + r"(?=\s|$)")
+        replaced, count = pattern.subn("root=UUID=" + root_uuid, new_lines[idx], count=1)
+        if count != 1:
+            return "ambiguous", f"无法唯一定位第 {idx + 1} 行 root=UUID 参数", None
+        new_lines[idx] = replaced
+
+    result = "".join(new_lines).encode("utf-8")
+    if result == raw or len(result) > _GRUB_MAX_BYTES:
+        return "invalid_root", "修改结果异常，拒绝写入", None
+    if _verify:
+        post_status, _, _ = inspect_grub(result, mount_root, rows, root, _verify=False)
+        if post_status != "clear":
+            return "ambiguous", "复查仍存在未核实的 GRUB root=UUID 异常", None
+    return "fix", f"将 {len(mismatches)} 处失效 root=UUID 恢复为 {root_uuid}", result
+
+
+def plan_grub(data, mount_root, rows, root):
+    """返回最小修复后的 grub.cfg 字节，不适用或有歧义时抛出 ValueError。"""
+    status, detail, result = inspect_grub(data, mount_root, rows, root)
+    if status != "fix" or result is None:
+        raise ValueError(detail)
+    return result
+
+
 def digest(data):
+    """计算字节内容的 SHA-256 十六进制摘要，用于备份命名与写前写后一致性核验。"""
     return hashlib.sha256(data).hexdigest()
 
 
 def sync_directory(path):
+    """对目录描述符执行 fsync，确保原子替换或新建备份的目录项在断电后可持久化。"""
     fd = os.open(path, os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -246,6 +415,7 @@ def atomic(file, before, after):
 
 
 def read_config(disk, root):
+    """以只读禁回放方式临时挂载目标根分区并读取 /etc/fstab 原始字节。"""
     with mounted(disk, root) as path:
         return config(path).read_bytes()
 
@@ -266,6 +436,7 @@ def audit(directory, action, before, after, **details):
 
 
 def backup(directory, before, after):
+    """按写入后摘要保存写入前原文件并 fsync 落盘；同名备份内容冲突时立即中止。"""
     path = directory / (digest(after) + ".bak")
     if path.exists():
         if private_file(path).read_bytes() != before:
@@ -280,9 +451,28 @@ def backup(directory, before, after):
 
 
 def check_kernel(disk, candidate):
+    """只读挂载候选分区，确认至少存在一个非符号链接的 vmlinuz-* 内核文件。"""
     with mounted(disk, candidate) as path:
         if not any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")):
             raise ValueError("所选分区缺少内核")
+
+
+def check_efi(disk, candidate):
+    """只读挂载 vfat EFI 分区并复用统一校验，确认存在非空 .efi 引导文件。"""
+    from treatment import has_efi
+    with mounted(disk, candidate) as path:
+        if not has_efi(path):
+            raise ValueError("所选 EFI 分区缺少 .efi 引导文件")
+
+
+def check_boot_media(disk, candidate):
+    """按分区文件系统选择核验项：vfat 核查 .efi，ext4 核查 vmlinuz 内核。"""
+    fs = candidate.get("fs") or "ext4"
+    if fs == "vfat":
+        return check_efi(disk, candidate)
+    if fs == "ext4":
+        return check_kernel(disk, candidate)
+    raise ValueError("不支持的启动分区文件系统")
 
 
 def candidate_rows(data, rows, root):
@@ -299,6 +489,7 @@ def candidate_rows(data, rows, root):
 
 
 def probe_case(disk, rows, root, report, options):
+    """交互展示实验副本的内核、fstab 挂载引用及分区清单（全程只读）。"""
     print("\n  深入探测   /   实验副本")
     print("  [1] 启动分区与内核   [2] 挂载引用   [3] 分区清单   [0] 返回")
     key = input("  traveler > ").strip()
@@ -325,10 +516,23 @@ def probe_case(disk, rows, root, report, options):
 
 
 def repair_options(disk, rows, root, data):
-    candidates = candidate_rows(data, rows, root)
+    """收集唯一可安全核验的 /boot 或 /boot/efi 候选；多候选或缺少引导文件时不推荐自动写入。"""
+    report = diagnose(data, rows, root)
+    boot_risk = any(r["mount"] == "/boot" and r["status"] == "risk" for r in report.evidence)
+    efi_risk = any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in report.evidence)
+    if boot_risk and efi_risk:
+        return [], None
+    if boot_risk:
+        candidates = candidate_rows(data, rows, root)
+    elif efi_risk:
+        candidates = efi_candidates(data, rows, root)
+        if len(candidates) != 1:
+            return [], None
+    else:
+        return [], None
     if len(candidates) == 1:
         try:
-            check_kernel(disk, candidates[0])
+            check_boot_media(disk, candidates[0])
         except (ValueError, OSError, subprocess.SubprocessError):
             return [], None
         return candidates, candidates[0]
@@ -344,6 +548,18 @@ def execute_repair(request, directory, expected):
     report = diagnose(updated, rows, root)
     if (disk, rows, root) != expected[:3] or report.status != "clear":
         raise ValueError("复诊未通过")
+    # 按修复前的实际异常挂载点复核，避免有独立 /boot 时把 EFI 修复误判为 SeaBIOS 验证。
+    before_report = diagnose(expected[3], expected[1], expected[2])
+    boot_risk = any(r["mount"] == "/boot" and r["status"] == "risk" for r in before_report.evidence)
+    efi_risk = any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in before_report.evidence)
+    if efi_risk and not boot_risk:
+        if efi_ref(report)["reference"].lower() != ("UUID=" + request.uuid).lower():
+            raise ValueError("复诊与已选方案不一致")
+        # 当前隔离启动仅覆盖 SeaBIOS /boot ext4，EFI 仅完成写入与回读复查。
+        audit(directory, "verification-incomplete", updated, updated)
+        return "配置已写入并回读复查通过；尚未进行 UEFI 启动验证。"
+    if not boot_risk or efi_risk:
+        raise ValueError("复诊与已选方案不一致")
     if boot_ref(report)["reference"] != "UUID=" + request.uuid:
         raise ValueError("复诊与已选方案不一致")
     print("  启动设置已修复，正在检查测试系统能否启动。" if simple else
@@ -358,6 +574,7 @@ def execute_repair(request, directory, expected):
 
 
 def case_menu(args, directory):
+    """已授权实验副本的交互菜单；每轮重算布局与配置，并校验来源 UUID/PARTUUID。"""
     if args.demo and directory.name != "demo":
         raise ValueError("故障注入仅限 demo")
     verification = None
@@ -380,13 +597,26 @@ def case_menu(args, directory):
                       repr(item["reference"]), item["issue"])
         options, recommended = repair_options(disk, rows, root, before)
         if options:
-            print("  /boot 异常，可能无法启动。")
+            target_mount = "/boot/efi" if any(r.get("fs") == "vfat" for r in options) else "/boot"
+            print(f"  {target_mount} 异常，可能无法启动。")
             if recommended:
-                print("  推荐修正 /boot 引用 · 唯一匹配且已找到内核", recommended["path"])
+                media = "EFI 引导文件" if recommended.get("fs") == "vfat" else "内核"
+                print(f"  推荐修正 {target_mount} 引用 · 唯一匹配且已找到{media}", recommended["path"])
             else:
                 print("  多个分区可选，无法唯一推荐。请先探测。")
         elif report.status != "clear":
-            print("  无符合条件的修复方案，请人工核对。")
+            boot_risk = any(r["mount"] == "/boot" and r["status"] == "risk" for r in report.evidence)
+            efi_risk = any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in report.evidence)
+            if efi_risk and not boot_risk:
+                efi_cands = efi_candidates(before, rows, root)
+                if len(efi_cands) > 1:
+                    print("  发现多个 /boot/efi vfat 候选，存在歧义，已拒绝修复；请人工核对。")
+                elif len(efi_cands) == 1:
+                    print("  唯一 /boot/efi vfat 候选缺少有效 .efi 引导文件或无法读取，已锁定修复；请人工核对。")
+                else:
+                    print("  无符合条件的 /boot/efi 修复方案，请人工核对。")
+            else:
+                print("  无符合条件的修复方案，请人工核对。")
         elif not verification:
             print("  配置正常。按 4 测试启动。")
         if verification:
@@ -416,11 +646,12 @@ def case_menu(args, directory):
                 probe_case(disk, rows, root, report, options)
                 continue
             if key == "3" and options:
+                target_mount = "/boot/efi" if any(r.get("fs") == "vfat" for r in options) else "/boot"
                 for i, row in enumerate(options, 1):
-                    print(f"  [{i}] 修正 /boot 引用 →", row["path"], repr(row["label"]),
+                    print(f"  [{i}] 修正 {target_mount} 引用 →", row["path"], repr(row["label"]),
                           row["uuid"], "（推荐）" if row == recommended else "")
                 print("  [0] 暂不修复 · 仅修改挂载配置，确认后自动复诊并验证启动")
-                index = input("  选择 /boot 分区编号，回车取消 > ").strip()
+                index = input(f"  选择 {target_mount} 分区编号，回车取消 > ").strip()
                 if index not in [str(i) for i in range(1, len(options) + 1)]:
                     continue
                 request.uuid = options[int(index) - 1]["uuid"]
@@ -448,6 +679,7 @@ def case_menu(args, directory):
 
 
 def simple_case(directory):
+    """用户模式下的副本简化修复流程：仅在存在唯一安全推荐时请求确认并执行复查。"""
     disk, rows, root = layout(directory)
     data = read_config(disk, root)
     report = diagnose(data, rows, root)
@@ -474,6 +706,7 @@ def simple_case(directory):
 
 
 def run(args, directory, expected=None):
+    """执行副本的验证、修复、回滚或注入。写入前二次复核设备 stat/布局，写后只读回读并审计。"""
     disk, rows, root = layout(directory)
     image = disk.stat()
     before = read_config(disk, root)
@@ -510,8 +743,15 @@ def run(args, directory, expected=None):
             check_kernel(disk, candidate)
             action = "inject"
     elif args.uuid:
-        after, candidate = plan(before, rows, root, args.uuid)
-        check_kernel(disk, candidate)
+        boot_risk = any(r["mount"] == "/boot" and r["status"] == "risk" for r in report.evidence)
+        efi_risk = any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in report.evidence)
+        if efi_risk and not boot_risk:
+            if len(efi_candidates(before, rows, root)) > 1:
+                raise ValueError("存在多个 /boot/efi vfat 候选，无法唯一确认，拒绝写入")
+            after, candidate = plan_efi(before, rows, root, args.uuid)
+        else:
+            after, candidate = plan(before, rows, root, args.uuid)
+        check_boot_media(disk, candidate)
         action = "repair"
     else:
         return 0 if report.status == "clear" else 1
@@ -556,6 +796,7 @@ def run(args, directory, expected=None):
 
 
 def choose_case(source, part=None, injection=False):
+    """枚举满足 root 私有权限与来源 UUID/PARTUUID 匹配的实验副本供用户选择。"""
     choices = []
     if CASES.is_dir():
         for item in sorted(CASES.iterdir()):
@@ -588,6 +829,7 @@ def choose_case(source, part=None, injection=False):
 
 
 def main(argv):
+    """syst repair CLI 入口：校验互斥参数、必要时 sudo 提权并在独占挂载命名空间内执行。"""
     parser = argparse.ArgumentParser(prog="syst repair", description="诊断和修复受信实验副本")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--case", help="实验副本名")

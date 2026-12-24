@@ -19,18 +19,21 @@ STORE = Path("/var/lib/syst/transfers")
 
 
 def safe_name(name):
+    """校验迁移包与副本名称仅含字母、数字、短横线和下划线（长度 1..40），防路径穿越。"""
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", name):
         raise ValueError("名称仅支持英文、数字、短横线和下划线")
     return name
 
 
 def check_dir(path):
+    """拒绝符号链接、非 root 属主及组/其他用户可写目录，确保迁移暂存区可信。"""
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_mode & 0o022:
         raise ValueError("目录不可信")
 
 
 def hash_file(path):
+    """流式计算文件的 SHA-256 十六进制摘要。"""
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -58,6 +61,7 @@ def files(root, skipped):
 
 
 def copy_file(src, dst):
+    """独占创建 0600 目标文件、fsync 落盘并对比源/目标 SHA-256，防止静默损坏或覆盖。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
     with src.open("rb") as source, dst.open("xb") as out:
         if os.name == "posix":
@@ -70,6 +74,7 @@ def copy_file(src, dst):
 
 
 def manifest(root):
+    """生成目录内普通文件的相对路径→SHA-256 清单；出现链接或特殊文件即抛错拒绝。"""
     skipped = []
     result = {p.relative_to(root).as_posix(): hash_file(p) for p in files(root, skipped)}
     if skipped:
@@ -108,6 +113,8 @@ def collect(root, folder, scope="all"):
         for src in files(home, skipped):
             copy_file(src, data / src.relative_to(root))
     for rule in (RULES if scope in ("all", "config") else ()):
+        if rule.key == "grub":
+            continue
         if regular(root, rule.path):
             copy_file(root / rule.path, data / rule.path)
     packages = "var/lib/dpkg/status"
@@ -215,6 +222,7 @@ def personal(bundle, root, user):
 
 
 def main(argv, select=None):
+    """syst migrate 入口：导出/校验/恢复普通文件迁移包，恢复仅允许写入独立副本新目录。"""
     parser = argparse.ArgumentParser(prog="syst migrate")
     parser.add_argument("action", choices=["export", "verify", "restore"])
     parser.add_argument("name", type=safe_name)

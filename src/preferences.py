@@ -1,4 +1,4 @@
-"""当前用户的 AI、模型提供商与检索设置。密钥与接口绑定，切换服务时不复用旧凭据。"""
+"""当前用户的 AI、模型提供商、检索、能力自检与语言设置。密钥与接口绑定，切换服务时不复用旧凭据。"""
 from getpass import getpass, GetPassWarning
 import warnings
 import json
@@ -49,6 +49,7 @@ DEFAULT = dict(
 
 
 def location():
+    """返回当前用户的私有配置文件路径（与知识库同目录的 settings.json）。"""
     from library import location as cards
     return cards().with_name("settings.json")
 
@@ -89,6 +90,7 @@ def is_loopback_http(value, suffix):
 
 
 def validate(cfg):
+    """强校验 AI 开关、模型名、云端 HTTPS 与本地回环端点约束，防止配置越界或外发。"""
     if type(cfg["joint"]) is not bool or type(cfg["ai_enabled"]) is not bool:
         raise ValueError("AI 开关设置无效")
     if cfg["ai_deploy"] not in ("local", "cloud"):
@@ -126,6 +128,7 @@ def validate(cfg):
 
 
 def load():
+    """安全加载私有设置文件；权限过宽、非普通文件、超限或损坏时关闭自动检索并标记 invalid。"""
     path = location()
     try:
         info = path.lstat()
@@ -140,6 +143,7 @@ def load():
 
 
 def save(cfg):
+    """校验后以同目录临时文件原子写入 0600 私有目录，避免半写入损坏配置。"""
     validate(cfg)
     path = location()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -153,6 +157,7 @@ def save(cfg):
 
 
 def key_for(cfg):
+    """返回向量接口密钥；自定义向量端点绝不回退读取内置环境变量 DASHSCOPE_API_KEY。"""
     return cfg["key"] or ("" if cfg["url"] else os.getenv("DASHSCOPE_API_KEY", ""))
 
 
@@ -165,6 +170,7 @@ def llm_key_for(cfg):
 
 
 def llm_endpoint(cfg=None):
+    """解析当前云端语言模型端点 URL、模型名及是否属于百炼兼容域名（决定专有参数开关）。"""
     merged = {**DEFAULT, **(load() if cfg is None else cfg)}
     url = merged["llm_url"] or BAILIAN_LLM_URL
     parsed = urlsplit(url)
@@ -182,6 +188,7 @@ def configured_mode(cfg=None):
 
 
 def provider_label(url, presets):
+    """根据预设列表映射提供商显示名；自定义地址仅展示主机名以隐藏路径细节。"""
     if not url:
         return presets[0][1]
     for _, label, preset_url, *_ in presets:
@@ -305,7 +312,38 @@ def _configure_llm(select, cfg):
             print("  设置未完成：" + str(exc))
 
 
+def _run_capabilities(target_path=None):
+    """在系统设置或兼容入口中安全执行跨发行版能力只读自检。"""
+    import i18n
+    try:
+        from capabilities import main as capabilities_main
+        argv = ["--target", target_path] if target_path else []
+        capabilities_main(argv)
+    except SystemExit:
+        return
+    except (OSError, ValueError, RuntimeError, ImportError) as exc:
+        print("  " + i18n.tr("操作未完成") + i18n.sep() + i18n.format_error(exc))
+
+
+def configure_language(select):
+    """在不改动主菜单编号的前提下切换终端显示语言（auto/zh/en/ascii）。"""
+    import i18n
+    choices = [
+        (i18n.tr("自动检测（Linux tty/非 UTF-8 保守使用 ASCII）"), "auto"),
+        (i18n.tr("中文"), "zh"),
+        (i18n.tr("英文"), "en"),
+        (i18n.tr("纯 ASCII 英文"), "ascii"),
+    ]
+    selected = select("语言设置", choices)
+    if selected:
+        resolved = i18n.set_mode(selected)
+        print("  " + i18n.tr("语言已切换") + i18n.sep() + i18n.mode_label(resolved))
+    return selected
+
+
 def configure(select):
+    """系统设置交互主菜单：统一收归 AI、模型、硬件、网络、下载、知识库、能力自检与语言切换。"""
+    import i18n
     from embedding import probe, probe_local
     from library import manage
     from net_menu import menu
@@ -341,6 +379,8 @@ def configure(select):
                 ("网络与 Wi-Fi", "network"),
                 ("下载依赖（模型 / 镜像 / 驱动）", "downloads"),
                 ("知识库", "cards"),
+                ("能力自检", "capabilities"),
+                (i18n.tr("语言 / Language") + i18n.sep() + i18n.mode_label(), "language"),
             ])
             if not action:
                 return 0
@@ -349,6 +389,12 @@ def configure(select):
                 continue
             if action == "llm":
                 _configure_llm(select, cfg)
+                continue
+            if action == "capabilities":
+                _run_capabilities()
+                continue
+            if action == "language":
+                configure_language(select)
                 continue
         try:
             if action == "ai":

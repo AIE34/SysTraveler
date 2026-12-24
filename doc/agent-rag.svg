@@ -27,7 +27,7 @@
 <text x="44" y="52" text-anchor="start" fill="white" font-size="35" font-weight="700">SysTraveler   /   证据、知识检索与探针调度</text>
 <text x="44" y="90" text-anchor="start" fill="#cee2f0" font-size="22" font-weight="400">所有方式先运行适用的检测脚本。人工描述影响检查顺序，诊断依赖现场证据。</text>
 <text x="1380" y="52" text-anchor="end" fill="#69deca" font-size="29" font-weight="700">02  /  02</text>
-<text x="1380" y="89" text-anchor="end" fill="#e9f3ff" font-size="21" font-weight="500">v2.2.0</text>
+<text x="1380" y="89" text-anchor="end" fill="#e9f3ff" font-size="21" font-weight="500">v3.0.0</text>
 <rect x="59.99999999999997" y="146" width="421.3333333333333" height="86" rx="16" fill="#deebfa"/>
 <text x="270.66666666666663" y="182" text-anchor="middle" fill="#18538a" font-size="25" font-weight="700">实时观测</text>
 <text x="270.66666666666663" y="214" text-anchor="middle" fill="#294b65" font-size="20" font-weight="400">资源、进程、服务与内核事件</text>

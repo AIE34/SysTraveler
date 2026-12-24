@@ -33,7 +33,7 @@
 <text x="44" y="52" text-anchor="start" fill="white" font-size="35" font-weight="700">SysTraveler   /   系统架构与救援路径</text>
 <text x="44" y="90" text-anchor="start" fill="#cee2f0" font-size="22" font-weight="400">从 openEuler 救援环境启动 syst。先决定如何诊断，再选择系统。</text>
 <text x="1380" y="52" text-anchor="end" fill="#69deca" font-size="29" font-weight="700">01  /  02</text>
-<text x="1380" y="89" text-anchor="end" fill="#e9f3ff" font-size="21" font-weight="500">v2.2.0</text>
+<text x="1380" y="89" text-anchor="end" fill="#e9f3ff" font-size="21" font-weight="500">v3.0.0</text>
 <rect x="195" y="146" width="1050" height="86" rx="16" fill="#1c425c"/>
 <text x="720" y="182" text-anchor="middle" fill="white" font-size="25" font-weight="700">系统设置  ·  检查救援环境</text>
 <text x="720" y="214" text-anchor="middle" fill="#d4eaf7" font-size="20" font-weight="400">架构与内存、显卡驱动、磁盘工具、网络、模型服务和凭据</text>

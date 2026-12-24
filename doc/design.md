@@ -1,9 +1,8 @@
 # SysTraveler（系统旅人）设计文档
 
-> **项目名称**：SysTraveler · 系统旅人（`v2.2.1`）
+> **项目名称**：SysTraveler · 系统旅人（`v3.0.0`）
 > **开源协议**：源码采用木兰宽松许可证第 2 版（MulanPSL-2.0），文档采用 CC BY-SA 4.0
 > **托管仓库**：<https://github.com/AIE34/SysTraveler>
-> **操作录屏**：[MP4](demo.mp4)（56 秒实测摘录，Ubuntu `/boot` UUID 故障定位、修复与 QEMU 启动挂载验证）
 
 ---
 
@@ -25,7 +24,7 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 
 ### 1.3 从“通用 Agent”回归“工具箱编排”的演进过程
 
-项目迭代经历了四个明确阶段，每一次转向均由实际测试结果驱动：
+项目迭代经历了五个明确阶段，每一次转向均由实际测试结果驱动：
 
 | 阶段 | 版本 | 核心工作与发现 | 引发的设计调整 |
 |---|---|---|---|
@@ -33,6 +32,7 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 | 可验证修复闭环 | `v1.6–v1.12` | 打通 `/boot` UUID 修复、7 类配置故障独立盲测、工作副本与快照回滚、迁移/重装/空盘安装与统一 `Operation` 注册表 | 故障注入与修复逻辑彻底解耦，修复器只读当前磁盘证据，禁止读注入答案 |
 | RAG 与 Agent 盲测 | `v2.0–v2.1` | 接入 BM25 + 向量混合检索、115 张故障卡、16 种只读探针与多轮 Agent。在等预算多分支盲测中发现：完整 Agent 仅 2/12（过早结束）、本地 1.5B 仅 0/12（协议违约），输给纯脚本 7/12 | 放弃“模型全面接管诊断”，改为**规则控流程与安全、模型只在多分支歧义处选编号和主动追问**；v2.1.10 完整 CLI 实测达到 22/24，保留规则命中的全部 9 例 |
 | 产品化与通用救援 | `v2.2.x` | 主菜单恢复为「用户模式 / 专业模式 / 系统设置」，集成硬件分级推荐、多提供商 LLM/Embedding 自配置、校验下载、`direct` 真机单文件修复、`[13]` 交互串口终端与依赖环演示 | 移除 `VMware, Inc.` 硬编码，实现真正面向通用离线 Linux 盘（含双系统真机）的受控修复 |
+| 跨平台与收口 | `v3.0.0` | 补充 XFS/Btrfs/单盘线性 LVM 只读发现与禁回放挂载、离线挂载引用规划器、八大发行版矩阵与六维度能力自检、`boot_health`、`uefi_lab`、多语言 ASCII 降级、`repair.grub` 与 UEFI 四阶段冷启动验收 | 精简主菜单为「用户模式 / 专业模式 / 系统设置 / 退出」，将能力自检与语言收入系统设置，移除重复的独立沙箱与暂不适配的 Windows 客户端原型 |
 
 **关键设计理念**：*AI 真正应该解决的是工具之间的衔接，以及人与系统之间的信息差。* 模型本身**不具备执行任意 Shell 命令、指定磁盘路径或跳过审批的权限**；即使完全关闭 AI 与网络，SysTraveler 仍是功能完整的确定性救援工具。
 
@@ -68,8 +68,8 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 │ syst.evidence/1 → syst.overview/1 → 分层知识卡 → 探针调度   │
 │ 多轮只读补查（上限 5 次）→ 分支主动追问 → 本地校验与反证分级  │
 ├──────────────────────────────────────────────────────────┤
-│ 统一能力注册层（49 项：16 个只读检测器 + 33 个显式操作）     │
-│ probe.*（只读专项）| repair.*（7 类配置）| simulation/lab.* │
+│ 统一能力注册层（50 项：16 个只读检测器 + 34 个显式操作）     │
+│ probe.*（只读专项）| repair.*（8 类配置/引导）| simulation/lab.* │
 ├──────────────────────────────────────────────────────────┤
 │ 安全执行与审计层                                          │
 │ 身份复核 → 备份/验空 → 显式确认 → 原子替换 → 回读复查/回退   │
@@ -77,7 +77,7 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 ├──────────────────────────────────────────────────────────┤
 │ 环境感知与目标访问层                                       │
 │ HostContext（硬件/驱动/算力/网络）  TargetContext（盘/分区/OS）│
-│ 当前系统 | 离线 ext4/XFS/目录 | VM 文件定位 | QEMU 临时写层  │
+│ 当前系统 | 离线 ext4/XFS/Btrfs/单盘 LVM/目录 | VM 定位 | QEMU 临时写层 │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -94,7 +94,7 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 
 - **`[1] 用户模式`**：面向普通用户，隐去底层设备参数，只说明问题影响并引导确认修复。
 - **`[2] 专业模式`**：面向运维人员，按系统盘选目标，提供实时/离线/模拟启动、证据与时间线、故障候选、联合诊断、专项探针、副本与空盘工具。
-- **`[3] 系统设置`**：统一收归 AI 开关与部署方式、语言模型提供商配置、向量模型提供商配置、硬件检测与本地模型推荐、网络与 Wi-Fi、依赖校验下载与驱动引导、本地知识库管理。
+- **`[3] 系统设置`**：统一收归 AI 开关与部署方式、语言模型提供商配置、向量模型提供商配置、硬件检测与本地模型推荐、网络与 Wi-Fi、依赖校验下载与驱动引导、本地知识库管理、能力自检与终端语言切换。
 
 三种运行方式共用同一套检测与写入限制，差别仅在于是否启用检索和模型辅助选路：
 
@@ -119,12 +119,12 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 ### 3.2 目标发现与后台监测服务（`src/storage.py`、`src/targets.py`、`src/service.py`）
 
 - 整合 `lsblk`、`debugfs` 与 `os-release`，交叉核对整盘与分区拓扑、UUID、PARTUUID、标签与挂载点；对标识冲突、当前系统盘（`/`、`/var/log/syst`）标记保护。
-- 支持整盘、分区、已挂载目录、`VMX`/`VMDK`/`QCOW2`/`VDI`/`VHD(X)`/`RAW` 虚拟磁盘文件定位（虚拟磁盘与 Windows 分区首版仅支持定位识别）及满足严格全零/512B/≥8 GiB 条件的**待验空盘**识别。
+- 支持整盘、分区、已挂载目录、`VMX`/`VMDK`/`QCOW2`/`VDI`/`VHD(X)`/`RAW` 虚拟磁盘文件定位（虚拟磁盘仅支持定位识别；当前不适配 Windows，仅只读识别 Windows 分区标识并拒绝离线修改）及满足严格全零/512B/≥8 GiB 条件的**待验空盘**识别。
 - `syst.service` 以只读方式按 60 秒周期检测设备变化并记录到 `/var/log/syst/events.log`（1 MiB × 3 份轮转），实时采样每 15 秒一次、内存保留 30 分钟（最多 120 样本）；客户端通过 Unix 套接字访问，默认不开机自启。
 
 ### 3.3 统一能力注册表（`src/skills/`）
 
-所有检测与操作统一登记在 `REGISTRY` 中，当前共 **49 项能力**：
+所有检测与操作统一登记在 `REGISTRY` 中，当前共 **50 项能力**：
 
 - **16 个只读检测 Skill**：下表汇总主要检测器及其边界（输出 `risk` / `clue` / `unknown` / `clear` 四态枚举）：
 
@@ -140,17 +140,17 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 | `host.pressure` | 本机资源高值及持续时间 | 进程归属与业务负载 |
 | `guest.boot` | 模拟启动阶段、紧急模式、内核崩溃 | 失败单元、引导配置与硬件差异 |
 
-- **33 个显式操作 Operation**：
+- **34 个显式操作 Operation**：
   - **16 项只读专项探针**（`probe.*`）：覆盖离线单元依赖、挂载与加密映射、GRUB/内核引用、关键配置、历史日志、模拟串口，以及本机网络、接口错包/连接跟踪、存储/RAID/LVM、资源压力、内核告警、包管理锁状态、安全策略开关、启动耗时、单元与进程详查。
-  - **7 项通用配置修复**（`repair.*`）：`boot`、`hostname`、`keyboard`、`updates`、`clock`、`logs`、`console`，同时声明支持 `copy`、`workspace`、`registered` 与 **`direct`** 四种操作模式。
+  - **8 项通用配置与引导修复**（`repair.*`）：`boot`、`hostname`、`keyboard`、`updates`、`clock`、`logs`、`console`、`grub`，同时声明支持 `copy`、`workspace`、`registered` 与 **`direct`** 四种操作模式。
   - **10 项模拟/实验/维护操作**：`simulation.sample`、`verify.offline`、`experiment.inject`、`snapshot.save`、`snapshot.restore`、`disk.apply`、`disk.publish`、`lab.inject`、`lab.restore`、`lab.verify`。
 - 注册时强校验风险级别、批准策略与适用模式，防止写操作被误列为只读探针；`REGISTRY.invoke()` 强制绑定可信上下文对象，拒绝外部反序列化对象或未声明参数。
 
 ### 3.4 多模式受控修复引擎（`src/remedies.py`、`src/treatment.py`、`src/repair.py`、`src/labdisk.py`）
 
 - **证据驱动，不依赖注入历史**：`remedies.py` 仅根据当前文件系统配置与同盘分区线索推导最小修改方案；`boot` 修复要求根分区匹配、必需的 `/boot`（`ext4` 36 位 UUID）或 `/boot/efi`（`vfat` 8 位 UUID）引用失配、同盘唯一未被引用的对应分区且确实包含非空 `vmlinuz-*` 内核或 `.efi` 引导文件（`vfat` 分区仅允许只读核验）。
-- **彻底去除主板厂商硬编码（`v2.2.1`）**：`labdisk.py` 不再检查 `sys_vendor == "VMware, Inc."`，分为两条并行安全路径：
-  - **通用离线真机路径（`direct` 模式）**：无需提前登记或克隆 1 TB 整盘镜像，支持双系统真机（如 Windows + Ubuntu）。按身份令牌复核未挂载/非只读/非保护/同盘无重复 UUID 的 `ext4` 根分区，保存**文件级备份**至 root 私有目录 `/var/lib/syst/repairs/<根 UUID>/`（`0700`）并记录 `audit.jsonl`，专业模式写入前须**输入精确分区路径**（如 `/dev/nvme0n1p5`）确认。
+- **无主板厂商硬编码**：`labdisk.py` 不再检查 `sys_vendor == "VMware, Inc."`，分为两条并行安全路径：
+  - **通用离线真机路径（`direct` 模式）**：无需提前登记或克隆 1 TB 整盘镜像，支持双系统真机（如 Windows + Ubuntu）。按身份令牌复核未挂载/非只读/非保护/同盘无重复 UUID 的 `ext4`/`XFS`/`Btrfs` 根分区或单盘线性已激活 LV，保存**文件级备份**至 root 私有目录 `/var/lib/syst/repairs/<根 UUID>/`（`0700`）并记录 `audit.jsonl`，专业模式写入前须**输入精确分区路径**（如 `/dev/nvme0n1p5`）确认。
   - **已登记实验盘路径（`registered` / `workspace`）**：保留整盘备份校验、控制器槽位校验、故障注入、撤销注入、快照回滚与整盘覆盖（`publish`）。
 - **原子执行与可回退保证**：确认后重新挂载并重算 `Proposal`，若与用户确认的字节不完全一致即中止；写入时同目录建临时文件、`fsync` 后 `os.replace` 替换并同步目录；写后重挂只读回读并重跑规则复查，复查失败仅在当前内容仍等于本次写入内容时才自动回退原文件。
 
@@ -203,7 +203,7 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 3. **写前重算、原子替换与条件回退（`src/treatment.py` → `execute()`、`src/repair.py` → `atomic()`）**
    确认后立即调用 `recheck()` 与 `evaluate()` 重新生成 `Proposal`，要求与用户确认的 `before/after` 字节完全相等；随后先以 `<sha256>.before` 落盘备份并回读校验，再在目标同目录 `mkstemp` → `fchown/copystat` → `fsync` → `os.replace` 原子替换并 `fsync` 父目录。写后重挂只读回读并重跑规则复查；若失败，**仅当磁盘内容仍等于 `item.after` 时**才原子恢复 `item.before`，避免覆盖并发修改。
 4. **去硬编码的通用真机修复（`src/labdisk.py` → `direct_target()` / `direct_folder()` / `direct_repair()`）**
-   `registration()` 已移除 `sys_vendor == "VMware, Inc."` 限制。对于未登记的离线 Linux 盘（含双系统真机），`direct_target()` 复核未挂载、非只读、非受保护、同盘无重复 UUID 的 `ext4` 根分区；`direct_folder()` 校验 `/var/lib/syst/repairs/<根 UUID>/` 为 root 私有非符号链接目录（`0700`）；专业模式 `treatment.confirm(..., confirm_path=root["path"])` 要求输入精确分区路径确认写入。
+   `registration()` 已移除 `sys_vendor == "VMware, Inc."` 限制。对于未登记的离线 Linux 盘（含双系统真机），`direct_target()` 复核未挂载、非只读、非受保护、同盘无重复 UUID 的 `ext4`/`XFS`/`Btrfs` 根分区或单盘线性已激活 LV；`direct_folder()` 校验 `/var/lib/syst/repairs/<根 UUID>/` 为 root 私有非符号链接目录（`0700`）；专业模式 `treatment.confirm(..., confirm_path=root["path"])` 要求输入精确分区路径确认写入。
 5. **QEMU 降权隔离与交互串口终端（`src/simulation.py` → `console_command()` / `console()`）**
    基础盘以只读文件描述符传入 `-blockdev driver=raw,read-only=on`，上层挂载即创建即 `unlink` 的临时 `qcow2` 写层，搭配 `setpriv --no-new-privs --pdeathsig KILL`、`nobody` 用户、`-sandbox on,...`、`RLIMIT_FSIZE=2 GiB` 与 `-nic none`。`console()` 通过 `pty.openpty()` 与 `termios` raw 模式透传 `-serial stdio`，循环 `select` 拦截 `Ctrl+]`（`0x1d`）立即断开并在 `finally` 中恢复宿主机终端状态与回收 QEMU 进程。
 6. **回环隔离、密钥绑定与歧义选路（`src/preferences.py`、`src/agent.py`、`src/dispatch.py`）**
@@ -219,6 +219,18 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 - **工作盘与快照隔离**：模拟工作盘位于 `/var/lib/syst/lab-target/simulation/disk.raw`，命名副本位于 `saved/`；退出默认清理临时工作盘和本轮快照，保留原盘恢复备份与审计记录。
 - **整盘快照空间与校验**：保存要求可用空间 ≥ 整盘逻辑容量 + 512 MiB；回滚要求 ≥ 2 × 整盘容量 + 512 MiB（暂存校验副本 + 自动备份回滚前状态），全程比对大小与 SHA-256，校验或备份失败立即中止替换。
 - **覆盖原盘保护**：仅限已登记测试盘，复核整盘摘要与复制基线一致、静态风险清空、输入指定确认词后才写入，并整盘回读核对。
+
+### 3.11 3.0.0 扩展模块
+
+> 以下为 `v3.0.0`（`src/__main__.py` `VERSION = "3.0.0"`）新增与精简后的模块说明。
+
+- **多文件系统与单盘 LVM（`src/linuxfs.py`）**：只读发现 XFS、Btrfs（含默认根子卷与 `@`）及单盘线性已激活 LVM LV，挂载强制 `nodev,nosuid,noexec` 与禁回放标志（`ext*: noload`、`xfs: norecovery`、`btrfs: nologreplay`）；扫描阶段禁止 LVM 激活或写入，多根子卷、多设备 Btrfs、脏日志及未激活/复杂 LVM 一律拒绝直接写入。
+- **离线挂载引用规划器（`src/mount_plan.py`）**：为 `root`/`swap`/`data`/`boot`/`efi` 生成最小 `fstab` 修改，仅在同盘唯一分区且具备 `trusted: true` 的独立绑定证据（摘要与目标身份核对通过）时输出 `syst.mount_plan/1` 方案；缺证、跨盘、冲突或受保护目标一律拒绝猜测。已接入 `syst mount-plan [--input FILE]`（亦可独立执行 `python3 src/mount_plan.py [--input FILE]`）。
+- **跨发行版兼容矩阵、能力自检与引导诊断（`src/platform_matrix.py`、`src/capabilities.py`、`src/boot_health.py`）**：覆盖 Ubuntu、Debian、openEuler、Rocky、RHEL、Fedora、Arch、openSUSE 八大发行版；六维度模型严格区分目标与救援机证据且绝不报告授权；`boot_health.py` 只读配对内核/initramfs/GRUB 与模块目录。
+- **UEFI OVMF 独立变量副本启动封装（`src/uefi_lab.py`）**：使用只读 OVMF 代码与独立变量副本，按 `BootEvidence` 严格区分进程存活、登录提示与实际挂载证据。此前试作的独立 `sandbox_lab` 原型因与现有专业模式独立副本功能重复已移除。
+- **Windows 适配边界**：此前试作的 Windows 只读客户端原型已移除；当前不适配 Windows，仅在 Linux 救援端只读识别 Windows 分区标识并拒绝离线修改。
+- **终端多语言与保守 ASCII 降级（`src/i18n.py`、`src/translations.py`）**：支持 `--lang auto|zh|en|ascii` 与系统设置中的 `[9] 语言 / Language`；Linux 控制台或非 UTF-8 终端自动降级为纯 ASCII 并禁用色码，仅包装人类可读终端输出，绝不污染机器 JSON、路径、命令或确认令牌。
+- **跨发行版双表分离回归矩阵（`scripts/compat_matrix.py`）**：输出 `syst.compat.matrix/2`，强制拆分合成模拟表（`tables.synthetic`）与用户提供只读镜像表（`tables.image_qemu`）。
 
 ---
 
@@ -291,9 +303,13 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 
 | 测试项 | 验证环境与方法 | 结果 |
 |---|---|---|
-| 单元测试回归（`v2.2.1`） | Windows，`python -B -m unittest discover -s tests` | **492 / 492 通过**（含模拟设备与临时镜像，不等于 492 种真实硬件故障） |
+| 单元测试回归（`v3.0.0`） | Windows，`python -B -m unittest discover -s tests` | **631 / 631 通过**（跳过 1 项 Windows 符号链接测试；含模拟设备与临时镜像） |
+| Ubuntu Live 隔离冒烟（`v3.0.0`） | 断网 VMware Ubuntu Server 24.04.5 Live 临时介质 | **13 / 13 通过**（XFS、Btrfs `@`、单盘线性 LVM、EFI 修复与 Linux 符号链接测试） |
+| UEFI 四阶段冷启动闭环（`v3.0.0`） | 新建 1 GiB 独立虚拟盘（`C707-7421` → `C707-7420`） | `factory → broken → rescue → repaired` 全流程通过（`findmnt`/`blkid` 双重核验） |
+| 跨发行版合成回归矩阵（`v3.0.0`） | `python -B scripts/compat_matrix.py` | 合成样本识别 **7 / 7**、自动修复 **6 / 6**、误修改 **0**；真实镜像表 `0 / 0`（未挂载镜像） |
+| 本地可复现构建校验（`v3.0.0`） | `python -B scripts/package_local.py --build --verify --json` | **7 / 7 通过**（含清单、源码字节一致性、ZIP、版本、ASCII 帮助、`mount-plan` 与文档链接） |
+| Skill 目录与文档链接（`v3.0.0`） | `syst skills --json` + 相对路径扫描 | **50 项能力**正常返回（`16` 检测 + `34` 操作，含 `repair.grub` 与 `direct` 模式），Markdown **0 断链** |
 | 检测与检索回放 | 仓外 14 组开发样例重放（`replay.py`） | **14 / 14 通过**（无模型评估） |
-| Skill 目录与文档链接 | `syst skills --json` + 相对路径扫描 | **49 项能力**正常返回（`repair.boot` 含 `direct`），Markdown **0 断链** |
 | openEuler 救援机部署与硬件推荐（`v2.2.1`） | VMware openEuler 24.03 LTS SP3，2 vCPU，约 3.2 GiB 可用内存 | 服务 `active`；正确识别 `avx/avx2/avx512f`、`VMware SVGA II` 虚拟显卡及下载目录 18.1 GiB 余量，推荐已实测的 `Qwen2.5-1.5B-Instruct`；Ubuntu `/dev/sda1` 无演示单元冲突 |
 | 独立副本 `/boot` 修复与启动验证（`v2.2.0`） | Ubuntu 24.04.5 10 GiB 独立副本 | 随机错误 UUID 精准定位至 `fstab` 第 2 行，预览只改一行、备份写回一致；QEMU 临时层出现串口登录提示且 `/boot` ext4 UUID 与分区表一致 |
 | 本地量化小模型试推理（`v2.2.0`） | Windows，Vulkan，`Qwen2.5-1.5B-Instruct (Q4_K_M)` | 清单校验与合成选路试推理通过；救援机未部署权重 |
@@ -336,13 +352,6 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 
 > 说明：SystemRescue 与 Rescuezilla 依据官方公开文档整理，`witty-diagnosis-agent` 依据公开仓库 README 整理，未在同机做速度或成功率横向实测；实测性能对照仅覆盖 `findmnt`。
 
-### 6.5 尚未实测的范围
-
-- 尚未在真实笔记本裸机上执行 `direct` 模式 `/etc/fstab` 写盘修复与断电恢复验证。
-- 尚未在完整交互 PTY 终端下回归 `simulation.console()` 的人工登录与 `Ctrl+]` 断开全流程。
-- 尚未在救援机实际执行在线模型/镜像下载、`dnf install`、以及 DeepSeek/硅基流动/智谱或本地向量服务的真实接口联调。
-- 尚未构建与调优彻底隔离的第三方留出故障集。
-
 ---
 
 ## 七、构建、部署与测试示例
@@ -370,6 +379,8 @@ syst start
    - `[3] → [8]` 注入多分支服务依赖环 → 联网 `[12]` 联合诊断输入模糊现象“登录不进去”，展示主动追问、选路差异与 4 次查环（对比纯脚本盲查）。
 2. **真机离线流程（仅用脚本）**：
    - 在带独立 `ext4` `/boot` 分区的 Linux 笔记本上备份 `/etc/fstab` 后改错 `/boot` UUID，开机进入 `emergency mode`；插入救援盘启动 `syst`（脚本模式），选目标盘 → `[4] 故障修复` → 输入精确分区路径确认写入 → 关机拔盘验证正常启动。
+3. **UEFI 与 GRUB 隔离验收（`v3.0.0`）**：
+   - 使用 `scripts/efi_coldboot.py --prepare` 在新建 1 GiB 独立虚拟盘上按 `factory → broken → rescue → repaired` 四阶段冷启动验收 `/boot/efi`（`vfat`）UUID 失配修复；单根分区 `grub.cfg` `root=UUID=` 失配可由 `repair.grub` 最小化恢复。
 
 ---
 
@@ -391,6 +402,6 @@ syst start
 
 ## 九、当前局限与后续演进
 
-- **架构与系统支持**：当前验证范围限于 `x86_64` openEuler 救援机与 Ubuntu/Debian `ext4` 目标；Windows 仅定位识别，ARM64（如 RK3568）与 UEFI 隔离启动变量副本、LUKS 加密卷、LVM、Btrfs/XFS 自动修复属于后续扩展。
+- **架构与系统支持**：当前验证范围限于 `x86_64` openEuler 救援机与 Ubuntu/Debian（及合成/临时介质验证的 XFS/Btrfs/单盘线性 LVM）；**当前不适配 Windows**（仅只读识别保护），ARM64（如 RK3568）、LUKS 加密卷、复杂 LVM 与多设备 Btrfs 自动修复属于后续扩展。
 - **离线日志与诊断深度**：openEuler `systemd 255`（`-ZSTD`）无法直接解析部分 Ubuntu 压缩 `system.journal`，目前仍主要依赖文本日志；单元静态依赖分析尚未展开 drop-in、别名与屏蔽链接。
 - **真机与评测完善**：后续应补充真实物理机多发行版与 UEFI 裸机修复实测、独立来源的留出语义故障集，以及更大规模的本地量化模型（如 `Qwen3-4B-Instruct-2507`）端到端对比数据。

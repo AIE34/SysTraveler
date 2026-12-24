@@ -34,15 +34,16 @@ syst scan
 
 | 模块 | 实现 |
 |---|---|
-| 交互与服务 | [命令入口](__main__.py) · [用户模式说明](simple.py) · [后台监测](service.py) · [运行方式与推荐](profiles.py) · [系统设置](preferences.py) · [组件下载](downloads.py) · [网络设置](net_menu.py) |
-| 主机与选盘 | [主机信息](host.py) · [块设备](storage.py) · [目录与虚拟磁盘](targets.py) |
+| 交互与服务 | [命令入口](__main__.py) · [多语言与 ASCII 降级](i18n.py) · [界面译文](translations.py) · [用户模式说明](simple.py) · [后台监测](service.py) · [运行方式与推荐](profiles.py) · [系统设置](preferences.py) · [组件下载](downloads.py) · [网络设置](net_menu.py) |
+| 主机与选盘 | [主机信息](host.py) · [块设备](storage.py) · [多文件系统与 LVM](linuxfs.py) · [目录与虚拟磁盘](targets.py) |
+| 兼容与自检 | [八大发行版矩阵](platform_matrix.py) · [六维度能力自检](capabilities.py) · [离线引导配对诊断](boot_health.py) |
 | 运行状态 | [初筛](check.py) · [资源采样](observe.py) · [进程与磁盘](probes.py) · [专项诊断](diagnose.py) |
 | 离线证据 | [离线检查](offline.py) · [引导文件](bootfiles.py) · [服务依赖](unitfiles.py) · [历史日志](history.py) · [日志特征](symptoms.py) |
 | 联合诊断 | [证据筛选、云端兼容调用和多项审批](agent.py) · [探针选择与多轮取证](investigation.py) |
-| 执行修复 | [方案生成](remedies.py) · [备份、复查与恢复](treatment.py) · [独立副本](repair.py) · [登记盘](labdisk.py) |
-| 模拟系统 | [工作副本](workspace.py) · [副本管理](saved_systems.py) · [隔离启动](simulation.py) · [客机采样](guest.py) · [快照](snapshots.py) · [应用单项修复](selective.py) |
+| 执行修复 | [方案生成](remedies.py) · [挂载引用规划器](mount_plan.py) · [备份、复查与恢复](treatment.py) · [独立副本](repair.py) · [登记盘](labdisk.py) |
+| 模拟与启动封装 | [工作副本](workspace.py) · [副本管理](saved_systems.py) · [隔离启动](simulation.py) · [UEFI OVMF 封装](uefi_lab.py) · [客机采样](guest.py) · [快照](snapshots.py) · [应用单项修复](selective.py) |
 | 资料与安装 | [操作入口](maintenance.py) · [迁移](migrate.py) · [安装器](installer.py) · [空盘检查](blank.py) |
 
-新增只读检查时，在 `skills/` 编写返回 `Finding` 的函数，通过[注册表](skills/__init__.py)声明唯一 ID、运行模式和证据来源，并测试正常、异常和证据不足三种情况。修改系统的操作需在[操作清单](skills/operations.py)中另行注册，明确确认、验证与回滚方式。
+配套脚本见[跨发行版回归矩阵](../scripts/compat_matrix.py)。新增只读检查时，在 `skills/` 编写返回 `Finding` 的函数，通过[注册表](skills/__init__.py)声明唯一 ID、运行模式和证据来源，并测试正常、异常和证据不足三种情况。修改系统的操作需在[操作清单](skills/operations.py)中另行注册，明确确认、验证与回滚方式。
 
-[使用手册](../doc/usage.md) · [VMware 环境](../lab/README.md) · [测试记录](../tests/README.md)
+[使用手册](../doc/usage.md) · [正式设计文档](../doc/design.md) · [实测与对比](../doc/evaluation.md) · [VMware 环境](../lab/README.md) · [测试记录](../tests/README.md)

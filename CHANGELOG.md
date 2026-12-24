@@ -2,6 +2,18 @@
 
 [测试与验证记录](tests/README.md)
 
+## v3.0.0 · 2026-12-24
+
+- 新增：XFS、Btrfs（含默认根子卷与 `@`）及单盘线性已激活 LVM 的只读发现与禁回放安全挂载（`src/linuxfs.py`），并将单盘直接修复准入扩展至 `ext4`/`xfs`/`btrfs`。
+- 新增：离线挂载引用修复规划器（`src/mount_plan.py`，已接入 `syst mount-plan` 子命令，需可信独立绑定证据，拒绝跨盘/缺证猜测）。
+- 新增：八大发行版只读兼容矩阵（`src/platform_matrix.py`）、六维度能力自检（`syst capabilities`）与离线 GRUB/initramfs/内核配对诊断（`src/boot_health.py`）。
+- 新增：UEFI OVMF 独立变量副本启动封装（`src/uefi_lab.py`），严格区分静态复查、登录提示与实际挂载证据。
+- 新增：终端多语言切换（`--lang auto|zh|en|ascii` 与系统设置内 `语言 / Language`），Linux 虚拟控制台或非 UTF-8 终端保守降级为纯 ASCII，不修改机器 JSON、路径与确认令牌。
+- 新增：跨发行版自动回归矩阵脚本（`scripts/compat_matrix.py`），严格拆分模拟样本与用户提供只读镜像两张独立报表。
+- 新增：GRUB 根分区引用失配修复规则 `repair.grub`（`boot/grub/grub.cfg`，`max_bytes=262144`），仅在无独立 `/boot` 分区、引用内核确存于目标根分区、`search --fs-uuid` 未同时损坏且存在单一未知 `root=UUID=` 时最小化替换为当前核验的根分区 UUID，保留双系统其他真实分区 UUID、注释与换行格式；已关联知识卡 `boot.root`，支持取消、备份、原子替换、回读复查、失败回退与审计。
+- 变化：主菜单保持精简的 `1 用户模式 / 2 专业模式 / 3 系统设置 / 0 退出`，能力自检（`[8]`）与语言切换（`[9]`）收归系统设置；移除独立 `sandbox_lab` 原型与 Windows 客户端原型（当前不适配 Windows，仅在 Linux 救援端只读识别 Windows 分区标识并拒绝离线修改；副本故障实验统一走专业模式独立副本流程）。主程序集成 `capabilities` 与 `mount-plan` 子命令（`src/__main__.py` `VERSION` 为 `3.0.0`）。
+- 修复：明确隔离目标证据与救援机证据，自检与兼容矩阵绝不报告授权；隔离实验与 Ventoy/导出流程严格拦截符号链接、重解析点、路径穿越与多重硬链接；`src/storage.py` 新增经 `/proc/self/mountinfo` 与已挂载 Live 介质双重验证的 Live ISO 根识别并保护全部 Live 介质盘（维持禁用待验空盘安装候选）；`scripts/compat_matrix.py` 对显式无效 `confirm_token` 严格拒绝且非交互/EOF 默认失败；`scripts/efi_coldboot.py` 完成 `.ko.zst` 离线解压为原始 ELF `.ko`、流式解压尾帧刷新与 `rescue` 诊断输出。
+
 ## v2.2.1 · 2026-12-23
 
 - 移除已登记测试盘对 `VMware, Inc.` 主板厂商的硬编码限制，新增通用离线 Linux 单文件受控修复（`direct` 模式）：按身份令牌、未挂载与同盘分区复核，保存文件级备份并要求输入精确分区路径确认写入，支持双系统真机磁盘。

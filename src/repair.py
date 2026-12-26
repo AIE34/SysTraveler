@@ -451,10 +451,11 @@ def backup(directory, before, after):
 
 
 def check_kernel(disk, candidate):
-    """只读挂载候选分区，确认至少存在一个非符号链接的 vmlinuz-* 内核文件。"""
+    """与直接修复共用同一项只读内核检查。"""
+    from treatment import has_kernel
     with mounted(disk, candidate) as path:
-        if not any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")):
-            raise ValueError("所选分区缺少内核")
+        if not has_kernel(path):
+            raise ValueError("所选分区缺少非空内核文件")
 
 
 def check_efi(disk, candidate):

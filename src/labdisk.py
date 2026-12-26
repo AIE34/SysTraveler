@@ -328,9 +328,9 @@ def perform(binding, token, action, key="boot"):
     elif (before == original or not (LAB / "pending.fstab").exists()
           or private_file(LAB / "pending.fstab").read_bytes() != before):
         raise ValueError("没有可撤销的注入记录")
+    from treatment import has_kernel
     with partition(boot) as path:
-        require(any(p.is_file() and not p.is_symlink() for p in path.glob("vmlinuz-*")),
-                "未发现启动内核")
+        require(has_kernel(path), "未发现非空启动内核文件")
     after = changes(before, original, rows, root, boot, inject)
     print("  目标", root["path"])
     print("  /boot", boot_ref(report)["reference"], "→",

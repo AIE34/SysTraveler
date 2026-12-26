@@ -104,6 +104,22 @@ class EfiValidationTests(unittest.TestCase):
             with self.subTest(bad_efi=bad_efi), self.assertRaises(ValueError):
                 repair.plan_efi(bad_fstab, [root, bad_efi], root, bad_efi["uuid"])
 
+    def test_kernel_evidence_consistent_across_copy_and_direct(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "vmlinuz-").write_bytes(b"placeholder")
+            (root / "vmlinuz-directory").mkdir()
+            kernel = root / "vmlinuz-6.8"
+            kernel.touch()
+            row = {"fs": "ext4"}
+            with patch.object(repair, "mounted", return_value=nullcontext(root)):
+                self.assertFalse(treatment.check_boot_media(row, root))
+                with self.assertRaisesRegex(ValueError, "非空"):
+                    repair.check_boot_media("copy", row)
+                kernel.write_bytes(b"kernel")
+                self.assertTrue(treatment.check_boot_media(row, root))
+                repair.check_boot_media("copy", row)
+
     def test_check_boot_media_handles_vfat_ext4_and_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:
             esp = Path(tmp) / "esp"

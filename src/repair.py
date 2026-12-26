@@ -491,21 +491,31 @@ def candidate_rows(data, rows, root):
 def probe_case(disk, rows, root, report, options):
     """交互展示实验副本的内核、fstab 挂载引用及分区清单（全程只读）。"""
     print("\n  深入探测   /   实验副本")
-    print("  [1] 启动分区与内核   [2] 挂载引用   [3] 分区清单   [0] 返回")
+    print("  [1] 启动分区与引导文件   [2] 挂载引用   [3] 分区清单   [0] 返回")
     key = input("  traveler > ").strip()
     print()
     if key == "1":
-        matched = boot_ref(report)["matches"]
-        targets = options or [r for r in rows if r["path"] in matched
-                              and r != root and r["fs"] == "ext4"]
+        # 已匹配的分区与当前修复候选都可只读核验，不要求存在独立 /boot。
+        targets = {}
+        for mount, fs in (("/boot", "ext4"), ("/boot/efi", "vfat")):
+            refs = [r for r in report.evidence if r["mount"] == mount]
+            if len(refs) != 1 or refs[0]["optional"]:
+                continue
+            matches = refs[0]["matches"]
+            for row in rows:
+                if row == root or row.get("protected") or row.get("fs") != fs:
+                    continue
+                if row in options or matches == [row["path"]]:
+                    targets[row["path"]] = row
         if not targets:
-            print("  未找到可核对的独立启动分区。")
-        for row in targets:
+            print("  未找到可唯一核对的启动分区。")
+        for row in targets.values():
+            label = "EFI 引导文件" if row["fs"] == "vfat" else "启动内核"
             try:
-                check_kernel(disk, row)
-                print("  找到启动内核", row["path"], row["uuid"])
-            except ValueError:
-                print("  未找到启动内核", row["path"])
+                check_boot_media(disk, row)
+                print("  找到" + label, row["path"], row["uuid"])
+            except (ValueError, OSError, subprocess.SubprocessError):
+                print("  未能核实" + label, row["path"])
     elif key == "2":
         for item in report.evidence:
             print(f"  fstab L{item['line']}", repr(item["mount"]), repr(item["reference"]),

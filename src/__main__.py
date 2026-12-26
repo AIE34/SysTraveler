@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.1.2"
+VERSION = "3.1.3"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1238,7 +1238,7 @@ def capabilities_entry(target_path=None):
     try:
         from capabilities import main as capabilities_main
         argv = ["--target", target_path] if target_path else []
-        capabilities_main(argv)
+        capabilities_main(["--brief", *argv])
     except SystemExit:
         return
     except (OSError, ValueError, RuntimeError, ImportError) as exc:

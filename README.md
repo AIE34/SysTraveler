@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.1.2`
+> **项目名称**：SysTraveler（系统旅人） · `v3.1.3`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -56,6 +56,8 @@
 4. **厂商无关与离线可用**：任意 OpenAI 兼容端点均可独立接入语言/向量模型，密钥分字段 `0600` 隔离，本地推理强约束回环地址；完全断网无模型仍保留完整救援闭环。
 
 ## 快速开始
+
+先运行 `syst capabilities --brief` 查看主机和目标。自动候选只供参考，使用 `--target` 明确指定目标。去掉 `--brief` 查看完整证据。
 
 从 [Portable checks](https://github.com/AIE34/SysTraveler/actions/workflows/portable.yml) 选择对应提交，下载 `SysTraveler-portable`，解压后按 `SHA256SUMS` 核对内部 ZIP，再解压内部 ZIP。需要 Python 3.11 或更高版本，包内不含 Python、QEMU 或磁盘工具。
 

@@ -643,6 +643,21 @@ class CapabilitiesCliTests(unittest.TestCase):
         for key in ("target.locate", "target.read_offline", "target.diagnose_offline"):
             self.assertFalse(by_id[key]["allowed"])
 
+    def test_brief_distinguishes_missing_and_automatic_targets(self):
+        args = dict(devices=[], host_info={"os": {"id": "debian"}}, host_tools={})
+        report = capabilities.inspect_capabilities(**args)
+        self.assertIn("未选择", capabilities.format_brief(report))
+        report["discovery"]["target"] = {"path": "/tmp/test\nother"}
+        text = capabilities.format_brief(report)
+        self.assertIn("自动候选  /tmp/test?other", text)
+        self.assertIn("未授权写入", text)
+        self.assertNotIn("自动候选", capabilities.format_brief(report, explicit=True))
+        buf = io.StringIO()
+        with patch("sys.stdout", buf), patch.object(capabilities, "_collect_devices", return_value=([], None)):
+            self.assertEqual(capabilities.main(["--brief", "--target", "/dev/missing"]), 0)
+        self.assertIn("定位失败", buf.getvalue())
+        self.assertNotIn("能力清单", buf.getvalue())
+
     def test_main_cli_rejects_unlisted_dev_target(self):
         json_buf = io.StringIO()
         with patch("sys.stdout", json_buf):

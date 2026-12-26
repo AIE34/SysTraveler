@@ -74,13 +74,17 @@ def preview(path):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("生成、预览或登记禁用清单，不执行脚本"))
-    parser.add_argument("action", choices=("template", "preview", "register"))
-    parser.add_argument("file", type=Path)
+    parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister"))
+    parser.add_argument("file", type=Path, nargs="?")
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出预览"))
     parser.add_argument("--confirm", help=tr("登记前核对并提供清单摘要"))
     args = parser.parse_args(argv)
-    if args.confirm is not None and args.action != "register":
-        parser.error("--confirm 仅用于 register")
+    if args.action in ("template", "preview", "register") and args.file is None:
+        parser.error("需要指定清单文件")
+    if args.action == "unregister" and args.file is not None:
+        parser.error("撤销登记不接受文件路径")
+    if args.confirm is not None and args.action not in ("register", "unregister"):
+        parser.error("--confirm 仅用于 register 或 unregister")
     try:
         if args.action == "template":
             if args.json:
@@ -90,13 +94,30 @@ def main(argv):
                 stream.write("\n")
             print("已创建清单模板。请把脚本放在清单所在目录，再运行 syst scripts preview。")
             return 0
-        if args.action == "register":
+        if args.action in ("status", "unregister"):
+            from script_registry import inspect_registry
+            report = inspect_registry(args.file, remove=args.action == "unregister", confirm=args.confirm)
+        elif args.action == "register":
             from script_registry import register
             report = register(args.file, args.confirm)
         else:
             report = preview(args.file)
         if args.json:
             print(json.dumps(report, indent=2))
+            return 0
+        if args.action in ("status", "unregister"):
+            if not report["registered"]:
+                print("没有已登记的清单" if report["read_only"] else "已撤销登记，原脚本未改动。")
+                return 0
+            print("登记目录", repr(report["directory"]))
+            for row in report["scripts"]:
+                print(row["id"], row["file"], "已禁用")
+            if args.action == "unregister":
+                print("仅撤销登记，保留原脚本。确认后追加 --confirm", report["confirmation"])
+            elif "matches" in report:
+                print("与登记一致" if report["matches"] else "与登记不一致，请检查清单和脚本。")
+            else:
+                print("仅查看登记，未读取原脚本。")
             return 0
         states = {"missing": "缺失", "empty": "空文件", "present": "非空"}
         print("来源目录", "".join(c if c.isprintable() else "?" for c in report["directory"]))

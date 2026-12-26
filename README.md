@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.0.1`
+> **项目名称**：SysTraveler（系统旅人） · `v3.1.0`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -11,6 +11,8 @@
 > **版本里程碑**：`v0.1.0` 仓库骨架 → `v1.0.2` 主机感知 → `v1.4.0` QEMU 隔离启动 → `v1.5.0` Skill 框架 → `v1.6.0` `/boot` 修复闭环 → `v1.9.0` 统一注册表 → `v1.12.0` 空盘安装 → `v2.0.0` 混合检索 → `v2.1.10` 混合选路 → `v2.1.11` 主动追问 → `v2.2.0` 设置与下载重构 → `v2.2.1` `direct` 修复与串口终端，并完善设计文档 → `v3.0.0`
 
 [设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md)
+
+新功能 · [个人知识卡模板与导入导出](doc/usage.md) · 运行 `syst cards template my-card.json` 创建第一张卡。
 
 ## 完成情况
 

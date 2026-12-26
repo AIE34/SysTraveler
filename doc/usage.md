@@ -251,6 +251,17 @@ node local_router.mjs qwen.gguf
 
 ### 管理本地诊断卡
 
+可用 UTF-8 JSON 在不同机器间交换个人卡。先生成模板，编辑其中的标题、表现、反例和检查建议，再预览导入。
+
+```sh
+syst cards template my-card.json
+syst cards import my-card.json
+syst cards import my-card.json --apply
+syst cards export my-backup.json
+```
+
+每次生成模板都会分配新编号。保留编号便于检查重复。已有编号会阻止整批写入，导出也不会覆盖已有文件。文件上限为 4 MiB。导出只含新增的个人卡，不含内置卡修改、隐藏记录、设置或密钥。分享前请检查自己填写的文本。默认 `code` 为 `null`，只供手动检索。卡片不执行脚本。
+
 运行 `syst cards`，或用系统设置中的 **7 知识库**。不需要提前挂载目标盘。
 
 | 入口 | 操作 |

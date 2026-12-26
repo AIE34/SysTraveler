@@ -1,0 +1,104 @@
+"""个人知识卡 JSON 交换。只处理数据，绝不加载脚本或覆盖现有记录。"""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from uuid import uuid4
+
+import library
+
+SCHEMA = "syst.cards/1"
+LIMIT = 4 * 1024 * 1024
+OPTIONS = {"mode", "system", "arch", "version", "code"}
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("JSON 中存在重复编号或字段")
+        result[key] = value
+    return result
+
+
+def parse(raw):
+    if len(raw) > LIMIT:
+        raise ValueError("文件超过 4 MiB，请分批导入")
+    doc = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
+    if (not isinstance(doc, dict) or set(doc) != {"schema", "cards"}
+            or doc["schema"] != SCHEMA or not isinstance(doc["cards"], dict)):
+        raise ValueError("需要 syst.cards/1 格式的个人卡文件")
+    cards = doc["cards"]
+    for key, row in cards.items():
+        if not key.startswith("user.") or not isinstance(row, dict):
+            raise ValueError("只允许新增个人卡")
+        if not set(library.FIELDS) <= row.keys() <= set(library.FIELDS) | OPTIONS:
+            raise ValueError("卡片字段缺失或包含不支持的字段，请对照模板")
+        if any(row.get(k) is not None and not isinstance(row[k], str) for k in OPTIONS):
+            raise ValueError("可选字段只能填写文本或 null")
+        library.validate(key, row)
+        if row.get("arch"):
+            row["arch"] = library.ARCHES.get(row["arch"], row["arch"])
+    return cards
+
+
+def write_file(path, cards):
+    raw = json.dumps({"schema": SCHEMA, "cards": cards}, ensure_ascii=False, indent=2)
+    data = (raw + "\n").encode("utf-8")
+    parse(data)
+    with path.open("xb") as stream:
+        stream.write(data)
+
+
+def import_file(path, apply):
+    if not path.is_file():
+        raise ValueError("请选择常规 JSON 文件")
+    with path.open("rb") as stream:
+        cards = parse(stream.read(LIMIT + 1))
+    conflicts = cards.keys() & library.changes().keys()
+    if conflicts:
+        raise ValueError(f"已有 {len(conflicts)} 个相同编号，整批取消。首个冲突 {min(conflicts)}")
+    if not apply:
+        for key, row in cards.items():
+            print(key, row["title"], row.get("code") or "仅手动检索")
+        print(f"预览 {len(cards)} 张，未写入。确认后加 --apply。")
+        return
+    if cards:
+        db_path = library.location()
+        db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with closing(sqlite3.connect(db_path, timeout=2)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, data TEXT)")
+            db.executemany("INSERT INTO cards (id,data) VALUES (?,?)",
+                           ((k, json.dumps(v, ensure_ascii=False)) for k, v in cards.items()))
+    print(f"已导入 {len(cards)} 张个人卡")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="syst cards", description="个人知识卡交换，直接运行 syst cards 可交互编辑")
+    parser.add_argument("action", choices=("template", "export", "import"))
+    parser.add_argument("file", type=Path)
+    parser.add_argument("--apply", action="store_true", help="确认写入导入的个人卡")
+    args = parser.parse_args(argv)
+    if args.apply and args.action != "import":
+        parser.error("--apply 仅用于 import")
+    try:
+        if args.action == "import":
+            import_file(args.file, args.apply)
+        else:
+            if args.action == "template":
+                cards = {"user." + uuid4().hex: dict(
+                    title="离线检查启动分区", symptoms="启动时提示挂载失败",
+                    counter="日志没有挂载错误", check="核对 fstab 和分区标识",
+                    mode="offline", system="", arch="", version="", code=None)}
+            else:
+                cards = {k: v for k, v in library.changes().items() if k not in library.BASE and v}
+            write_file(args.file, cards)
+            print(f"已写出 {len(cards)} 张个人卡")
+        return 0
+    except FileExistsError:
+        print("文件已存在，请换用新文件名", file=sys.stderr)
+    except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:
+        print("知识卡操作失败", str(exc), file=sys.stderr)
+    return 1

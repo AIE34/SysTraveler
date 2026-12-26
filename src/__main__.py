@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.0.1"
+VERSION = "3.1.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1417,6 +1417,9 @@ def _dispatch(argv):
     if argv == ["cards"]:
         from library import manage
         return manage(select_item)
+    if argv[:1] == ["cards"]:
+        from card_io import main as cards_main
+        return cards_main(argv[1:])
     if argv[:1] == ["search"]:
         return search_page(argv[1:])
     if argv[:1] == ["probes"]:

@@ -1,0 +1,62 @@
+"""个人卡交换只使用临时数据库与独立样本。"""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import card_io
+import library
+
+
+class CardExchange(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.db = root / "cards.sqlite3"
+        self.enterContext(patch.object(library, "location", return_value=self.db))
+        self.path = root / "个人卡.json"
+        self.assertEqual(card_io.main(["template", str(self.path)]), 0)
+        self.cards = card_io.parse(self.path.read_bytes())
+        self.key, self.row = next(iter(self.cards.items()))
+
+    def test_preview_import_export(self):
+        card_io.import_file(self.path, False)
+        self.assertFalse(self.db.exists())
+        card_io.import_file(self.path, True)
+        self.assertEqual(library.changes(), self.cards)
+        library.change(next(iter(library.BASE)), None)
+        backup = self.path.with_name("backup.json")
+        self.assertEqual(card_io.main(["export", str(backup)]), 0)
+        self.assertEqual(card_io.parse(backup.read_bytes()), self.cards)
+        with self.assertRaises(FileExistsError):
+            card_io.write_file(backup, {})
+
+    def test_conflict_is_atomic(self):
+        other = "user." + "0" * 32
+        library.change(self.key, self.row)
+        batch = self.path.with_name("batch.json")
+        card_io.write_file(batch, {other: self.row, **self.cards})
+        for apply in (False, True):
+            with self.assertRaisesRegex(ValueError, "冲突"):
+                card_io.import_file(batch, apply)
+            self.assertEqual(library.changes(), self.cards)
+
+    def test_invalid_input(self):
+        for cards in ({self.key: None}, {"disk.space": self.row},
+                      {self.key: dict(self.row, script="example")},
+                      {self.key: dict(self.row, mode=[])}, {self.key: {}}):
+            with self.assertRaises(ValueError):
+                card_io.parse(json.dumps(dict(schema=card_io.SCHEMA, cards=cards)).encode())
+        with self.assertRaisesRegex(ValueError, "重复"):
+            card_io.parse(b'{"schema":"syst.cards/1","cards":{},"cards":{}}')
+        with self.assertRaisesRegex(ValueError, "4 MiB"):
+            card_io.parse(b" " * (card_io.LIMIT + 1))
+        self.assertFalse(self.db.exists())
+
+    def test_arch_alias(self):
+        path = self.path.with_name("arm.json")
+        card_io.write_file(path, {self.key: dict(self.row, arch="arm64")})
+        card_io.import_file(path, True)
+        self.assertEqual(library.changes()[self.key]["arch"], "aarch64")

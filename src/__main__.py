@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.4.1"
+VERSION = "3.4.2"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 

@@ -87,6 +87,18 @@ DISTRO_FIXTURES = {
         "grub2",
         "dracut",
     ),
+    "almalinux": (
+        {"usr/bin/dnf", "usr/lib/sysimage/rpm", "usr/bin/nmcli",
+         "etc/NetworkManager/system-connections", "usr/sbin/grub2-mkconfig",
+         "boot/grub2/grub.cfg", "usr/bin/dracut", "etc/dracut.conf.d"},
+        "dnf-rpm", "network-manager", "grub2", "dracut",
+    ),
+    "centos": (
+        {"usr/bin/yum", "var/lib/rpm", "usr/sbin/NetworkManager",
+         "etc/NetworkManager/NetworkManager.conf", "usr/sbin/grub2-mkconfig",
+         "boot/grub2/grub.cfg", "usr/bin/dracut", "etc/dracut.conf"},
+        "dnf-rpm", "network-manager", "grub2", "dracut",
+    ),
     "rocky": (
         {
             "usr/bin/dnf",
@@ -238,6 +250,23 @@ class PlatformMatrixTests(unittest.TestCase):
         self.assertEqual(ids, set(DISTRO_FIXTURES.keys()))
         distros[0]["name"] = "TAMPERED"
         self.assertNotEqual(pm.supported_distros()[0]["name"], "TAMPERED")
+
+    def test_rpm_profiles_keep_vendor_evidence_separate(self):
+        for distro in ("almalinux", "centos"):
+            with self.subTest(distro=distro):
+                entries = {"usr/bin/apt", "etc/apt/sources.list", "usr/bin/rpm",
+                           "boot/efi/EFI/rocky", "boot/efi/EFI/" + distro}
+                report = pm.probe_platform(pm.make_memory_accessor(entries), {"id": distro})
+                self.assertEqual(report["distro_id"], distro)
+                self.assertEqual(report["tested_level"], "untested")
+                pkg = report["components"]["package_manager"]
+                self.assertEqual(pkg["status"], "partial")
+                self.assertEqual(pkg["detected"][0]["present_tools"], ["usr/bin/rpm"])
+                grub = report["components"]["grub"]["detected"][0]
+                self.assertNotIn("boot/efi/EFI/rocky", grub["present_efi_paths"])
+                self.assertIn("boot/efi/EFI/" + distro, grub["present_efi_paths"])
+                self.assertEqual(pm.dispatch_profile({"id": distro}, report)["authorization"],
+                                 "never_granted_by_matrix")
 
     def test_normalize_distro_aliases(self):
         self.assertEqual(pm.normalize_distro_id({"id": "opensuse-leap"}), "opensuse")

@@ -269,3 +269,5 @@ v1.0.1 在 Windows 运行 21 项单元测试，并识别当前系统和两份 VM
 | centosstream9、almalinux10 | centos、almalinux | 保留原 ID，使用通用探测 |
 
 这些是公开标识文件样本，不包含实际软件包数据库或完整镜像。优先级参照 [os-release 规范](https://www.freedesktop.org/software/systemd/man/latest/os-release.html)，只读访问器不跟随链接。另用临时目录构造冲突、越界链接、跨设备拒绝及 Ubuntu 软件源误用反例，见 `test_release_priority.py`。
+
+v3.4.2 再次使用同一批样本。CentOS Stream 9 和 AlmaLinux 10 已分别进入 `centos` 与 `almalinux` 规则，工具、配置、包库、EFI 目录均另用合成路径验证。只出现 RPM 工具时为部分证据，不根据其他发行版的工具补全。

@@ -367,8 +367,8 @@ EXACT = {
     "无效的语言选项": "Invalid language option",
 
     # CLI 帮助文本（argparse）
-    "主机感知与系统定位 · 另见 syst cards / search / repair / report / migrate / install / capabilities / mount-plan --help": (
-        "Host sensing & target discovery | see also: syst cards / search / repair / report / migrate / install / capabilities / mount-plan --help"
+    "主机感知与系统定位 · 另见 syst cards / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help": (
+        "Host sensing & target discovery | see also: syst cards / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help"
     ),
     "主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理": (
         "host / scan / all / observe / assess / check / diagnose / skills / service actions"

@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1425,6 +1425,9 @@ def _dispatch(argv):
         return cards_main(argv[1:])
     if argv[:1] == ["search"]:
         return search_page(argv[1:])
+    if argv[:1] == ["boot-files"]:
+        from boot_inventory import main as boot_files_main
+        return boot_files_main(argv[1:])
     if argv[:1] == ["probes"]:
         from probe_cli import main as probe_main
         return probe_main(argv[1:])
@@ -1461,7 +1464,7 @@ def _dispatch(argv):
         return repair_main(argv[1:])
     parser = argparse.ArgumentParser(
         prog="syst",
-        description=i18n.tr("主机感知与系统定位 · 另见 syst cards / search / repair / report / migrate / install / capabilities / mount-plan --help"),
+        description=i18n.tr("主机感知与系统定位 · 另见 syst cards / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help"),
     )
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("--lang", choices=i18n.MODES, default=None, help=i18n.tr("界面语言 / UI language: auto, zh, en, ascii"))

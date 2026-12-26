@@ -18,7 +18,7 @@ CARDS = (
          user_phrases=('刷完系统板子上的网卡和存储都不见了',), questions=('镜像对应这块板子的具体型号和版本吗？',),
          probes=('probe.kernel', 'probe.offline_logs'),
          route='先区分设备树与 ACPI 启动，再匹配板型和内核；只作平台排查参考'),
-    card('arm.efi', 'arm_efi', 'ARM64 可移动介质启动路径错误', 'UEFI 找不到 BOOTAA64.EFI', '使用 U-Boot 脚本时不一定依赖此路径', '核对固件入口与程序架构',
+    card('arm.efi', 'arm_efi', 'ARM64 可移动介质启动路径错误', 'UEFI 找不到 BOOTAA64.EFI', 'U-Boot 脚本或已成功回退到其他入口时，单条失败日志不能证明缺少文件', '只读检查 EFI/BOOT/BOOTAA64.EFI、固件启动顺序和镜像架构，区分文件缺失、读取失败和签名拒绝',
          user_phrases=('开发板从移动盘启动时找不到引导文件',), questions=('原板使用 UEFI 还是启动脚本？',),
          probes=('probe.offline_logs',),
          route='使用 UEFI 才核对可移动介质入口和架构；脚本启动则查板级配置'),

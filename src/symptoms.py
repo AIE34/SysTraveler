@@ -63,7 +63,11 @@ SIGNALS = {
     "显示管理器启动失败": r"(?:gdm|lightdm|sddm|xorg)\.service:[^\n]{0,50}Failed with result|(?:failed to start|Failed to start) (?:gdm|lightdm|sddm|xorg)|no screens found|(?:gdm|lightdm|sddm|xorg)[^\n]{0,80}failed to start|Gdm:[^\n]{0,80}Failed",
     # 模拟环境软件仿真超时：串口看不到可靠的 TCG 超时措辞，guest.timeout 保持手动（证据映射保留）。
     "传统引导分区缺失": r"no bios boot partition|no bios boot|gpt partition label contains no bios boot",
-    "ARM 启动文件缺失": r"(?:failed to (?:load|open)|not found).{0,80}bootaa64\.efi|bootaa64\.efi.{0,60}not found",
+    "ARM 启动文件缺失": (
+        r"(?:\bfailed to (?:load|open)\s*[:=]?\s*|\bnot found\s*:\s*)"
+        r"""['"]?(?:[^\s,;'"<>]{0,160}[\\/])?bootaa64\.efi(?![\w.-])"""
+        r"""|(?<![\w.-])bootaa64\.efi['"]?\s*(?:[:=-]\s*)?(?:was |is )?not found\b"""
+    ),
     "模块版本冲突": r"version magic .{0,160}should be|invalid module format",
     "动态地址分配超时": r"dhcp.{0,90}(?:timed out|timeout|no lease|no offers)|no dhcpoffers received",
     "路径报文过大": r"fragmentation needed|packet too big.{0,50}mtu|mtu mismatch",

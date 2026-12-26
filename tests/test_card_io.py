@@ -1,4 +1,5 @@
 """个人卡交换只使用临时数据库与独立样本。"""
+import io
 import json
 from pathlib import Path
 import sys
@@ -32,6 +33,21 @@ class CardExchange(unittest.TestCase):
         self.assertEqual(card_io.parse(backup.read_bytes()), self.cards)
         with self.assertRaises(FileExistsError):
             card_io.write_file(backup, {})
+
+    def test_preview_visible_scope_matches_imported_card(self):
+        path = self.path.with_name("mixed.json")
+        row = dict(self.row, arch=" ARM64 ", system="Ubuntu", version="24.04")
+        card_io.write_file(path, {self.key: row})
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            card_io.import_file(path, False)
+        self.assertFalse(self.db.exists())
+        for part in ("aarch64", "ubuntu", "24.04", "offline", row["check"], row["counter"]):
+            self.assertIn(part, out.getvalue())
+        card_io.import_file(path, True)
+        context = dict(arch="arm64", system="ubuntu", mode="offline", version="24.04")
+        self.assertEqual(len(library.overlay((), context, False, library.changes())), 1)
+        context["arch"] = "amd64"
+        self.assertEqual(library.overlay((), context, False, library.changes()), ())
 
     def test_conflict_is_atomic(self):
         other = "user." + "0" * 32

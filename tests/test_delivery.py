@@ -246,7 +246,7 @@ class TestTargetIntegrationAndGuards(unittest.TestCase):
         self.assertNotIn("[W] Windows 客户端", menu_out)
         self.assertNotIn("[S] 隔离沙箱", menu_out)
         self.assertEqual(calls, [
-            ("capabilities", ["--target", "/dev/sdc1"]),
+            ("capabilities", ["--brief", "--target", "/dev/sdc1"]),
         ])
 
     def test_service_and_simple_messages_updated(self):

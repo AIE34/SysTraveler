@@ -895,6 +895,39 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
     }
 
 
+def format_brief(report, *, explicit=False):
+    """优先说明实际选中对象、可读性和缺失条件，不把工具就绪当作修复授权。"""
+    host = report["host"]
+    system = host.get("os") or {}
+    discovery = report["discovery"]
+    target = discovery.get("target")
+    caps = {item["id"]: item for item in report["capabilities"]}
+    lines = [
+        "SysTraveler 自检 · 只读，未授权写入",
+        f"主机  {system.get('id') or '未知'} / {host.get('architecture') or '未知'}",
+    ]
+    if discovery.get("target_error"):
+        lines.extend(["目标  定位失败", discovery["target_error"], "下一步  请核对路径或重新选择目标。"])
+    elif not target:
+        lines.extend(["目标  未选择", "下一步  使用 --target 指定离线系统目录或设备。"])
+    else:
+        label = "目标" if explicit else "自动候选"
+        lines.append(f"{label}  {target.get('path') or '未知路径'}")
+        read = caps["target.read_offline"]
+        if read["allowed"]:
+            lines.append("离线诊断  可读取静态配置")
+            health = report["boot_health"]
+            lines.append("引导检查  " + (health.get("summary") or "证据不足"))
+        else:
+            lines.append("离线诊断  " + read["reason"])
+    for key, label in (("simulation.qemu", "SeaBIOS"), ("simulation.uefi_lab", "UEFI")):
+        item = caps[key]
+        state = "前提满足，尚未启动" if item["allowed"] else item["reason"].split("；")[0]
+        lines.append(f"{label}  {state or '前提不足'}")
+    lines.append("完整报告  syst capabilities" + (" --target <原路径>" if explicit else ""))
+    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+
+
 def format_report(report):
     """将自检结果渲染为简洁可读的中文终端报告。"""
     sep = report.get("evidence_separation", {})
@@ -951,7 +984,9 @@ def main(argv=None):
         prog="syst capabilities",
         description="只读自检 Linux 跨发行版工具/配置与 SysTraveler 各能力边界",
     )
-    parser.add_argument("--json", action="store_true", help="输出机器可读 JSON")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="输出机器可读 JSON")
+    output.add_argument("--brief", action="store_true", help="仅显示目标、能力和下一步操作")
     parser.add_argument("--target", metavar="PATH", help="指定只读目标路径样本（不写入）")
     parser.add_argument("--distro", metavar="ID", help="显式指定发行版 ID 用于矩阵对照")
     parser.add_argument("--rescue-root", metavar="DIR", help="指定只读根目录用于工具与配置探测")
@@ -965,7 +1000,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
-        print(format_report(report))
+        print(format_brief(report, explicit=bool(args.target)) if args.brief else format_report(report))
     return 0
 
 

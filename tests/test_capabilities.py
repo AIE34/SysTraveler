@@ -586,6 +586,19 @@ class CapabilitiesCliTests(unittest.TestCase):
             }
             self.assertEqual(before_snapshot, after_snapshot)
 
+    def test_rescue_sample_does_not_inherit_runner_distro(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "usr/lib").mkdir(parents=True)
+            args = dict(devices=[], rescue_root=tmp, host_info={"os": {"id": "ubuntu"}})
+            report = capabilities.inspect_capabilities(**args)
+            self.assertEqual(report["host_platform"]["distro_id"], "unknown")
+            (root / "usr/lib/os-release").write_text("ID=openeuler\nNAME=openEuler\n", encoding="utf-8")
+            report = capabilities.inspect_capabilities(**args)
+            self.assertEqual(report["host_platform"]["distro_id"], "openeuler")
+            self.assertEqual(report["platform"]["distro_id"], "openeuler")
+            self.assertEqual(report["host"]["os"]["id"], "ubuntu")
+
     def test_main_cli_json_and_text_with_rescue_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

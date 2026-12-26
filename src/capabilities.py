@@ -21,7 +21,7 @@ import platform
 import sys
 
 from boot_health import diagnose_boot_health
-from host import sense, system_release
+from host import release, sense, system_release
 from linuxfs import DIRECT_FS, LINUX_FS
 from platform_matrix import (
     dispatch_profile,
@@ -793,6 +793,13 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
         else (selected_target.get("os") if selected_target and selected_target.get("os") else None)
     )
     host_os = host.get("os")
+    if rescue_root:
+        # 样本的包管理器不能按运行机器的发行版筛选。缺少标识时保留通用探测。
+        read = rescue_accessor.get("read_text")
+        host_os = None
+        if read:
+            host_os = (release(read("etc/os-release") or "")
+                       or release(read("usr/lib/os-release") or ""))
 
     host_platform_report = probe_platform(rescue_accessor, host_os)
     host_platform_report["evidence_scope"] = "rescue_host"

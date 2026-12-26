@@ -32,6 +32,51 @@ class BootInventory(unittest.TestCase):
         self.assertEqual(report["windows_efi"], {"bcd": "empty", "boot_manager": "unconfirmed"})
         self.assertFalse(report["authorized"])
 
+    @staticmethod
+    def pe(machine):
+        data = bytearray(200)
+        data[:2] = b"MZ"
+        data[60:64] = (128).to_bytes(4, "little")
+        data[128:132] = bytes([80, 69, 0, 0])
+        data[132:134] = machine.to_bytes(2, "little")
+        return bytes(data)
+
+    def test_pe_header_limits_and_unknown_types(self):
+        data = self.pe(0xAA64)
+        for machine, expected in ((0xAA64, "aarch64"), (0x8664, "x86_64"),
+                                  (0x014C, "x86"), (0x01C4, "arm")):
+            self.assertEqual(boot.pe_architecture(self.pe(machine)), expected)
+        for malformed in (None, b"MZ", data[:134], data[2:], self.pe(0xffff),
+                          data[:60] + bytes([255] * 4) + data[64:], data[:128] + bytes(32)):
+            self.assertEqual(boot.pe_architecture(malformed), "unconfirmed")
+
+    def test_pe_cli_explicit_only_and_per_file(self):
+        self.put("Windows/System32/ntoskrnl.exe", self.pe(0xAA64))
+        self.put("Windows/System32/winload.efi", self.pe(0x8664))
+        self.put("Windows/System32/config/SYSTEM", self.pe(0x014C))
+        self.put("esp/efi/boot/bootaa64.efi", self.pe(0xAA64))
+        self.put("esp/efi/Microsoft/Boot/BCD", self.pe(0x014C))
+        with patch("platform_matrix.os.read", side_effect=AssertionError("默认不读取头部")):
+            self.assertNotIn("architectures", boot.inspect_root(self.root, self.root / "esp"))
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            boot.main([str(self.root), "--efi", str(self.root / "esp"), "--architecture", "--json"])
+        report = json.loads(out.getvalue())
+        self.assertFalse(report["authorized"])
+        self.assertEqual(report["architectures"]["system"],
+                         {"Windows/System32/ntoskrnl.exe": "aarch64",
+                          "Windows/System32/winload.efi": "x86_64"})
+        self.assertEqual(list(report["architectures"]["efi"].values()), ["aarch64"])
+
+    def test_header_never_follows_external_link(self):
+        self.put("outside.exe", self.pe(0xAA64))
+        marker = self.root / "Windows/System32/ntoskrnl.exe"
+        marker.parent.mkdir(parents=True)
+        try:
+            marker.symlink_to(self.root / "outside.exe")
+        except OSError as error:
+            self.skipTest(str(error))
+        self.assertFalse(boot.inspect_root(self.root, architecture=True)["architectures"]["system"])
+
     def test_mixed_case_windows_and_efi_paths(self):
         self.put("WINDOWS/system32/WinLoad.EFI")
         partial = boot.inspect_root(self.root)

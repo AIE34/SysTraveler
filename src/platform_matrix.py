@@ -613,6 +613,29 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         except OSError:
             return None
 
+    def read_prefix(relative, limit=4096):
+        """只读普通文件头，打开后复核身份，避免将替换的链接或特殊文件作为证据。"""
+        target = _safe_resolve(root, relative)
+        if target is None or not 0 < limit <= 4096:
+            return None
+        try:
+            meta = target.lstat()
+            if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
+                return None
+            flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+            fd = os.open(target, flags)
+            try:
+                actual = os.fstat(fd)
+                if (not os.path.samestat(meta, actual) or not stat.S_ISREG(actual.st_mode)
+                        or actual.st_nlink != 1 or _is_unsafe_meta(actual, root.lstat().st_dev)):
+                    return None
+                return os.read(fd, limit)
+            finally:
+                os.close(fd)
+        except OSError:
+            return None
+
     def read_text(relative):
         target = _safe_resolve(root, relative)
         if target is None:
@@ -632,6 +655,7 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         "list_dir": list_dir,
         "file_size": file_size,
         "read_text": read_text,
+        "read_prefix": read_prefix,
         "source": str(root),
     }
 

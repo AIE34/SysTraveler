@@ -274,6 +274,12 @@ node local_router.mjs qwen.gguf
 
 ## 故障知识库
 
+### 核对离线文件架构
+
+`syst boot-files /mnt/windows --efi /mnt/esp --architecture --json` 在 `architectures.system` 和 `architectures.efi` 逐文件列出架构。仅在明确指定 `--architecture` 时才读取文件头，默认仍只检查文件状态。每个固定路径最多读取 4096 字节，链接、多重硬链接、头部截断及未知类型均不推断架构。不会加载目标程序，不能据此确认签名、兼容性或启动成功。
+
+Windows 只核对内核、加载器、微软 EFI 启动管理器和可移动介质标准启动文件的 [PE/COFF Machine 字段](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)。不读取 BCD 或注册表内容。相同 EFI 分区可能有多个架构的启动文件，需结合原机固件与启动路径核对，不能按救援机的 CPU 推断。
+
 ### Windows 和 macOS 启动文件排查
 
 `syst boot-files` 只读取目录样本。看到 Windows 加载器、EFI 文件、macOS 版本标识或内核集合线索后，可以限定系统手动查卡。系统标识混杂时先确认目录归属。

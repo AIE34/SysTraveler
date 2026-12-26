@@ -32,14 +32,37 @@ def _state(size):
     return "unconfirmed" if size is None else "empty" if size == 0 else "present"
 
 
-def inspect_files(root, spec, *, ignore_case=False):
+PE_MACHINES = {
+    0x014C: "x86", 0x8664: "x86_64", 0x01C4: "arm", 0xAA64: "aarch64",
+    0xA641: "arm64ec", 0xA64E: "arm64x",
+}
+REMOVABLE = {
+    "bootaa64": ("EFI/BOOT/BOOTAA64.EFI",),
+    "bootx64": ("EFI/BOOT/BOOTX64.EFI",),
+    "bootia32": ("EFI/BOOT/BOOTIA32.EFI",),
+    "bootarm": ("EFI/BOOT/BOOTARM.EFI",),
+}
+
+
+def pe_architecture(data):
+    """只取文件头的 COFF Machine 字段，不验证映像完整性或签名。"""
+    if not data or len(data) < 64 or data[:2] != b"MZ":
+        return "unconfirmed"
+    offset = int.from_bytes(data[60:64], "little")
+    if offset < 64 or offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0":
+        return "unconfirmed"
+    machine = int.from_bytes(data[offset + 4:offset + 6], "little")
+    return PE_MACHINES.get(machine, "unconfirmed")
+
+
+def inspect_files(root, spec, *, ignore_case=False, architectures=None):
     access = make_dir_accessor(root)
     listing = lru_cache(maxsize=32)(access["list_dir"])
 
-    def size(path):
+    def locate(path):
         direct = access["file_size"](path)
         if direct is not None or not ignore_case:
-            return direct
+            return path, direct
         # 仅对固定的 Windows/EFI 路径逐级回退，避免递归扫描或猜测重名项。
         parent = ""
         for part in path.split("/"):
@@ -48,14 +71,20 @@ def inspect_files(root, spec, *, ignore_case=False):
                 names = listing(parent) or []
                 matches = [n for n in names if n.isascii() and n.lower() == part.lower()]
                 if len(matches) != 1:
-                    return None
+                    return path, None
                 candidate = f"{parent}/{matches[0]}" if parent else matches[0]
             parent = candidate
-        return access["file_size"](parent)
+        return parent, access["file_size"](parent)
 
     result = {}
     for key, paths in spec.items():
-        sizes = [size(p) for p in paths]
+        found = [locate(p) for p in paths]
+        sizes = [value for _, value in found]
+        if architectures is not None:
+            for path, value in found:
+                # 固定白名单，不读取注册表、BCD、配置或用户指定的任意文件。
+                if value and path.lower().endswith((".exe", ".efi")):
+                    architectures[path] = pe_architecture(access["read_prefix"](path))
         result[key] = _state(max((n for n in sizes if n is not None), default=None))
         # config/SYSTEM 等大小写别名表示同一个文件，不能拆成独立证据。
         if len(paths) > 1 and key in DETAILS:
@@ -64,8 +93,9 @@ def inspect_files(root, spec, *, ignore_case=False):
     return result
 
 
-def inspect_root(root, efi=None):
-    win = inspect_files(root, WINDOWS, ignore_case=True)
+def inspect_root(root, efi=None, *, architecture=False):
+    details = {"system": {}, "efi": {}} if architecture else {}
+    win = inspect_files(root, WINDOWS, ignore_case=True, architectures=details.get("system"))
     mac = inspect_files(root, MACOS)
     candidates = {}
     if any(state != "unconfirmed" for state in win.values()):
@@ -80,22 +110,29 @@ def inspect_root(root, efi=None):
         system = "macos"
     else:
         system = "unknown"
-    return dict(schema="syst.boot_files/1", read_only=True, authorized=False,
-                system=system, candidates=candidates,
-                windows_efi=inspect_files(efi, EFI, ignore_case=True) if efi is not None else None)
+    report = dict(schema="syst.boot_files/1", read_only=True, authorized=False,
+                  system=system, candidates=candidates, windows_efi=None)
+    if efi is not None:
+        report["windows_efi"] = inspect_files(efi, EFI, ignore_case=True, architectures=details.get("efi"))
+        if architecture:
+            inspect_files(efi, REMOVABLE, ignore_case=True, architectures=details["efi"])
+    if architecture:
+        report["architectures"] = details
+    return report
 
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst boot-files", description="只读检查 Windows / macOS 目录中的系统文件标识")
     parser.add_argument("root", type=Path, help="已挂载的系统根目录或副本")
     parser.add_argument("--efi", type=Path, help="单独提供 Windows EFI 分区根目录")
+    parser.add_argument("--architecture", action="store_true", help="只读核对 Windows 与 EFI 文件头架构")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     for path in (args.root, args.efi):
         if path is not None and (not path.is_dir() or path.is_symlink()
                                  or getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
             parser.error("需要可访问的真实目录，请勿使用链接或重解析点")
-    report = inspect_root(args.root, args.efi)
+    report = inspect_root(args.root, args.efi, architecture=args.architecture)
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
@@ -112,7 +149,14 @@ def main(argv):
             if key in DETAILS and all(part in rows for part in DETAILS[key]):
                 continue
             print("  ", key, labels[state])
-    print("只读检查文件大小。未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
+    if args.architecture:
+        print("文件头架构  未验证签名或可启动性")
+        for source, files in report["architectures"].items():
+            for path, arch in files.items():
+                print("  ", source, path, arch)
+        if not any(report["architectures"].values()):
+            print("  未找到可核对的非空文件")
+    print("未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
     if report["system"] == "ambiguous":
         print("下一步  请先核对目录归属。")
     elif "windows" in groups or (not groups.get("macos") and report["windows_efi"] is not None):

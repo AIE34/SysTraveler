@@ -10,7 +10,7 @@
 >
 > **版本里程碑**：`v0.1.0` 仓库骨架 → `v1.0.2` 主机感知 → `v1.4.0` QEMU 隔离启动 → `v1.5.0` Skill 框架 → `v1.6.0` `/boot` 修复闭环 → `v1.9.0` 统一注册表 → `v1.12.0` 空盘安装 → `v2.0.0` 混合检索 → `v2.1.10` 混合选路 → `v2.1.11` 主动追问 → `v2.2.0` 设置与下载重构 → `v2.2.1` `direct` 修复与串口终端，并完善设计文档 → `v3.0.0`
 
-[设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)
+[设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md)
 
 ## 完成情况
 
@@ -95,7 +95,7 @@ SysTraveler/
 | **[设计文档](doc/design.md)** | 使用场景、架构、核心代码、典型正确性问题与测试对比 |
 | [使用手册](doc/usage.md) | 安装部署、主菜单、专业/用户流程、CLI 参数速查、能力自检、回归矩阵与打包校验说明 |
 | [实测与对比](doc/evaluation.md) | `v3.0.0` 与历史版本验证记录、`findmnt` 时延对照、语义选路盲测与同类工具横向对比 |
-| [更新日志](CHANGELOG.md) | 按版本倒序的用户可见变更记录 |
+| [更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md) | 按版本倒序的用户可见变更记录 |
 | 图解与子目录说明 | [系统架构图](doc/architecture.svg) · [证据与诊断图](doc/agent-rag.svg) · [文档索引](doc/README.md) · [源码导航](src/README.md) · [检测与修复清单](skills/README.md) · [外部资源](catalog/README.md) · [实验环境](lab/README.md) · [测试记录](tests/README.md) |
 
 ## 来源与许可

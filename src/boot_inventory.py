@@ -1,6 +1,7 @@
 """只检查已提供的目录。引导文件存在不代表引导链完整或可启动。"""
 import argparse
 import json
+from functools import lru_cache
 from pathlib import Path
 
 from platform_matrix import make_dir_accessor
@@ -21,8 +22,27 @@ EFI = {
 }
 
 
-def inspect_files(root, spec):
-    size = make_dir_accessor(root)["file_size"]
+def inspect_files(root, spec, *, ignore_case=False):
+    access = make_dir_accessor(root)
+    listing = lru_cache(maxsize=32)(access["list_dir"])
+
+    def size(path):
+        direct = access["file_size"](path)
+        if direct is not None or not ignore_case:
+            return direct
+        # 仅对固定的 Windows/EFI 路径逐级回退，避免递归扫描或猜测重名项。
+        parent = ""
+        for part in path.split("/"):
+            candidate = f"{parent}/{part}" if parent else part
+            if not access["exists"](candidate):
+                names = listing(parent) or []
+                matches = [n for n in names if n.isascii() and n.lower() == part.lower()]
+                if len(matches) != 1:
+                    return None
+                candidate = f"{parent}/{matches[0]}" if parent else matches[0]
+            parent = candidate
+        return access["file_size"](parent)
+
     result = {}
     for key, paths in spec.items():
         sizes = [size(p) for p in paths]
@@ -32,10 +52,10 @@ def inspect_files(root, spec):
 
 
 def inspect_root(root, efi=None):
-    win = inspect_files(root, WINDOWS)
+    win = inspect_files(root, WINDOWS, ignore_case=True)
     mac = inspect_files(root, MACOS)
     candidates = {}
-    if win["kernel"] != "unconfirmed" or win["system_hive"] != "unconfirmed":
+    if any(state != "unconfirmed" for state in win.values()):
         candidates["windows"] = win
     if mac["version_plist"] != "unconfirmed":
         candidates["macos"] = mac
@@ -49,7 +69,7 @@ def inspect_root(root, efi=None):
         system = "unknown"
     return dict(schema="syst.boot_files/1", read_only=True, authorized=False,
                 system=system, candidates=candidates,
-                windows_efi=inspect_files(efi, EFI) if efi is not None else None)
+                windows_efi=inspect_files(efi, EFI, ignore_case=True) if efi is not None else None)
 
 
 def main(argv):

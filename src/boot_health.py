@@ -230,6 +230,18 @@ def _scan_module_dirs(accessor):
     return modules if found_any_root else None
 
 
+def _boot_args(line):
+    """仅接受完整包裹单个参数的引号。不展开变量或执行脚本。"""
+    args = []
+    for token in line.split():
+        if token.startswith("#"):
+            break
+        if len(token) >= 2 and token[0] in ("'", '"') and token[-1] == token[0]:
+            token = token[1:-1]
+        args.append(token)
+    return args
+
+
 def _parse_grub_cfg(text, boot_file_map, root_info=None):
     """静态解析 grub.cfg 中的字面内核、initramfs 与 root= 引用（不解析动态脚本）。"""
     refs = []
@@ -243,17 +255,19 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        parts = stripped.split()
+        parts = _boot_args(stripped)
         cmd = parts[0]
         if cmd not in ("linux", "linuxefi", "linux16", "initrd", "initrdefi", "initrd16"):
             continue
         is_kernel = cmd.startswith("linux")
         if len(parts) < 2:
             unresolved.append({"line": line_no, "reason": f"{cmd} 缺少路径参数"})
+            if len(refs) + len(unresolved) >= MAX_GRUB_ENTRIES:
+                break
             continue
         args = parts[1:2] if is_kernel else parts[1:]
         for arg in args:
-            if arg.startswith("#"):
+            if len(refs) + len(unresolved) >= MAX_GRUB_ENTRIES:
                 break
             m = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", arg)
             if not m:
@@ -289,7 +303,7 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
                 elif root_arg and ("$" in val or not exp):
                     unresolved.append({"line": line_no, "reason": f"root 引用未核实：{root_arg[:80]}"})
             refs.append(ref)
-        if len(refs) >= MAX_GRUB_ENTRIES:
+        if len(refs) + len(unresolved) >= MAX_GRUB_ENTRIES:
             unresolved.append({"line": line_no, "reason": f"解析达到上限（{MAX_GRUB_ENTRIES} 条）"})
             break
     return {

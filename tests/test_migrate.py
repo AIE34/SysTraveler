@@ -1,12 +1,25 @@
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import migrate
+
+
+class DirectoryTrustTests(unittest.TestCase):
+    def test_owner_and_mode(self):
+        path = Mock()
+        for uid, mode in ((1000, 0o700), (0, 0o720), (0, 0o702)):
+            with self.subTest(uid=uid, mode=mode):
+                path.lstat.return_value = Mock(st_uid=uid, st_mode=stat.S_IFDIR | mode)
+                with self.assertRaises(ValueError):
+                    migrate.check_dir(path)
+        path.lstat.return_value = Mock(st_uid=0, st_mode=stat.S_IFDIR | 0o700)
+        migrate.check_dir(path)
 
 
 class MigrationTests(unittest.TestCase):
@@ -19,11 +32,11 @@ class MigrationTests(unittest.TestCase):
         self.file = self.root / "home/user/文档/demo"
         self.file.parent.mkdir(parents=True)
         self.file.write_bytes(b"sample\0" * 100)
-        for name in ("check_dir", "sync_directory"):
-            if os.name == "nt":
-                mock = patch.object(migrate, name)
-                mock.start()
-                self.addCleanup(mock.stop)
+        # 普通用户创建的临时样本不属于 root。目录信任策略由独立用例覆盖。
+        if os.name == "nt" or os.geteuid() != 0:
+            self.enterContext(patch.object(migrate, "check_dir"))
+        if os.name == "nt":
+            self.enterContext(patch.object(migrate, "sync_directory"))
 
     def test_roundtrip(self):
         index = migrate.export(self.root, self.bundle)

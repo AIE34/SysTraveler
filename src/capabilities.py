@@ -437,7 +437,13 @@ def _build_capabilities(
     )
 
     # 6. QEMU 隔离验证（明确区分普通 simulation.command SeaBIOS 与独立 uefi_lab.run_isolated_boot UEFI 封装）
-    sim_tools_ok = bool(is_linux and host_tools.get("qemu") and host_tools.get("qemu_img") and host_tools.get("setpriv"))
+    # 与 simulation 和 uefi_lab 的运行前提一致，只使用救援机架构。
+    host_gaps = []
+    if not is_linux:
+        host_gaps.append("非 Linux 运行环境")
+    if host_info.get("architecture") != "x86_64":
+        host_gaps.append("当前隔离启动仅支持 x86_64 救援机")
+    sim_tools_ok = bool(not host_gaps and host_tools.get("qemu") and host_tools.get("qemu_img") and host_tools.get("setpriv"))
     qemu_ok = bool(code_caps.get("qemu_seabios_wired")) and sim_tools_ok and can_read_offline and is_block and is_ext and has_stable_id
     uefi_code_present = bool(host_tools.get("ovmf_firmware"))
     uefi_vars_present = bool(host_tools.get("ovmf_vars"))
@@ -467,11 +473,9 @@ def _build_capabilities(
             "未检测到 uefi_lab.run_isolated_boot UEFI 验证接口（OVMF 未就绪）"
         )
 
-    qemu_missing = []
+    qemu_missing = host_gaps.copy()
     if not code_caps.get("qemu_seabios_wired"):
         qemu_missing.append("缺少 simulation.command SeaBIOS 启动接口")
-    if not is_linux:
-        qemu_missing.append("非 Linux 运行环境")
     if not host_tools.get("qemu"):
         qemu_missing.append("缺少 qemu-system-x86_64/qemu-kvm")
     if not host_tools.get("qemu_img"):
@@ -509,11 +513,9 @@ def _build_capabilities(
     )
 
     # 6b. UEFI OVMF 隔离验证（独立于普通 simulation.command SeaBIOS）
-    uefi_missing = []
+    uefi_missing = host_gaps.copy()
     if not uefi_lab_wired:
         uefi_missing.append("缺少 uefi_lab.run_isolated_boot 等可调用接口")
-    if not is_linux:
-        uefi_missing.append("非 Linux 运行环境")
     if not host_tools.get("qemu"):
         uefi_missing.append("缺少 qemu-system-x86_64/qemu-kvm")
     if not host_tools.get("qemu_img"):
@@ -892,12 +894,17 @@ def format_report(report):
     bh = report.get("boot_health", {})
     code_caps = report.get("code_capabilities", {})
     tools = report.get("host", {}).get("tools", {})
+    boot = {item["id"]: item["status"] for item in report["capabilities"]}
     lines = [
         "SysTraveler 能力自检（默认只读 · --target 离线样本不写入 · 不执行目标程序 · 不报告授权）",
         f"发行版：{report['platform'].get('distro_id')}  ·  探测源：{report['platform'].get('source')}（{sep.get('target_scope')}）",
         f"证据隔离：目标={sep.get('target_scope')}:{sep.get('target_source')}  |  救援机={sep.get('rescue_scope')}:{sep.get('rescue_source')}",
         (
-            f"隔离启动接口：SeaBIOS={code_caps.get('qemu_seabios_wired', False)} (simulation.command)  |  "
+            f"救援机架构：{report['host'].get('architecture') or 'unknown'}  |  "
+            f"SeaBIOS={boot['simulation.qemu']}  |  UEFI={boot['simulation.uefi_lab']}"
+        ),
+        (
+            f"代码接口（不代表可启动）：SeaBIOS={code_caps.get('qemu_seabios_wired', False)} (simulation.command)  |  "
             f"UEFI={code_caps.get('uefi_lab_wired', False)} (uefi_lab.run_isolated_boot)  |  "
             f"OVMF_CODE={bool(tools.get('ovmf_firmware'))} OVMF_VARS={bool(tools.get('ovmf_vars'))}"
         ),

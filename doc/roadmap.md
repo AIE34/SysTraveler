@@ -4,7 +4,7 @@
 
 | 顺序 | 工作 | 本阶段验收 | 进度 |
 |---|---|---|---|
-| 01 | 跨平台运行基线 | Windows、macOS、Linux x64 和 ARM64 在 CI 跑版本、自检和离线卡片路由，标出受限能力 | 待做 |
+| 01 | 跨平台运行基线 | Windows、macOS、Linux x64 和 ARM64 在 CI 跑版本、自检和离线卡片路由，标出受限能力 | 已修正 ARM 等主机的启动能力误报，Windows x64 本地自检与卡片测试 24 项通过，CI 待接入 |
 | 02 | 通用发行包 | 纯 Python 包与架构相关工具分离，验证各平台启动、中文路径、缺依赖提示及校验和 | 待做 |
 | 03 | Linux 目标诊断 | 按 Debian/Ubuntu、Fedora/RHEL/Rocky/openEuler、Arch、openSUSE 分组验证包管理、网络、引导，补 Alpine 和其他发行版样本 | 待做 |
 | 04 | Linux 修复与 ARM 启动 | 先做 fstab、EFI、initramfs，按架构和发行版在独立副本验证备份、回滚、重启，ARM64 单独验收固件 | 待做 |

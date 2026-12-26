@@ -451,6 +451,26 @@ class CapabilitiesCliTests(unittest.TestCase):
             self.assertEqual(payload["boot_health"]["status"], "clear")
             self.assertEqual(payload["boot_health"]["distro_id"], "arch")
 
+    @patch.object(sys, "platform", "linux")
+    def test_boot_requires_x86_host_even_with_all_tools_and_x86_target(self):
+        target = dict(device="8:1", path="/dev/mock", selectable=True, fs="ext4",
+                      protected=False, uuid="fs", partuuid="part", mounts=[],
+                      os={"id": "ubuntu", "arch": "x86_64"})
+        for arch in ("x86_64", "aarch64", "arm64", "riscv64", None):
+            with self.subTest(arch=arch):
+                report = capabilities.inspect_capabilities(
+                    devices=[target], host_info={"os": {"id": "debian"}, "architecture": arch},
+                    host_tools=dict.fromkeys(capabilities.HOST_TOOL_PATHS, True),
+                )
+                by_id = {c["id"]: c for c in report["capabilities"]}
+                for key in ("simulation.qemu", "simulation.uefi_lab"):
+                    item = by_id[key]
+                    self.assertEqual(item["allowed"], arch == "x86_64")
+                    self.assertFalse(item["authorized"])
+                    if arch != "x86_64":
+                        self.assertIn("x86_64", item["reason"])
+                        self.assertEqual(item["status"], "blocked")
+
     def test_windows_and_ovmf_dynamic_reporting(self):
         win_row = {
             "path": "C:\\",

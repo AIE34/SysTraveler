@@ -132,6 +132,16 @@ class RepairTests(unittest.TestCase):
             repair.case_menu(args, Path("demo"))
             run.assert_not_called()
 
+    def test_ext4_candidate_must_be_on_same_disk_and_unique(self):
+        root = dict(self.root, disk="/dev/sda", device="8:1")
+        boot = dict(self.boot, disk="/dev/sda", device="8:2")
+        self.assertEqual(repair.candidate_rows(self.data, [root, boot], root), [boot])
+        for bad in (dict(boot, disk="/dev/sdb"), dict(boot, protected=True), dict(boot, mounts=["/boot"])):
+            with self.assertRaises(ValueError):
+                repair.plan(self.data, [root, bad], root, self.uid)
+        alias = dict(boot, path="p3", device="8:3", uuid=self.uid.upper())
+        self.assertFalse(repair.candidate_rows(self.data, [root, boot, alias], root))
+
     def test_wrong_candidate(self):
         for uid, rows in (("root", self.rows), ("missing", self.rows),
                           (self.uid, self.rows + [dict(self.boot, path="p3")]),

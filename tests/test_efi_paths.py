@@ -93,6 +93,20 @@ class EfiValidationTests(unittest.TestCase):
         self.assertEqual(after, good_fstab)
         self.assertEqual(repair.diagnose(after, [root, efi], root).status, "clear")
 
+    def test_candidate_identity_is_checked_before_media_probe(self):
+        root, efi, bad, _ = _efi_layout()
+        for change in (dict(disk="/dev/sdb"), dict(disk=None), dict(protected=True),
+                       dict(conflict=True), dict(device=root["device"]), dict(mounts=["/mnt"])):
+            with self.subTest(change=change):
+                row = dict(efi, **change)
+                with self.assertRaises(ValueError):
+                    repair.plan_efi(bad, [root, row], root, row["uuid"])
+                with patch("repair.check_boot_media") as probe:
+                    self.assertEqual(repair.repair_options("copy", [root, row], root, bad), ([], None))
+                    probe.assert_not_called()
+                self.assertIsNone(treatment.boot_change(
+                    bad, [root, row], root, lambda _: self.fail("不应核验已排除的分区")))
+
     def test_plan_efi_rejects_invalid_or_protected_candidates(self):
         root, efi, bad_fstab, _ = _efi_layout()
         # 受保护分区、非 vfat 分区、畸形 UUID 均必须拒绝

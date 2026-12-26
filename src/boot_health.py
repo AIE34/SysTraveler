@@ -602,6 +602,12 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         if text is not None:
             grub_cfg = candidate
             grub_text = text
+            size = _safe_file_size(accessor, candidate)
+            if (size is not None and size > MAX_CONFIG_BYTES) or len(text.encode("utf-8")) > MAX_CONFIG_BYTES:
+                # 不把被读取上限截断的末行当作完整路径。
+                prefix = text.encode("utf-8")[:MAX_CONFIG_BYTES]
+                grub_text = prefix.rpartition(b"\n")[0].decode("utf-8", errors="replace")
+                gaps.append("GRUB 配置超过读取上限，仅核对已读取的完整行")
             break
 
     default_grub = _safe_read_text(accessor, "etc/default/grub", max_bytes=MAX_BLS_BYTES)
@@ -640,6 +646,9 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
     if parsed["unresolved"]:
         gaps.append(f"GRUB 存在 {len(parsed['unresolved'])} 条动态或未核实引用，未将其判定为正常")
     uses_bls = bool(grub_text and re.search(r"^\s*blscfg(?:\s|$)", grub_text, re.M))
+    if grub_text is not None and not uses_bls and not any(
+            ref["kind"] == "kernel" for ref in parsed["entries"]):
+        gaps.append("GRUB 配置中未核实到内核启动项，请检查转发配置或其他引导方式")
     if uses_bls and not bls_info["entries"]:
         gaps.append("GRUB 调用了 blscfg，但未读取到 BLS 启动条目")
     if bls_info["unresolved"]:

@@ -1,5 +1,5 @@
 """诊断库路由。先按目标属性和采集方式限制范围，再生成查询和候选索引。"""
-from kb import common, platform, runtime, simulation, static
+from kb import boot_files, common, platform, runtime, simulation, static
 
 LIVE = ("live", "check")
 STATIC = ("offline", "local_static")
@@ -7,13 +7,15 @@ MODES = LIVE + STATIC + ("simulation",)
 ARCHES = {"amd64": "x86_64", "x86-64": "x86_64", "arm64": "aarch64"}
 RPM = ("openeuler", "fedora", "rhel", "rocky", "almalinux", "centos")
 DEB = ("ubuntu", "debian")
+WINDOWS = ("windows", "win32", "win64")
+MACOS = ("macos", "osx", "darwin")
 GROUPS = ((common.CARDS, MODES), (runtime.CARDS, LIVE), (static.CARDS, STATIC),
-          (simulation.CARDS, ("simulation",)), (platform.CARDS, MODES))
+          (simulation.CARDS, ("simulation",)), (platform.CARDS, MODES), (boot_files.CARDS, STATIC))
 CARDS = tuple(c for group, _ in GROUPS for c in group)
 SCENES = {c.key: modes for group, modes in GROUPS for c in group}
 SCENES.update({"config.updates": STATIC, "deb.lock": LIVE, "x86.grub": STATIC,
                "arm.efi": STATIC, "rpm.dracut": ("offline", "simulation")})
-SYSTEMS = {"deb": DEB, "ubuntu": ("ubuntu",), "rpm": RPM, "euler": ("openeuler",),
+SYSTEMS = {"win": WINDOWS, "mac": MACOS, "deb": DEB, "ubuntu": ("ubuntu",), "rpm": RPM, "euler": ("openeuler",),
            "config.updates": ("ubuntu",)}
 ARCH = {"x86": "x86_64", "arm": "aarch64"}
 VERSIONS = {"config.updates": ("22.04", "24.04")}
@@ -36,11 +38,13 @@ def eligible(mode=None, system=None, version=None, arch=None, *, browse=False):
     arch = (arch or "").lower()
     arch = ARCHES.get(arch, arch)
     system = (system or "").strip().lower()
-    if system in ("windows", "win32", "win64", "macos", "osx", "darwin", "freebsd") or mode and mode not in MODES:
+    if system == "freebsd" or mode and mode not in MODES:
         return ()
     selected = []
     for c in CARDS:
         family = c.key.split(".")[0]
+        if system in WINDOWS + MACOS and family not in ("win", "mac"):
+            continue
         if mode and mode not in SCENES[c.key]:
             continue
         limits = ((system, SYSTEMS.get(c.key, SYSTEMS.get(family))),

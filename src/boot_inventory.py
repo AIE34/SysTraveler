@@ -113,4 +113,10 @@ def main(argv):
                 continue
             print("  ", key, labels[state])
     print("只读检查文件大小。未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
+    if report["system"] == "ambiguous":
+        print("下一步  请先核对目录归属。")
+    elif "windows" in groups or (not groups.get("macos") and report["windows_efi"] is not None):
+        print("手动排查  syst search --system windows BCD")
+    elif "macos" in groups:
+        print("手动排查  syst search --system macos APFS")
     return 0

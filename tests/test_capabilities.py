@@ -627,6 +627,22 @@ class CapabilitiesCliTests(unittest.TestCase):
             self.assertIn("定位 / 读取 / 诊断 / 注入 / 可修复前提 / 实测", text)
             self.assertIn("platform.package_manager", text)
 
+    @patch.object(sys, "platform", "linux")
+    def test_invalid_explicit_target_never_uses_another_candidate(self):
+        other = dict(path="/dev/other", selectable=True, protected=False, device="8:1",
+                     os={"id": "debian"}, fs="ext4", uuid="a", partuuid="b")
+        args = dict(devices=[other], host_info={"os": {"id": "ubuntu"}}, host_tools={})
+        default = capabilities.inspect_capabilities(**args)
+        self.assertEqual(default["discovery"]["target"]["path"], "/dev/other")
+        report = capabilities.inspect_capabilities(target_path="/dev/missing", **args)
+        self.assertIsNone(report["discovery"]["target"])
+        self.assertEqual(report["discovery"]["selectable_count"], 1)
+        self.assertEqual(report["platform"]["evidence_scope"], "none")
+        self.assertEqual(report["platform"]["distro_id"], "unknown")
+        by_id = {item["id"]: item for item in report["capabilities"]}
+        for key in ("target.locate", "target.read_offline", "target.diagnose_offline"):
+            self.assertFalse(by_id[key]["allowed"])
+
     def test_main_cli_rejects_unlisted_dev_target(self):
         json_buf = io.StringIO()
         with patch("sys.stdout", json_buf):

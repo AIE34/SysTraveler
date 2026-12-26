@@ -87,6 +87,8 @@ jobs:
           assert report["host"]["architecture"] == platform.machine()
       - name: Test platform detection
         run: python -m unittest discover -s tests -p test_capabilities.py
+      - name: Test Windows and macOS directory samples
+        run: python -m unittest discover -s tests -p test_boot_inventory.py
       - name: Test offline card routing
         run: python -m unittest discover -s tests -p test_casebook.py
       - name: Test personal card exchange

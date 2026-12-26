@@ -59,6 +59,15 @@ class Probes(unittest.TestCase):
     def hit(self, key, **report):
         self.assertIn(key, {o["id"] for o in explain(report)["options"]})
 
+    def test_arm_efi_requires_failure_for_this_file(self):
+        for line in (r"Failed to open \EFI\BOOT\BOOTAA64.EFI - Not Found",
+                     "EFI/BOOT/bootaa64.efi: not found", "Failed to load 'BOOTAA64.EFI'"):
+            self.assertIn("ARM 启动文件缺失", log_signals([line]))
+        for line in ("Failed to open BOOTAA64.EFI.bak", "BOOTAA64.EFI loaded; config not found",
+                     "BOOTX64.EFI not found, fallback BOOTAA64.EFI loaded",
+                     "Failed to open settings; loaded BOOTAA64.EFI"):
+            self.assertNotIn("ARM 启动文件缺失", log_signals([line]))
+
     def test_log_routes(self):
         for key, text in [
             ("x86.grub", "no BIOS Boot Partition"), ("arm.efi", "Failed to open BOOTAA64.EFI"),

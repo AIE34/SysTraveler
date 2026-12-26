@@ -66,6 +66,25 @@ def _efi_layout():
 class EfiValidationTests(unittest.TestCase):
     """验证 EFI 统一核验函数与 plan_efi 安全边界。"""
 
+    def test_simple_approval_explains_efi_scope_before_cancel(self):
+        root, efi, bad, _ = _efi_layout()
+        with (patch("repair.layout", return_value=(None, [root, efi], root)),
+              patch("repair.read_config", return_value=bad), patch("repair.check_boot_media"),
+              patch("repair.audit") as audit, patch("repair.execute_repair") as execute,
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            def cancel():
+                text = output.getvalue()
+                for part in ("lab-copy", "/etc/fstab", "/boot/efi", efi["path"], "备份",
+                             "不验证 UEFI 启动", "[2] 不修复"):
+                    self.assertIn(part, text)
+                self.assertNotIn("\x1b", text)
+                return "2"
+
+            with patch("builtins.input", side_effect=cancel):
+                self.assertEqual(repair.simple_case(Path("lab-copy")), 0)
+            execute.assert_not_called()
+            audit.assert_called_once_with(Path("lab-copy"), "repair-cancelled", bad, bad)
+
     def test_probe_case_efi_only_and_separate_boot(self):
         root, efi, bad, good = _efi_layout()
         boot = dict(efi, fs="ext4", path="/dev/sda3", uuid="aaaa")

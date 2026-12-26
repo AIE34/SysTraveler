@@ -366,7 +366,12 @@ EXACT = {
     "--target 需要路径，编号仅在本次交互有效": "--target requires a path; item numbers are session-only",
     "无效的语言选项": "Invalid language option",
 
-    "生成或预览脚本清单，不执行脚本": "Create or preview a script manifest without running scripts",
+    "生成、预览或登记禁用清单，不执行脚本": "Create, preview or register disabled scripts without running them",
+    "登记前核对并提供清单摘要": "Confirm the reviewed manifest digest",
+    "仅预览，未登记。确认后追加 --confirm": "Preview only. To register append --confirm",
+    "已登记禁用清单，未授权执行。": "Disabled manifest registered. Execution is not authorized.",
+    "已有登记清单，拒绝覆盖": "A manifest is already registered. Refusing to overwrite.",
+    "此平台暂不支持注册权限检查，请使用 preview": "Registration permission checks unavailable. Use preview.",
     "以 JSON 输出预览": "Show preview as JSON",
     "已创建清单模板。请把脚本放在清单所在目录，再运行 syst scripts preview。": "Template created. Place scripts beside it and run syst scripts preview.",
     "仅核对清单和文件状态。未检查代码行为，未授权、注册或执行。": "Only manifest and file status checked. No review of code behavior, approval, registration or execution.",

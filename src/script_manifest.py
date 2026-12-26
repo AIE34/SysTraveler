@@ -24,10 +24,7 @@ def regular(path):
     return info
 
 
-def preview(path):
-    regular(path)
-    with path.open("rb") as stream:
-        raw = stream.read(LIMIT + 1)
+def parse(raw, path):
     if len(raw) > LIMIT:
         raise ValueError("清单超过 128 KiB")
     doc = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
@@ -35,7 +32,6 @@ def preview(path):
             or doc["schema"] != SCHEMA or not isinstance(doc["scripts"], list)
             or not 1 <= len(doc["scripts"]) <= 128):
         raise ValueError("需要 syst.scripts/1 清单，包含 1 至 128 项")
-    folder = path.parent.resolve(strict=True)
     seen, files, rows = set(), set(), []
     for i, row in enumerate(doc["scripts"], 1):
         if (not isinstance(row, dict) or set(row) != set(EXAMPLE["scripts"][0])
@@ -54,8 +50,19 @@ def preview(path):
             raise ValueError(f"第 {i} 项编号或文件名重复")
         seen.add(row["id"])
         files.add(name.lower())
+        rows.append(row)
+    return rows
+
+
+def preview(path):
+    regular(path)
+    with path.open("rb") as stream:
+        manifest = parse(stream.read(LIMIT + 1), path)
+    folder = path.parent.resolve(strict=True)
+    rows = []
+    for row in manifest:
         try:
-            info = regular(folder / name)
+            info = regular(folder / row["file"])
         except FileNotFoundError:
             state = "missing"
         else:
@@ -66,11 +73,14 @@ def preview(path):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="syst scripts", description=tr("生成或预览脚本清单，不执行脚本"))
-    parser.add_argument("action", choices=("template", "preview"))
+    parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("生成、预览或登记禁用清单，不执行脚本"))
+    parser.add_argument("action", choices=("template", "preview", "register"))
     parser.add_argument("file", type=Path)
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出预览"))
+    parser.add_argument("--confirm", help=tr("登记前核对并提供清单摘要"))
     args = parser.parse_args(argv)
+    if args.confirm is not None and args.action != "register":
+        parser.error("--confirm 仅用于 register")
     try:
         if args.action == "template":
             if args.json:
@@ -80,7 +90,11 @@ def main(argv):
                 stream.write("\n")
             print("已创建清单模板。请把脚本放在清单所在目录，再运行 syst scripts preview。")
             return 0
-        report = preview(args.file)
+        if args.action == "register":
+            from script_registry import register
+            report = register(args.file, args.confirm)
+        else:
+            report = preview(args.file)
         if args.json:
             print(json.dumps(report, indent=2))
             return 0
@@ -89,11 +103,22 @@ def main(argv):
         for row in report["scripts"]:
             access = "声明只读" if row["permission"] == "read" else "请求写入"
             print(row["id"], row["purpose"])
-            print("  ", row["file"], states[row["state"]], access, "已禁用")
+            print("  ", row["file"], states[row.get("state", "present")], access, "已禁用")
+            if "sha256" in row:
+                print("   SHA-256", row["sha256"])
+        if args.action == "register":
+            if report["registered"]:
+                print("已登记禁用清单，未授权执行。")
+            else:
+                print("仅预览，未登记。确认后追加 --confirm", report["digest"])
+            return 0
         print("仅核对清单和文件状态。未检查代码行为，未授权、注册或执行。")
         return 0
     except FileExistsError:
-        print("文件已存在，请换用新文件名", file=sys.stderr)
+        if args.action == "register":
+            print("已有登记清单，拒绝覆盖", file=sys.stderr)
+        else:
+            print("文件已存在，请换用新文件名", file=sys.stderr)
     except (ValueError, RecursionError) as exc:
         print("清单无效", str(exc), file=sys.stderr)
     except OSError:

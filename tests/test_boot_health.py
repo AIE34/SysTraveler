@@ -181,6 +181,36 @@ class BootHealthTests(unittest.TestCase):
                     self.assertFalse(res["auto_execute"])
                     self.assertIn(sample["expected_tool"], bh.DISTRO_REPAIR_PLANS[distro_id]["initramfs_cmd"])
 
+    def test_dracut_rescue_pairs_by_full_id_without_module_directory(self):
+        sample = EIGHT_DISTRO_BOOT_SAMPLES["openeuler"]
+        kernel = "boot/vmlinuz-0-rescue-abcdef"
+        image = "boot/initramfs-0-rescue-abcdef.img"
+
+        def inspect(sizes):
+            acc = pm.make_memory_accessor(sample["entries"], files=sample["files"], sizes=sizes)
+            return bh.diagnose_boot_health(acc, {"id": "openeuler"},
+                                           root_info={"uuid": "11111111-1111-1111-1111-111111111111"})
+
+        sizes = {**sample["sizes"], kernel: 5000}
+        report = inspect(sizes)
+        self.assertEqual(report["status"], "clear", report["summary"])
+        self.assertFalse(report["pairing"]["missing_modules"])
+        self.assertEqual(len(report["pairing"]["paired_kernels"]), 2)
+        self.assertEqual(inspect({**sizes, image: 0})["status"], "risk")
+        del sizes[image]
+        sizes["boot/initramfs-0-rescue-other.img"] = 9000
+        mismatch = inspect(sizes)
+        self.assertEqual(mismatch["pairing"]["missing_initramfs"][0]["key"], "0-rescue-abcdef")
+        self.assertEqual(mismatch["status"], "risk")
+
+    def test_rescue_only_does_not_confirm_normal_boot(self):
+        acc = pm.make_memory_accessor({"usr/lib/modules/6.1"}, sizes={
+            "boot/vmlinuz-0-rescue-a": 500, "boot/initramfs-0-rescue-a.img": 600},
+            files={"boot/grub2/grub.cfg": "linux /vmlinuz-0-rescue-a\ninitrd /initramfs-0-rescue-a.img\n"})
+        report = bh.diagnose_boot_health(acc, {"id": "fedora"})
+        self.assertEqual(report["status"], "unknown", report["summary"])
+        self.assertIn("仅发现救援内核", report["summary"])
+
     def test_missing_evidence_reports_unknown_not_clear(self):
         # 1. 无访问器
         none_res = bh.diagnose_boot_health(None, {"id": "ubuntu"})

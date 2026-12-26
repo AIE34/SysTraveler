@@ -643,6 +643,20 @@ class CapabilitiesCliTests(unittest.TestCase):
         for key in ("target.locate", "target.read_offline", "target.diagnose_offline"):
             self.assertFalse(by_id[key]["allowed"])
 
+    def test_brief_groups_missing_tools_only_on_supported_runtime(self):
+        for runtime, arch in (("linux", "x86_64"), ("linux", "aarch64"), ("win32", "AMD64")):
+            with self.subTest(runtime=runtime, arch=arch), patch.object(sys, "platform", runtime):
+                report = capabilities.inspect_capabilities(
+                    devices=[], host_tools={"setpriv": True}, host_info={"architecture": arch})
+            brief = capabilities.format_brief(report)
+            if arch == "x86_64":
+                for name in ("qemu-img", "qemu-kvm", "OVMF_CODE", "OVMF_VARS"):
+                    self.assertEqual(brief.count(name), 1)
+                self.assertNotIn("setpriv", brief)
+            else:
+                self.assertIn("需要 x86_64 Linux", brief)
+                self.assertNotIn("qemu-img", brief)
+
     def test_brief_distinguishes_missing_and_automatic_targets(self):
         args = dict(devices=[], host_info={"os": {"id": "debian"}}, host_tools={})
         report = capabilities.inspect_capabilities(**args)

@@ -4,6 +4,10 @@
 
 修复、适配和优化只升修订号。独立新增功能升次版本号，修订号归零。
 
+## v3.6.1 · 2026-12-27
+
+- 扩展 boot-files --architecture，识别 macOS 单架构与通用 Mach-O 头，拒绝重叠或越界的切片声明。
+
 ## v3.6.0 · 2026-12-27
 
 - 新增 boot-files --architecture，按文件显示 Windows 与 EFI 的 PE 架构标识。默认不读取文件内容，不处理 BCD 或注册表。

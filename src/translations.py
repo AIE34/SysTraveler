@@ -366,9 +366,22 @@ EXACT = {
     "--target 需要路径，编号仅在本次交互有效": "--target requires a path; item numbers are session-only",
     "无效的语言选项": "Invalid language option",
 
+    "生成或预览脚本清单，不执行脚本": "Create or preview a script manifest without running scripts",
+    "以 JSON 输出预览": "Show preview as JSON",
+    "已创建清单模板。请把脚本放在清单所在目录，再运行 syst scripts preview。": "Template created. Place scripts beside it and run syst scripts preview.",
+    "仅核对清单和文件状态。未检查代码行为，未授权、注册或执行。": "Only manifest and file status checked. No review of code behavior, approval, registration or execution.",
+    "来源目录": "Source directory",
+    "缺失": "Missing",
+    "空文件": "Empty file",
+    "非空": "Non-empty",
+    "请求写入": "Requests write access",
+    "声明只读": "Claims read-only access",
+    "已禁用": "Disabled",
+    "核对启动文件": "Check boot files",
+    "块设备枚举超时，未取得设备清单": "Device enumeration timed out. No inventory available.",
     # CLI 帮助文本（argparse）
-    "主机感知与系统定位 · 另见 syst cards / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help": (
-        "Host sensing & target discovery | see also: syst cards / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help"
+    "主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help": (
+        "Host sensing & target discovery | see also: syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help"
     ),
     "主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理": (
         "host / scan / all / observe / assess / check / diagnose / skills / service actions"

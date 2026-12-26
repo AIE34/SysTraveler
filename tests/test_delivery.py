@@ -107,6 +107,20 @@ class TestDeliveryZipapp(unittest.TestCase):
     def tearDownClass(cls):
         cls._tmpdir.cleanup()
 
+    def test_script_manifest_preview(self):
+        path = str(self.work_root / "scripts.json")
+        made = _run_pyz(self.archive, "scripts", "template", path)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        text = _run_pyz(self.archive, "--lang", "ascii", "scripts", "preview", path)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn("Missing", text.stdout)
+        self.assertIn("Disabled", text.stdout)
+        result = _run_pyz(self.archive, "--lang", "ascii", "scripts", "preview", path, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["authorized"])
+        self.assertEqual(report["scripts"][0]["state"], "missing")
+
     def test_version_and_help_entries(self):
         ver = _run_pyz(self.archive, "--version")
         self.assertEqual(ver.returncode, 0, ver.stderr)

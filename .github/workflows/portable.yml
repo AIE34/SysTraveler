@@ -93,5 +93,7 @@ jobs:
         run: python -m unittest discover -s tests -p test_boot_health.py
       - name: Test offline card routing
         run: python -m unittest discover -s tests -p test_casebook.py
+      - name: Test fault signals and false positives
+        run: python -m unittest discover -s tests -p test_expanded_signals.py
       - name: Test personal card exchange
         run: python -m unittest discover -s tests -p test_card_io.py

@@ -69,7 +69,13 @@ SIGNALS = {
         r"""|(?<![\w.-])bootaa64\.efi['"]?\s*(?:[:=-]\s*)?(?:was |is )?not found\b"""
     ),
     "模块版本冲突": r"version magic .{0,160}should be|invalid module format",
-    "动态地址分配超时": r"dhcp.{0,90}(?:timed out|timeout|no lease|no offers)|no dhcpoffers received",
+    # NetworkManager 启动协商时会输出 "timeout in 45 seconds"，这只是等待上限。
+    "动态地址分配超时": (
+        r"\bno dhcpoffers received\b|"
+        r"\b(?:dhclient|dhcp(?:v?[46]|client|cd|d)?)\b[^\n;]{0,90}?"
+        r"(?:\btimed out\b|\bno (?:lease|offers)\b|"
+        r"(?<![\w.-])timeout\b(?!\s*(?:[=:]\s*\d|\d|in\b|of\b|set\b|value\b)))"
+    ),
     "路径报文过大": r"fragmentation needed|packet too big.{0,50}mtu|mtu mismatch",
     "模拟根设备不可见": r"waiting for (?:root )?device /dev/vd|virtio.blk.{0,80}(?:failed|not found)|cannot open root device .?vd",
     "模拟未找到启动介质": r"no bootable device|no bootable option|failed to load boot[0-9a-f]{4}",

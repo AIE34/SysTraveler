@@ -732,6 +732,25 @@ def simple_case(directory):
     return 0
 
 
+def _verify_efi_rollback(directory, original, current, rows, root):
+    """仅回退有完成记录且能从原文件逐字节重建的 EFI 修复，不开放 EFI 注入。"""
+    candidates = efi_candidates(original, rows, root)
+    if len(candidates) != 1:
+        raise ValueError("EFI 候选不唯一或不可用，拒绝回滚")
+    restored, candidate = plan_efi(original, rows, root, candidates[0]["uuid"])
+    if restored != current:
+        raise ValueError("备份或当前内容不符")
+    # 只重建当前配置不足以识别被替换的旧 UUID，须同时核实修复前后的摘要。
+    old_hash, new_hash = digest(original), digest(current)
+    with private_file(directory / "audit.jsonl").open("rb") as stream:
+        for line in stream:
+            record = json.loads(line)
+            if (isinstance(record, dict) and record.get("action") == "repair"
+                    and record.get("before") == old_hash and record.get("after") == new_hash):
+                return candidate
+    raise ValueError("未找到与 EFI 备份和当前配置匹配的修复审计记录")
+
+
 def run(args, directory, expected=None):
     """执行副本的验证、修复、回滚或注入。写入前二次复核设备 stat/布局，写后只读回读并审计。"""
     disk, rows, root = layout(directory)
@@ -760,13 +779,23 @@ def run(args, directory, expected=None):
         audit(directory, "verified" if ok else "boot-failed", before, before)
         return 0 if ok else 1
     if args.rollback:
-        after = private_file(directory / (digest(before) + ".bak")).read_bytes()
-        uid = boot_ref(report)["reference"].removeprefix("UUID=")
-        restored, candidate = plan(after, rows, root, uid)
-        if restored != before:
-            raise ValueError("备份或当前内容不符")
+        backup_file = private_file(directory / (digest(before) + ".bak"))
+        if backup_file.stat().st_size > 65536:
+            raise ValueError("fstab 备份过大")
+        after = backup_file.read_bytes()
+        original = diagnose(after, rows, root)
+        inject = getattr(args, "inject", False)
+        if any(r["mount"] == "/boot/efi" and r["status"] == "risk" for r in original.evidence):
+            if inject:
+                raise ValueError("不支持注入 EFI 故障")
+            candidate = _verify_efi_rollback(directory, after, before, rows, root)
+        else:
+            uid = boot_ref(report)["reference"].removeprefix("UUID=")
+            restored, candidate = plan(after, rows, root, uid)
+            if restored != before:
+                raise ValueError("备份或当前内容不符")
         action = "rollback"
-        if getattr(args, "inject", False):
+        if inject:
             check_kernel(disk, candidate)
             action = "inject"
     elif args.uuid:

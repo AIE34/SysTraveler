@@ -318,52 +318,56 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
 def _scan_bls_entries(accessor, boot_file_map):
     """只读检查 boot/loader/entries/*.conf（Fedora/RHEL/Rocky 常见 BLS 引导条目）。"""
     names = _safe_list_dir(accessor, "boot/loader/entries")
-    if names is None:
-        return {"present": False, "entries": [], "missing_targets": [], "empty_targets": [], "truncated": False}
-    conf_names = [n for n in names if n.endswith(".conf")]
-    truncated = len(conf_names) > MAX_BLS_FILES
-    entries = []
-    missing_targets = []
-    empty_targets = []
+    conf_names = [n for n in names or [] if n.endswith(".conf")]
+    result = {"present": names is not None, "entries": [], "missing_targets": [],
+              "empty_targets": [], "truncated": len(conf_names) > MAX_BLS_FILES,
+              "unresolved": []}
     for name in conf_names[:MAX_BLS_FILES]:
         rel = f"boot/loader/entries/{name}"
-        text = _safe_read_text(accessor, rel, max_bytes=MAX_BLS_BYTES)
-        if text is None:
+        text = _safe_read_text(accessor, rel, max_bytes=MAX_BLS_BYTES + 1)
+        if text is None or len(text.encode("utf-8")) > MAX_BLS_BYTES:
+            result["unresolved"].append(rel)
             continue
         item = {"file": rel, "linux": None, "initrd": [], "version": None}
+        uncertain = False
         for line in text.splitlines():
-            parts = line.strip().split()
-            if len(parts) < 2:
+            parts = _boot_args(line)
+            if not parts:
                 continue
-            if parts[0] == "version":
+            if parts[0] == "version" and len(parts) > 1:
                 item["version"] = parts[1]
-            elif parts[0] == "linux":
+            if parts[0] not in ("linux", "initrd"):
+                continue
+            if len(parts) < 2:
+                uncertain = True
+                continue
+            if parts[0] == "linux":
+                if item["linux"] is not None or len(parts) != 2:
+                    uncertain = True
                 item["linux"] = parts[1]
-                m = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", parts[1])
-                if m:
-                    fname = m.group(1)
-                    if fname not in boot_file_map:
-                        missing_targets.append({"file": rel, "kind": "kernel", "name": fname})
-                    elif boot_file_map[fname] == 0:
-                        empty_targets.append({"file": rel, "kind": "kernel", "name": fname})
-            elif parts[0] == "initrd":
-                item["initrd"].extend(parts[1:])
-                for arg in parts[1:]:
-                    m = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", arg)
-                    if m:
-                        fname = m.group(1)
-                        if fname not in boot_file_map:
-                            missing_targets.append({"file": rel, "kind": "initrd", "name": fname})
-                        elif boot_file_map[fname] == 0:
-                            empty_targets.append({"file": rel, "kind": "initrd", "name": fname})
-        entries.append(item)
-    return {
-        "present": True,
-        "entries": entries,
-        "missing_targets": missing_targets,
-        "empty_targets": empty_targets,
-        "truncated": truncated,
-    }
+                args = parts[1:2]
+                kind = "kernel"
+            else:
+                args = parts[1:]
+                item["initrd"].extend(args)
+                kind = "initrd"
+            for arg in args:
+                match = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]+)", arg)
+                if not match:
+                    uncertain = True
+                    continue
+                fname = match.group(1)
+                ref = {"file": rel, "kind": kind, "name": fname}
+                if fname not in boot_file_map:
+                    result["missing_targets"].append(ref)
+                elif boot_file_map[fname] == 0:
+                    result["empty_targets"].append(ref)
+                elif boot_file_map[fname] is None:
+                    uncertain = True
+        if uncertain or not item["linux"]:
+            result["unresolved"].append(rel)
+        result["entries"].append(item)
+    return result
 
 
 def _select_grub_candidates(distro_id):
@@ -635,6 +639,11 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         findings.append(f"GRUB L{item['line']} root 引用失配：{item['reference']}（预期 {item['expected']}）")
     if parsed["unresolved"]:
         gaps.append(f"GRUB 存在 {len(parsed['unresolved'])} 条动态或未核实引用，未将其判定为正常")
+    uses_bls = bool(grub_text and re.search(r"^\s*blscfg(?:\s|$)", grub_text, re.M))
+    if uses_bls and not bls_info["entries"]:
+        gaps.append("GRUB 调用了 blscfg，但未读取到 BLS 启动条目")
+    if bls_info["unresolved"]:
+        gaps.append(f"BLS 有 {len(bls_info['unresolved'])} 个条目不可读、超限或含未核实引用")
     if bls_info["truncated"]:
         gaps.append(f"BLS 条目数超过上限 {MAX_BLS_FILES}，仅核对前 {MAX_BLS_FILES} 项")
     if orphan_initramfs:
@@ -684,7 +693,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         "expected_variant": expected_variant,
         "config": grub_cfg,
         "default_grub_present": default_grub is not None,
-        "bls_enabled": bls_enabled,
+        "bls_enabled": bls_enabled or uses_bls,
         "entries": parsed["entries"],
         "unresolved": parsed["unresolved"],
         "bls": bls_info,

@@ -1,10 +1,10 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.1.0`
+> **项目名称**：SysTraveler（系统旅人） · `v3.1.1`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
-> **适用环境**：核心救援端运行于 `x86_64` openEuler 24.03 LTS SP3 等兼容 Linux 环境（Python 3.11+、`systemd`、`util-linux`、`e2fsprogs`）；断网无大模型即可完成确定性诊断与受控修复，联网或部署本地小模型后补充混合 RAG 与受限选路/追问。**当前不适配 Windows**（Linux 救援端仅只读识别 Windows 分区标识并拒绝离线修改）。
+> **适用环境**：核心救援端运行于 `x86_64` openEuler 24.03 LTS SP3 等兼容 Linux 环境（Python 3.11+、`systemd`、`util-linux`、`e2fsprogs`）；断网无大模型即可完成确定性诊断与受控修复，联网或部署本地小模型后补充混合 RAG 与受限选路/追问。Windows、macOS 和 ARM64 可用通用包进行基础自检和知识卡管理。Windows 和 macOS 目标修复尚未开放。
 >
 > **结果边界**：默认只读、证据按本机/离线/历史/模拟严格隔离；涉及历史实测的数据均明确标注对应版本边界（`v2.2.0` / `v2.2.1` / `v2.1.10` / `v2.1.11`）。
 >
@@ -56,6 +56,15 @@
 4. **厂商无关与离线可用**：任意 OpenAI 兼容端点均可独立接入语言/向量模型，密钥分字段 `0600` 隔离，本地推理强约束回环地址；完全断网无模型仍保留完整救援闭环。
 
 ## 快速开始
+
+从 [Portable checks](https://github.com/AIE34/SysTraveler/actions/workflows/portable.yml) 选择对应提交，下载 `SysTraveler-portable`，解压后按 `SHA256SUMS` 核对内部 ZIP，再解压内部 ZIP。需要 Python 3.11 或更高版本，包内不含 Python、QEMU 或磁盘工具。
+
+| 环境 | 查看能力 | 创建个人卡模板 |
+|---|---|---|
+| Windows | `py -3 -X utf8 syst capabilities` | `py -3 -X utf8 syst cards template my-card.json` |
+| Linux / macOS | `python3 -X utf8 syst capabilities` | `python3 -X utf8 syst cards template my-card.json` |
+
+### Linux 救援端
 
 在 `x86_64` openEuler 24.03 LTS SP3 上准备 Python 3.11+、`systemd`、`util-linux` 与 `e2fsprogs`；模拟启动另需 `qemu`/`qemu-img` 与 `setpriv`。首次部署见[安装说明](src/README.md)，终端执行 `syst`。
 

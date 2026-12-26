@@ -240,7 +240,8 @@ def build_readme(version: str, dist_zip_name: str) -> bytes:
 ================================================
 
 本目录为可复现构建产物，默认只读。
-当前不适配 Windows 救援与客户端（仅在 Linux 救援端只读识别 Windows 分区标识并拒绝修改）。
+需要 Python {PYTHON_MIN}+。自检与知识卡可在 Windows、macOS 和 Linux 使用。
+完整救援需另外准备 Linux 工具。当前不支持 Windows 和 macOS 目标修复。
 
 包含文件
 --------
@@ -251,7 +252,12 @@ def build_readme(version: str, dist_zip_name: str) -> bytes:
 
 常用命令
 --------
-Linux / 通用 Python 环境：
+Windows：
+  py -3 -I -X utf8 {APP_NAME} capabilities
+  py -3 -I -X utf8 {APP_NAME} cards template my-card.json
+Linux / macOS：
+  python3 -I -X utf8 {APP_NAME} capabilities
+  python3 -I -X utf8 {APP_NAME} cards template my-card.json
   python3 -I -X utf8 {APP_NAME} --version
   python3 -I -X utf8 {APP_NAME} --lang ascii --help
   python3 -I -X utf8 {APP_NAME} mount-plan

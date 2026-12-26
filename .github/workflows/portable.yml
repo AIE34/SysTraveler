@@ -9,7 +9,33 @@ permissions:
   contents: read
 
 jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.checksum.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python scripts/package_local.py --build --verify --output-dir portable
+      - id: checksum
+        working-directory: portable
+        run: |
+          sha256sum *.zip | tee SHA256SUMS
+          echo "digest=$(cut -d ' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SysTraveler-portable
+          path: |
+            portable/*.zip
+            portable/SHA256SUMS
+          if-no-files-found: error
+
   smoke:
+    needs: package
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +51,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: SysTraveler-portable
+          path: portable
       - name: Check CLI and read-only report
+        env:
+          EXPECTED_SHA256: ${{ needs.package.outputs.digest }}
         shell: python
         run: |
           import json
@@ -34,7 +66,21 @@ jobs:
           import sys
 
           print(platform.system(), platform.machine(), flush=True)
-          cli = [sys.executable, "src"]
+          import hashlib
+          import os
+          from pathlib import Path
+          import zipfile
+
+          archive, = Path("portable").glob("*.zip")
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == os.environ["EXPECTED_SHA256"]
+          folder = Path("portable/运行 样本")
+          with zipfile.ZipFile(archive) as bundle:
+              bundle.extract("syst", folder)
+          cli = [sys.executable, "-I", "-X", "utf8", str(folder / "syst")]
+          sample = str(folder / "卡片.json")
+          os.environ["XDG_CONFIG_HOME"] = str(folder.resolve() / "config")
+          subprocess.run(cli + ["cards", "template", sample], check=True)
+          subprocess.run(cli + ["cards", "import", sample, "--apply"], check=True)
           subprocess.run(cli + ["--version"], check=True)
           report = json.loads(subprocess.check_output(cli + ["capabilities", "--json"]))
           assert report["read_only"] and not report["authorized"]

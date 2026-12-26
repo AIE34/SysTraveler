@@ -251,6 +251,23 @@ def _boot_args(line):
     return args
 
 
+def _root_reference(args, root_info):
+    """只比较唯一、可核实的静态根标识。None 表示未提供，空字典表示无法核实。"""
+    refs = [arg[5:] for arg in args if arg.startswith("root=")]
+    if not refs:
+        return None
+    if len(refs) != 1 or "$" in refs[0]:
+        return {}
+    key, _, value = refs[0].partition("=")
+    if key not in ("UUID", "PARTUUID", "LABEL", "PARTLABEL") or not value:
+        return {}
+    expected = (root_info or {}).get(key.lower())
+    if not expected:
+        return {}
+    same = expected.lower() == value.lower() if key.endswith("UUID") else expected == value
+    return {"match": same, "reference": refs[0], "expected": f"{key}={expected}"}
+
+
 def _parse_grub_cfg(text, boot_file_map, root_info=None):
     """静态解析 grub.cfg 中的字面内核、initramfs 与 root= 引用（不解析动态脚本）。"""
     refs = []
@@ -297,20 +314,14 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
             elif fsize == 0:
                 empty_targets.append({"line": line_no, "kind": ref["kind"], "name": fname})
             if is_kernel:
-                root_arg = next((a[5:] for a in parts[2:] if a.startswith("root=")), "")
-                key, _, val = root_arg.partition("=")
-                exp = expected_root.get(key.lower()) if key else None
-                if root_arg and exp and val and "$" not in val:
-                    matched = (exp.lower() == val.lower() if key.endswith("UUID") else exp == val)
-                    ref["root_match"] = matched
-                    if not matched:
-                        root_mismatches.append({
-                            "line": line_no,
-                            "reference": root_arg,
-                            "expected": f"{key}={exp}",
-                        })
-                elif root_arg and ("$" in val or not exp):
-                    unresolved.append({"line": line_no, "reason": f"root 引用未核实：{root_arg[:80]}"})
+                root = _root_reference(parts[2:], expected_root)
+                if root == {}:
+                    unresolved.append({"line": line_no, "reason": "root 引用未核实或重复"})
+                elif root:
+                    ref["root_match"] = root["match"]
+                    if not root["match"]:
+                        root_mismatches.append({"line": line_no, "reference": root["reference"],
+                                                "expected": root["expected"]})
             refs.append(ref)
         if len(refs) + len(unresolved) >= MAX_GRUB_ENTRIES:
             unresolved.append({"line": line_no, "reason": f"解析达到上限（{MAX_GRUB_ENTRIES} 条）"})
@@ -324,12 +335,12 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
     }
 
 
-def _scan_bls_entries(accessor, boot_file_map):
+def _scan_bls_entries(accessor, boot_file_map, root_info=None):
     """只读检查 boot/loader/entries/*.conf（Fedora/RHEL/Rocky 常见 BLS 引导条目）。"""
     names = _safe_list_dir(accessor, "boot/loader/entries")
     conf_names = [n for n in names or [] if n.endswith(".conf")]
     result = {"present": names is not None, "entries": [], "missing_targets": [],
-              "empty_targets": [], "truncated": len(conf_names) > MAX_BLS_FILES,
+              "empty_targets": [], "root_mismatches": [], "truncated": len(conf_names) > MAX_BLS_FILES,
               "unresolved": []}
     for name in conf_names[:MAX_BLS_FILES]:
         rel = f"boot/loader/entries/{name}"
@@ -339,9 +350,13 @@ def _scan_bls_entries(accessor, boot_file_map):
             continue
         item = {"file": rel, "linux": None, "initrd": [], "version": None}
         uncertain = False
-        for line in text.splitlines():
+        options = []
+        for line_no, line in enumerate(text.splitlines(), 1):
             parts = _boot_args(line)
             if not parts:
+                continue
+            if parts[0] == "options":
+                options.append((line_no, parts[1:]))
                 continue
             if parts[0] == "version" and len(parts) > 1:
                 item["version"] = parts[1]
@@ -373,6 +388,20 @@ def _scan_bls_entries(accessor, boot_file_map):
                     result["empty_targets"].append(ref)
                 elif boot_file_map[fname] is None:
                     uncertain = True
+        if len(options) > 1:
+            uncertain = True
+        elif options:
+            number, args = options[0]
+            root = _root_reference(args, root_info)
+            if root == {} or any(arg.startswith("$") for arg in args):
+                uncertain = True
+            elif root:
+                item["root_match"] = root["match"]
+                if not root["match"]:
+                    result["root_mismatches"].append({
+                        "file": rel, "line": number, "reference": root["reference"],
+                        "expected": root["expected"],
+                    })
         if uncertain or not item["linux"]:
             result["unresolved"].append(rel)
         result["entries"].append(item)
@@ -411,7 +440,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
     ]
     if distro_id == "opensuse":
         prerequisites.append("若为 Btrfs 根文件系统，先确认默认根子卷与快照层级，避免在错误子卷上重建")
-    elif distro_id in ("fedora", "rhel", "rocky"):
+    elif distro_id in ("fedora", "rhel", "rocky", "almalinux", "centos"):
         prerequisites.append("若启用 BLS，先核对 /etc/kernel/cmdline 与 /boot/loader/entries/*.conf 一致性")
 
     suggestions = []
@@ -436,6 +465,8 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
                 cmd = "dracut --force /boot/initramfs-<内核版本>.img <内核版本>"
             elif initramfs_tool == "dracut" and distro_id == "arch":
                 cmd = "dracut --force /boot/initramfs-<预设>.img <内核版本>"
+        elif distro_id in ("almalinux", "centos"):
+            cmd = "核对目标 dracut 配置、内核版本和 BLS 引用，先在隔离副本验证"
         elif distro_id == "alpine":
             cmd = "人工核对 mkinitfs 配置、内核类型与独立 /boot 挂载情况"
         else:
@@ -447,7 +478,14 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             f"检测到缺少或为空的 initramfs 配对项：{', '.join(missing_keys) or '详见 empty_media'}",
         )
 
-    if pairing["missing_grub_targets"] or pairing["root_mismatches"] or (not grub_info.get("config") and distro_id != "alpine"):
+    if any("file" in ref for ref in pairing["root_mismatches"]):
+        add_suggestion(
+            "boot.review_bls_root", "人工核对 BLS 根分区引用",
+            "核对实际选择的启动项、根分区标识与 /etc/kernel/cmdline",
+            "条目可能属于另一套系统，确认归属前不改写配置",
+        )
+    if (pairing["missing_grub_targets"] or any("file" not in ref for ref in pairing["root_mismatches"])
+            or (not grub_info.get("config") and distro_id != "alpine")):
         cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
         add_suggestion(
             "boot.regenerate_grub",
@@ -625,7 +663,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
     bls_enabled = bool(
         default_grub and re.search(r"^\s*GRUB_ENABLE_BLSCFG\s*=\s*['\"]?true['\"]?", default_grub, re.M | re.I)
     )
-    bls_info = _scan_bls_entries(accessor, boot_file_map)
+    bls_info = _scan_bls_entries(accessor, boot_file_map, root_info)
 
     if grub_text is not None:
         parsed = _parse_grub_cfg(grub_text, boot_file_map, root_info=root_info)
@@ -654,6 +692,8 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
             empty_media.append({"kind": item["kind"], "name": item["name"], "key": item["name"]})
     for item in parsed["root_mismatches"]:
         findings.append(f"GRUB L{item['line']} root 引用失配：{item['reference']}（预期 {item['expected']}）")
+    for item in bls_info["root_mismatches"]:
+        findings.append(f"BLS {item['file']!r} L{item['line']} root 引用失配：{item['reference']!r}")
     if parsed["unresolved"]:
         gaps.append(f"GRUB 存在 {len(parsed['unresolved'])} 条动态或未核实引用，未将其判定为正常")
     uses_bls = bool(grub_text and re.search(r"^\s*blscfg(?:\s|$)", grub_text, re.M))
@@ -679,7 +719,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         "empty_media": empty_media,
         "orphan_initramfs": orphan_initramfs,
         "missing_grub_targets": missing_grub_targets,
-        "root_mismatches": parsed["root_mismatches"],
+        "root_mismatches": parsed["root_mismatches"] + bls_info["root_mismatches"],
         "missing_modules": missing_modules,
     }
 
@@ -687,7 +727,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         missing_initramfs
         or empty_media
         or missing_grub_targets
-        or parsed["root_mismatches"]
+        or pairing["root_mismatches"]
         or missing_modules
     )
     if has_risk:

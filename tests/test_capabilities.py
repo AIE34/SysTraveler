@@ -697,6 +697,39 @@ class CapabilitiesCliTests(unittest.TestCase):
         for key in ("target.locate", "target.read_offline", "target.diagnose_offline"):
             self.assertFalse(by_id[key]["allowed"])
 
+    def test_boot_file_directories_are_not_linux_targets(self):
+        for system, markers in (
+                ("windows", ("WINDOWS/system32/NTOSKRNL.EXE", "WINDOWS/system32/WinLoad.EFI")),
+                ("macos", ("System/Library/CoreServices/SystemVersion.plist", "sbin/launchd"))):
+            with self.subTest(system=system), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for relative in markers:
+                    path = root / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"sample")
+                context = dict(target_path=str(root), devices=[], host_info={}, host_tools={},
+                               distro="ubuntu", rescue_root=tmp)
+                report = capabilities.inspect_capabilities(**context)
+                target = report["discovery"]["target"]
+                self.assertTrue(target["protected"])
+                self.assertEqual(target["os"]["id"], system)
+                self.assertEqual(report["boot_files"]["system"], system)
+                self.assertEqual(report["platform"]["source"], "none")
+                self.assertEqual(report["platform"]["distro_id"], system)
+                self.assertFalse(report["authorized"])
+                brief = capabilities.format_brief(report, explicit=True)
+                self.assertIn("syst boot-files", brief)
+                self.assertNotIn("qemu", brief)
+                self.assertNotIn("OVMF", brief)
+                for item in report["capabilities"]:
+                    if item["id"].startswith(("repair.", "simulation.", "target.read", "target.boot")):
+                        self.assertFalse(item["allowed"], item["id"])
+                (root / "etc").mkdir()
+                (root / "etc/os-release").write_text("ID=debian\nNAME=Debian\n")
+                mixed = capabilities.inspect_capabilities(**context)
+                self.assertIsNone(mixed["discovery"]["target"])
+                self.assertIn("多种系统", mixed["discovery"]["target_error"])
+
     def test_brief_wrap_preserves_paths_and_double_width_characters(self):
         line = "目标  /mnt/测试系统/长目录/target"
         wrapped = capabilities.wrap_brief(line, 12)
@@ -727,11 +760,14 @@ class CapabilitiesCliTests(unittest.TestCase):
         self.assertIn("自动候选  /tmp/test?other", text)
         self.assertIn("未授权写入", text)
         self.assertNotIn("自动候选", capabilities.format_brief(report, explicit=True))
-        buf = io.StringIO()
-        with patch("sys.stdout", buf), patch.object(capabilities, "_collect_devices", return_value=([], None)):
-            self.assertEqual(capabilities.main(["--brief", "--target", "/dev/missing"]), 0)
-        self.assertIn("定位失败", buf.getvalue())
-        self.assertNotIn("能力清单", buf.getvalue())
+        for mode, expected in (("zh", "定位失败"), ("en", "Not found or not allowed"),
+                               ("ascii", "Not found or not allowed")):
+            with (self.subTest(mode=mode), patch("i18n.get_mode", return_value=mode),
+                  patch.dict(os.environ, COLUMNS="80"), patch("sys.stdout", new_callable=io.StringIO) as buf,
+                  patch.object(capabilities, "_collect_devices", return_value=([], None))):
+                self.assertEqual(capabilities.main(["--brief", "--target", "/dev/missing"]), 0)
+                self.assertIn(expected, buf.getvalue())
+                self.assertNotIn("能力清单", buf.getvalue())
 
     def test_main_cli_rejects_unlisted_dev_target(self):
         json_buf = io.StringIO()

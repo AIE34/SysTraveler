@@ -12,7 +12,7 @@
 | 查看主机和目标 | `syst capabilities --brief` | 自动候选仅供参考。块设备枚举失败或超时时，用 `--target` 指定已挂载目录，清单外设备仍被拒绝 |
 | 查看 Linux 引导证据 | `syst capabilities --target /mnt/linux --json` | `unknown` 表示证据不足，`clear` 只说明静态核对通过 |
 | 查看 Windows 启动文件 | `syst boot-files /mnt/windows --efi /mnt/esp` | EFI 目录可省略。只检查文件大小，不修改 BCD |
-| 查看 macOS 目录 | `syst boot-files /Volumes/System --json` | 只核对系统标识、内核和 launchd，不自动挂载 APFS |
+| 查看 macOS 目录 | `syst boot-files /Volumes/System --json` | 只核对系统标识、内核和 launchd，不自动挂载 APFS。自检报告的 boot_files 字段也可查看这些线索 |
 | 检查 AI 配置 | `syst settings --status --json` | 分开报告向量与对话密钥是否存在，不联网验证，也不输出密钥 |
 
 缺少依赖时，先看主机架构。现有隔离启动需要 x86_64 Linux。检查 QEMU、qemu-img 和 setpriv 时，请在救援机上核对工具，UEFI 还需 OVMF_CODE 和 OVMF_VARS 模板。缺少虚拟机工具时仍可检查已挂载的目录。自检不会自动安装软件。

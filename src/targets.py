@@ -34,6 +34,10 @@ def identify(root):
                 regular(root, prefix + "/" + item) for item in (
                     "winload.efi", "winload.exe", "config/SYSTEM", "Config/SYSTEM", "config/system")):
             return WIN.copy()
+    return _linux_identity(root)
+
+
+def _linux_identity(root):
     for marker in MARKERS:
         try:
             if regular(root, marker):
@@ -81,8 +85,9 @@ def vm_info(path):
     return name
 
 
-def path_row(value, devices):
+def path_row(value, devices, *, boot_files=False):
     """为手选路径构造候选项。识别出镜像格式不代表已核实内部系统。"""
+    inventory = None
     path = Path(value).expanduser().absolute()
     if path.is_symlink():
         raise ValueError("请指定真实路径，不使用链接")
@@ -92,9 +97,25 @@ def path_row(value, devices):
         kind = "root"
         if os.name != "nt" and path.samefile("/"):
             raise ValueError("当前救援根目录受保护")
-        system = identify(path)
+        if boot_files:
+            # 只为能力自检提供附加证据，不改变设备选择、修复或挂载的准入规则。
+            from boot_inventory import inspect_root
+            inventory = inspect_root(path)
+            system = _linux_identity(path)
+            if inventory["system"] == "ambiguous" or (system and inventory["candidates"]):
+                raise ValueError("目录中有多种系统标识，请先核对卷归属")
+            if inventory["system"] == "windows":
+                system = WIN.copy()
+            elif inventory["system"] == "macos":
+                system = {"id": "macos", "name": "macOS", "version": ""}
+            elif inventory["candidates"]:
+                raise ValueError("启动文件证据不足，请运行 syst boot-files 核对目录")
+            else:
+                inventory = None
+        else:
+            system = identify(path)
         if not system:
-            raise ValueError("目录没有可确认的 Windows 或 Linux 系统标识")
+            raise ValueError("目录没有可确认的系统标识")
         name = system["name"]
         status = "系统目录候选"
     elif stat.S_ISREG(meta.st_mode):
@@ -116,7 +137,10 @@ def path_row(value, devices):
                             and str(path) in d["mounts"] for d in devices)
     if protected:
         status = "保护 · 当前运行系统"
-    return {"path": str(path), "type": kind, "name": name, "os": system, "status": status,
+    elif inventory:
+        protected = True
+        status = "保护 · 仅核对启动文件"
+    return {**({"boot_files": inventory} if inventory else {}), "path": str(path), "type": kind, "name": name, "os": system, "status": status,
             "protected": protected, "selectable": not protected, "size": meta.st_size if kind != "root" else 0,
             "identity": [meta.st_dev, meta.st_ino, meta.st_mtime_ns, meta.st_size]}
 

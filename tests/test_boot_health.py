@@ -225,6 +225,25 @@ class BootHealthTests(unittest.TestCase):
         self.assertEqual(len(limited["entries"]), bh.MAX_GRUB_ENTRIES)
         self.assertTrue(limited["unresolved"])
 
+    def test_bls_missing_dynamic_empty_and_multiple_initrd(self):
+        sample = EIGHT_DISTRO_BOOT_SAMPLES["fedora"]
+        entry = "boot/loader/entries/fedora.conf"
+        valid = sample["files"][entry]
+
+        def inspect(text):
+            files = {"boot/grub2/grub.cfg": "insmod blscfg\nblscfg\n"}
+            if text is not None:
+                files[entry] = text
+            sizes = {**sample["sizes"], "boot/microcode.img": 200, "boot/empty.img": 0}
+            acc = pm.make_memory_accessor(sample["entries"], files=files, sizes=sizes)
+            return bh.diagnose_boot_health(acc, {"id": "fedora"})
+
+        for text in (None, "", "linux $kernel", valid + "initrd $extra", valid + "#" * bh.MAX_BLS_BYTES):
+            self.assertEqual(inspect(text)["status"], "unknown")
+        self.assertEqual(inspect(valid + "initrd /microcode.img\n")["status"], "clear")
+        for name in ("empty.img", "missing.img"):
+            self.assertEqual(inspect(valid + "initrd /" + name)["status"], "risk")
+
     def test_missing_evidence_reports_unknown_not_clear(self):
         # 1. 无访问器
         none_res = bh.diagnose_boot_health(None, {"id": "ubuntu"})

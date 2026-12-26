@@ -9,6 +9,10 @@ import subprocess
 from pathlib import Path
 
 
+# 只读目标与主机保持同样的优先级。各访问器独立拒绝链接，不拼接两份文件。
+RELEASE_MARKERS = ("etc/os-release", "usr/lib/os-release")
+
+
 def read(path):
     try:
         return Path(path).read_text(errors="replace").strip()

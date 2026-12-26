@@ -9,6 +9,7 @@
 - 直接单文件修复仅允许唯一可复核的普通单盘 ext4、XFS、Btrfs 或单盘线性已激活 LV，
   多根子卷、多设备 Btrfs、脏日志、状态未知或复杂/未激活 LVM 一律拒绝写入。
 """
+import errno
 import json
 import os
 import re
@@ -19,13 +20,12 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from host import release
+from host import RELEASE_MARKERS as MARKERS, release
 
 EXT_FS = {"ext2", "ext3", "ext4"}
 LINUX_FS = EXT_FS | {"xfs", "btrfs"}
 DIRECT_FS = {"ext4", "xfs", "btrfs"}
 LVM_PV_FS = "LVM2_member"
-MARKERS = ("usr/lib/os-release", "etc/os-release")
 COMMON_SUBVOLS = ("@", "root")
 # 常见非根子卷或快照目录名，避免将子卷本身误判为多个根系统。
 IGNORED_SUBVOLS = {
@@ -365,7 +365,13 @@ def read_regular_file(root_path, rel_path, *, max_bytes=65536, log_tail=False, e
 
 def _read_os_release(root_dir):
     for marker in MARKERS:
-        text = read_regular_file(root_dir, marker)
+        try:
+            text = read_regular_file(root_dir, marker)
+        except OSError as exc:
+            # 常见的 /etc/os-release 是链接。直接核对另一固定路径，不跟随它。
+            if exc.errno == errno.ELOOP:
+                continue
+            raise
         if text:
             info = release(text)
             if info:

@@ -60,7 +60,7 @@ def hostname(value, read):
 
 def archive(text, pos, read):
     """核对软件源和发行版线索，不能确认适用的仓库时不猜测替换地址。"""
-    release = read("usr/lib/os-release") or read("etc/os-release") or ""
+    release = read("etc/os-release") or read("usr/lib/os-release") or ""
     values = dict(re.findall(r'^(ID|VERSION_CODENAME)=["\x27]?([a-z0-9]+)["\x27]?[ \t]*$', release, re.M))
     code = values.get("VERSION_CODENAME")
     if values.get("ID") != "ubuntu" or code not in ("noble", "jammy"):

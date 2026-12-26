@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.1.3"
+VERSION = "3.1.4"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1411,6 +1411,9 @@ def _dispatch(argv):
     if argv == ["_joint"]:
         from agent import worker
         return worker()
+    if argv in (["settings", "--status"], ["settings", "--status", "--json"]):
+        from preferences import show_status
+        return show_status("--json" in argv)
     if argv == ["settings"]:
         from preferences import configure
         return configure(select_item)

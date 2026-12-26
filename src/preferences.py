@@ -187,6 +187,42 @@ def configured_mode(cfg=None):
     return "cloud" if merged.get("ai_deploy") == "cloud" else "local"
 
 
+def ai_status(cfg=None):
+    """只报告配置是否存在，不能据此判断网络、配额或凭据有效性。"""
+    cfg = load() if cfg is None else cfg
+    return {
+        "schema": "syst.ai_status/1",
+        "valid_config": not cfg.get("invalid", False),
+        "router": configured_mode(cfg),
+        "retrieval": cfg["mode"],
+        "local_embedding_configured": bool(cfg["local_embed_url"]),
+        "cloud_embedding": {"provider": "custom" if cfg["url"] else "bailian",
+                            "key_present": bool(key_for(cfg).strip())},
+        "cloud_llm": {"provider": "custom" if cfg["llm_url"] else "bailian",
+                      "key_present": bool(llm_key_for(cfg).strip())},
+        "connection_tested": False,
+    }
+
+
+def show_status(as_json=False):
+    report = ai_status()
+    if as_json:
+        print(json.dumps(report, ensure_ascii=True, indent=2))
+        return 0
+    print("AI 配置自检 · 未联网，未验证密钥或服务可用性")
+    if not report["valid_config"]:
+        print("配置无效或权限异常，已回退到安全默认设置。")
+    modes = {"rules": "仅规则", "local": "本地", "cloud": "云端", "off": "关闭", "online": "联网"}
+    print("模型选路  " + modes[report["router"]])
+    print("自动检索  " + modes[report["retrieval"]])
+    print("本地向量  " + ("已配置" if report["local_embedding_configured"] else "未配置，可用离线全文检索"))
+    for name, label in (("cloud_embedding", "云端向量"), ("cloud_llm", "云端对话")):
+        service = report[name]
+        provider = "百炼" if service["provider"] == "bailian" else "指定接口"
+        print(label, provider, "已配置密钥" if service["key_present"] else "未配置密钥")
+    return 0
+
+
 def provider_label(url, presets):
     """根据预设列表映射提供商显示名；自定义地址仅展示主机名以隐藏路径细节。"""
     if not url:

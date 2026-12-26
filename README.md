@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.1.3`
+> **项目名称**：SysTraveler（系统旅人） · `v3.1.4`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -56,6 +56,8 @@
 4. **厂商无关与离线可用**：任意 OpenAI 兼容端点均可独立接入语言/向量模型，密钥分字段 `0600` 隔离，本地推理强约束回环地址；完全断网无模型仍保留完整救援闭环。
 
 ## 快速开始
+
+运行 `syst settings --status` 查看检索模式、模型选路和密钥配置，追加 `--json` 可供脚本读取。百炼默认接口可读取 `DASHSCOPE_API_KEY`。自定义接口需单独配置密钥。检测到密钥并不会自动启用联网功能。
 
 先运行 `syst capabilities --brief` 查看主机和目标。自动候选只供参考，使用 `--target` 明确指定目标。去掉 `--brief` 查看完整证据。
 

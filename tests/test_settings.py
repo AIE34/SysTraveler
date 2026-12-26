@@ -27,6 +27,29 @@ class SettingsTests(unittest.TestCase):
         self.report = new_report("offline", "private", "private")
         apply_skills("UUID=private /boot ext4 defaults", [dict(path="private", uuid="x")], self.report)
 
+    @patch.dict(os.environ, {"DASHSCOPE_API_KEY": "private-env"})
+    def test_ai_status_endpoint_isolation(self):
+        status = prefs.ai_status()
+        self.assertEqual(status["router"], "rules")
+        self.assertTrue(status["cloud_embedding"]["key_present"])
+        self.assertTrue(status["cloud_llm"]["key_present"])
+        self.assertFalse(status["connection_tested"])
+        self.assertNotIn("private-env", json.dumps(status))
+        for field, name in (("url", "cloud_embedding"), ("llm_url", "cloud_llm")):
+            cfg = dict(prefs.DEFAULT, **{field: "https://private.example/path"})
+            status = prefs.ai_status(cfg)
+            self.assertFalse(status[name]["key_present"])
+            self.assertNotIn("private", json.dumps(status))
+
+    @patch.dict(os.environ, {"DASHSCOPE_API_KEY": ""})
+    def test_ai_status_no_key_and_bad_config(self):
+        self.assertFalse(prefs.ai_status()["cloud_llm"]["key_present"])
+        self.path.write_text("{", encoding="utf8")
+        status = prefs.ai_status()
+        self.assertFalse(status["valid_config"])
+        self.assertEqual(status["retrieval"], "off")
+        self.assertFalse(status["connection_tested"])
+
     def test_private_and_invalid(self):
         self.assertEqual(prefs.load()["mode"], "local")
         prefs.save(self.cfg)

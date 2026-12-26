@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 01 | 跨平台运行基线 | Windows、macOS、Linux x64 和 ARM64 在 CI 跑版本、自检和离线卡片路由，标出受限能力 | 已修正 ARM 等主机的启动能力误报，Windows x64 本地自检与卡片测试 25 项通过，已接入 Linux x64/ARM64、Windows x64、macOS CI，运行结果见 [Actions](https://github.com/AIE34/SysTraveler/actions/workflows/portable.yml) |
 | 02 | 通用发行包 | 纯 Python 包与架构相关工具分离，验证各平台启动、中文路径、缺依赖提示及校验和 | v3.2.0 增加通用包及 SHA-256，CI 共用同一份产物，缺依赖提示待完善 |
-| 03 | Linux 目标诊断 | 按 Debian/Ubuntu、Fedora/RHEL/Rocky/openEuler、Arch、openSUSE 分组验证包管理、网络、引导，补 Alpine 和其他发行版样本 | 已隔离 --rescue-root 样本与实际主机的发行版信息，防止漏检包管理器 |
+| 03 | Linux 目标诊断 | 按 Debian/Ubuntu、Fedora/RHEL/Rocky/openEuler、Arch、openSUSE 分组验证包管理、网络、引导，补 Alpine 和其他发行版样本 | 已隔离 --rescue-root 样本与实际主机的发行版信息，防止漏检包管理器。v3.2.1 修复指定无效目标时的候选串用 |
 | 04 | Linux 修复与 ARM 启动 | 先做 fstab、EFI、initramfs，按架构和发行版在独立副本验证备份、回滚、重启，ARM64 单独验收固件 | 待做 |
 | 05 | Windows 目标 | 先对离线目录识别系统与引导文件，再用可还原镜像验证 BCD 等单项修复，锁定卷保持只读 | 待做 |
 | 06 | macOS 目标 | 验证 APFS 卷组、系统版本和启动证据，按 Intel 与 Apple Silicon 区分可修范围，受保护卷提示原生恢复路径 | 待做 |

@@ -188,7 +188,7 @@ def _build_capabilities(
     """汇总全部能力条目，动态展示前提与未验证范围，绝不报告授权。"""
     is_linux = sys.platform == "linux"
     row = target_row or {}
-    os_info = (target_row or {}).get("os") or host_info.get("os") or {}
+    os_info = (target_row or {}).get("os") or ({} if target_error else host_info.get("os")) or {}
     is_block = "device" in row
     is_root_dir = bool(row and not is_block and row.get("type") == "root")
     is_protected = bool(row.get("protected", True)) if row else True
@@ -247,7 +247,7 @@ def _build_capabilities(
         })
 
     # 1. 目标定位（覆盖 Linux ext/XFS/Btrfs/LVM、vfat、Windows NTFS 与目录/VM 样本）
-    locate_ok = bool(target_row) or (is_linux and not devices_gap)
+    locate_ok = not target_error and (bool(target_row) or (is_linux and not devices_gap))
     locate_unverified = ["VM 镜像文件仅识别头签名，内部系统未验证"]
     if is_windows:
         if is_block and not is_mounted and not host_tools.get("ntfsls"):
@@ -770,7 +770,7 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
     code_caps = _detect_code_capabilities()
     device_rows, devices_gap = _collect_devices(devices)
     explicit_target, target_error = _inspect_target(target_path, device_rows)
-    selected_target = _select_primary_candidate(explicit_target, device_rows)
+    selected_target = None if target_error else _select_primary_candidate(explicit_target, device_rows)
 
     # 救援宿主机访问器：仅代表救援系统（--rescue-root 或 Linux /）。
     rescue_accessor = accessor if accessor is not None else _default_rescue_accessor(rescue_root)
@@ -783,7 +783,7 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
         and selected_target.get("type") == "root"
         and (selected_target.get("os") or {}).get("id") != "windows"
     )
-    resolved_target_accessor = target_accessor
+    resolved_target_accessor = None if target_error else target_accessor
     if resolved_target_accessor is None and is_target_dir and selected_target.get("path"):
         resolved_target_accessor = make_dir_accessor(selected_target["path"])
 
@@ -831,7 +831,7 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
     )
 
     dispatch = dispatch_profile(
-        target_os or host_os,
+        target_os or (None if target_error else host_os),
         platform_report,
         code_capabilities=code_caps,
     )

@@ -1,4 +1,4 @@
-"""3.0.0 本地开发版入口、目标联动与真实 zipapp 打包验收测试。
+"""本地开发版入口、目标联动与真实 zipapp 打包验收测试。
 
 全部测试仅在独立临时目录和内存模拟数据中运行，严禁访问真实块设备或网络。
 """
@@ -110,7 +110,7 @@ class TestDeliveryZipapp(unittest.TestCase):
     def test_version_and_help_entries(self):
         ver = _run_pyz(self.archive, "--version")
         self.assertEqual(ver.returncode, 0, ver.stderr)
-        self.assertIn("SysTraveler 3.0.0", ver.stdout)
+        self.assertIn(f"SysTraveler {cli.VERSION}", ver.stdout)
 
         help_proc = _run_pyz(self.archive, "--lang", "ascii", "--help")
         self.assertEqual(help_proc.returncode, 0, help_proc.stderr)

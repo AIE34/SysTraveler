@@ -5,7 +5,7 @@
 1. 仅收录 src/ 下项目常规 .py 源码，拒绝符号链接、重解析点与特殊文件。
 2. 生成固定时间戳的 zipapp（含 Linux shebang）、清单 manifest.json、
    说明文件 README-LOCAL.txt 以及便于分发的固定时间戳 zip 包。
-3. --build 必须新建独立的 dist/3.0.0-local（或带 --suffix 的新子目录），
+3. --build 必须新建独立的 dist/<version>-local（或带 --suffix 的新子目录），
    绝不写入旧 dist/syst、不覆盖已有目录、不接触真实磁盘、不输出个人资料。
 4. --verify 先验证清单、zipapp 整包字节与本地源码重建完全一致且无额外项、
    以及分发 zip 一致性；仅在整包可信校验通过后，
@@ -32,7 +32,6 @@ import zipfile
 
 SCHEMA = "syst.local_package/1"
 PRODUCT_NAME = "SysTraveler"
-DEFAULT_VERSION = "3.0.0"
 CHANNEL = "local"
 SHEBANG = "#!/usr/bin/env python3"
 PYTHON_MIN = "3.11"
@@ -342,7 +341,7 @@ def resolve_build_dir(
     if target == old_syst or old_syst in target.parents:
         raise PackageError(
             "拒绝写入旧产物路径 dist/syst。"
-            "请使用默认 dist/3.0.0-local 或通过 --suffix 指定新的独立子目录。"
+            "请使用默认 dist/<version>-local 或通过 --suffix 指定新的独立子目录。"
         )
     if target.exists():
         raise PackageError(

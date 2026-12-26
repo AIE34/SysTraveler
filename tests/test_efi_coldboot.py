@@ -469,7 +469,7 @@ class TestEfiColdboot(unittest.TestCase):
             (iso_space / "efi" / "boot" / "bootx64.efi").write_bytes(b"SHIM2")
             (iso_space / "casper").mkdir(parents=True)
             (iso_space / "casper" / "vmlinuz").write_bytes(b"K2")
-            escaped_path = str(iso_space).replace(" ", r"\040")
+            escaped_path = iso_space.as_posix().replace(" ", r"\040")
             mounts_file.write_text(
                 f"/dev/sr0 {escaped_path} iso9660 ro,relatime 0 0\n",
                 encoding="utf-8",

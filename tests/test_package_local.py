@@ -40,7 +40,7 @@ class PackageLocalTest(unittest.TestCase):
                 package_local.APP_NAME,
                 package_local.README_NAME,
                 package_local.MANIFEST_NAME,
-                "SysTraveler-3.0.0-local.zip",
+                f"SysTraveler-{package_local.parse_version(REPO_ROOT / 'src')}-local.zip",
             ):
                 self.assertTrue((out_a / name).is_file(), f"缺少产物 {name}")
                 self.assertEqual(

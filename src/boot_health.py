@@ -151,7 +151,9 @@ def _classify_boot_files(accessor, boot_entries):
             size = _safe_file_size(accessor, rel)
             m_ver = VERSIONED_KERNEL_RE.fullmatch(name)
             m_arch = None if m_ver else ARCH_PRESET_KERNEL_RE.fullmatch(name)
-            if m_ver:
+            if m_ver and m_ver.group(1).startswith("0-rescue-"):
+                key, kind = m_ver.group(1), "rescue"
+            elif m_ver:
                 key, kind = m_ver.group(1), "versioned"
             elif m_arch:
                 key, kind = m_arch.group(1), "preset"
@@ -172,7 +174,7 @@ def _classify_boot_files(accessor, boot_entries):
             initramfs.append({
                 "name": name,
                 "path": rel,
-                "key": "0-rescue",
+                "key": name.removeprefix("initramfs-").removesuffix(".img"),
                 "naming": "rescue",
                 "fallback": False,
                 "bytes": _safe_file_size(accessor, rel),
@@ -524,6 +526,8 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         kernels, initramfs = _classify_boot_files(accessor, boot_entries)
         if not kernels:
             gaps.append("目标 boot/ 目录内未发现 vmlinuz-* 内核文件")
+        elif all(k["naming"] == "rescue" for k in kernels):
+            gaps.append("仅发现救援内核，无法核对常规内核与启动镜像")
         if not initramfs:
             gaps.append("目标 boot/ 目录内未发现已知 initramfs/initrd 镜像")
 
@@ -538,7 +542,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
     missing_modules = []
 
     for k in kernels:
-        matches = [img for img in initramfs if img["key"] == k["key"] and img["naming"] != "rescue"]
+        matches = [img for img in initramfs if img["key"] == k["key"] and img["naming"] == k["naming"]]
         k["matched_initramfs"] = [img["name"] for img in matches]
         if k["bytes"] == 0:
             empty_media.append({"kind": "kernel", "name": k["name"], "key": k["key"]})

@@ -22,6 +22,16 @@ EFI = {
 }
 
 
+DETAILS = {
+    "loader": ("winload_efi", "winload_exe"),
+    "kernel": ("kernel_file", "kernel_collection"),
+}
+
+
+def _state(size):
+    return "unconfirmed" if size is None else "empty" if size == 0 else "present"
+
+
 def inspect_files(root, spec, *, ignore_case=False):
     access = make_dir_accessor(root)
     listing = lru_cache(maxsize=32)(access["list_dir"])
@@ -46,8 +56,11 @@ def inspect_files(root, spec, *, ignore_case=False):
     result = {}
     for key, paths in spec.items():
         sizes = [size(p) for p in paths]
-        result[key] = ("present" if any(s for s in sizes) else
-                       "empty" if 0 in sizes else "unconfirmed")
+        result[key] = _state(max((n for n in sizes if n is not None), default=None))
+        # config/SYSTEM 等大小写别名表示同一个文件，不能拆成独立证据。
+        if len(paths) > 1 and key in DETAILS:
+            for label, value in zip(DETAILS[key], sizes, strict=True):
+                result[label] = _state(value)
     return result
 
 
@@ -96,6 +109,8 @@ def main(argv):
     for name, rows in groups.items():
         print(names.get(name, name))
         for key, state in rows.items():
+            if key in DETAILS and all(part in rows for part in DETAILS[key]):
+                continue
             print("  ", key, labels[state])
     print("只读检查文件大小。未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
     return 0

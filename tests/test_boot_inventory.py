@@ -50,6 +50,27 @@ class BootInventory(unittest.TestCase):
         self.put("windows/system32/winload.efi")
         self.assertEqual(boot.inspect_root(self.root)["system"], "unknown")
 
+    def test_alternative_file_does_not_hide_empty_sibling(self):
+        self.put(boot.WINDOWS["kernel"][0])
+        self.put(boot.WINDOWS["loader"][0], b"")
+        self.put(boot.WINDOWS["loader"][1])
+        self.put(boot.MACOS["version_plist"][0])
+        self.put(boot.MACOS["kernel"][0])
+        self.put(boot.MACOS["kernel"][1], b"")
+        candidates = boot.inspect_root(self.root)["candidates"]
+        win, mac = candidates["windows"], candidates["macos"]
+        self.assertEqual(win["loader"], "present")
+        self.assertEqual(win["winload_efi"], "empty")
+        self.assertEqual(win["winload_exe"], "present")
+        self.assertNotIn("kernel_collection", win)
+        self.assertEqual(mac["kernel"], "present")
+        self.assertEqual(mac["kernel_file"], "present")
+        self.assertEqual(mac["kernel_collection"], "empty")
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            boot.main([str(self.root)])
+        self.assertIn("winload_efi 空文件", out.getvalue())
+        self.assertIn("kernel_collection 空文件", out.getvalue())
+
     def test_macos_and_mixed_markers(self):
         self.put(boot.MACOS["version_plist"][0])
         self.assertEqual(boot.inspect_root(self.root)["system"], "unknown")

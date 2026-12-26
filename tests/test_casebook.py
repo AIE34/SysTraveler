@@ -88,6 +88,15 @@ class Cases(unittest.TestCase):
         self.assertFalse(ids(system="windows"))
         self.assertFalse(ids(mode="other"))
 
+    def test_non_linux_aliases_exclude_linux_cards_and_plans(self):
+        with patch("library.changes", return_value={}):
+            for name in ("macOS", " Darwin ", "osx", "win32", "win64", "windows"):
+                with self.subTest(name=name):
+                    self.assertNotIn("disk.mount_opts", ids(system=name, browse=True))
+                    self.assertFalse(search("dpkg was interrupted", system=name)["options"])
+                    with self.assertRaises(ValueError):
+                        lookup("disk.changed", system=name)
+
     def test_platform(self):
         ctx = release("ID=ubuntu\nVERSION_ID=24.04\nNAME=Ubuntu\nARCHITECTURE=arm64")
         result = ids(system=ctx["id"], version=ctx["version"], arch=ctx["arch"], mode="offline")

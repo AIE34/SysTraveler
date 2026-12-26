@@ -38,6 +38,11 @@ def parse(raw):
             raise ValueError("卡片字段缺失或包含不支持的字段，请对照模板")
         if any(row.get(k) is not None and not isinstance(row[k], str) for k in OPTIONS):
             raise ValueError("可选字段只能填写文本或 null")
+        for field in ("arch", "system", "version"):
+            if row.get(field):
+                row[field] = row[field].strip().lower()
+                if not row[field]:
+                    raise ValueError("平台字段不能只填空格，请用空字符串表示不限")
         library.validate(key, row)
         if row.get("arch"):
             row["arch"] = library.ARCHES.get(row["arch"], row["arch"])
@@ -62,7 +67,14 @@ def import_file(path, apply):
         raise ValueError(f"已有 {len(conflicts)} 个相同编号，整批取消。首个冲突 {min(conflicts)}")
     if not apply:
         for key, row in cards.items():
-            print(key, row["title"], row.get("code") or "仅手动检索")
+            print(row["title"], "·", key)
+            scope = [f"{label} {row[field]}" for field, label in (
+                ("mode", "场景"), ("system", "系统"), ("version", "版本"), ("arch", "架构")
+            ) if row.get(field)]
+            print("  适用范围  " + (" / ".join(scope) or "不限"))
+            print("  关联证据  " + (row.get("code") or "仅手动检索"))
+            for field, label in zip(library.FIELDS[1:], library.LABELS[1:]):
+                print(f"  {label}  {row[field]}")
         print(f"预览 {len(cards)} 张，未写入。确认后加 --apply。")
         return
     if cards:
@@ -98,7 +110,10 @@ def main(argv):
             print(f"已写出 {len(cards)} 张个人卡")
         return 0
     except FileExistsError:
-        print("文件已存在，请换用新文件名", file=sys.stderr)
+        if args.action == "import":
+            print("知识库配置目录与已有文件重名，请检查 XDG_CONFIG_HOME 或 APPDATA", file=sys.stderr)
+        else:
+            print("文件已存在，请换用新文件名", file=sys.stderr)
     except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:
         print("知识卡操作失败", str(exc), file=sys.stderr)
     return 1

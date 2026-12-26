@@ -1,6 +1,21 @@
-# syst 使用手册 · v3.0.0
+# syst 使用手册 · v3.2.7
 
 [环境与运行方式](#系统设置) · [新增工具入口](#30-新增入口) · [选择系统](#选择系统) · [状态评估](#状态评估) · [专项诊断](#专项诊断) · [模拟启动](#模拟启动) · [修复](#独立副本修复) · [迁移与重装](#数据迁移与系统重装) · [空盘安装](#空盘安装)
+
+## 通用包与离线检查
+
+从 [Actions](https://github.com/AIE34/SysTraveler/actions/workflows/portable.yml) 选择对应提交，下载 `SysTraveler-portable`，核对内部 ZIP 的 SHA-256 后解压。需要 Python 3.11 或以上。以下示例以已安装的 `syst` 为例。直接运行通用包时，在 Windows 上将开头的 `syst` 换成 `py -3 -X utf8 syst`，在 Linux 和 macOS 上换成 `python3 -X utf8 syst`。
+
+| 任务 | 命令 | 如何理解结果 |
+|---|---|---|
+| 确认版本 | `syst --version` | 最新编号为 `3.2.7`，旧包见[对照表](versions.md) |
+| 查看主机和目标 | `syst capabilities --brief` | 自动候选仅供参考，使用 `--target` 指定路径 |
+| 查看 Linux 引导证据 | `syst capabilities --target /mnt/linux --json` | `unknown` 表示证据不足，`clear` 只说明静态核对通过 |
+| 查看 Windows 启动文件 | `syst boot-files /mnt/windows --efi /mnt/esp` | EFI 目录可省略。只检查文件大小，不修改 BCD |
+| 查看 macOS 目录 | `syst boot-files /Volumes/System --json` | 只核对系统标识、内核和 launchd，不自动挂载 APFS |
+| 检查 AI 配置 | `syst settings --status --json` | 分开报告向量与对话密钥是否存在，不联网验证，也不输出密钥 |
+
+将示例路径换成已挂载目录或副本。`boot-files` 返回 `empty` 表示空文件，`unconfirmed` 可能由权限或目录布局引起，`present` 只表示文件非空。个人知识卡操作见[管理本地诊断卡](#管理本地诊断卡)。
 
 ## 命令速查
 
@@ -44,7 +59,7 @@ syst stop          # 停止后台监测
 
 ### Windows 适配说明
 
-- **当前不适配 Windows**（已移除此前试作的独立 Windows 客户端与只读取证原型）。Linux 救援端仅保留 Windows 分区只读标识识别，并在扫描、诊断和修复入口严格拒绝修改 Windows 目标。
+- Windows 通用包支持只读自检与个人卡管理。Linux 救援端可识别 Windows 分区，Windows 和 macOS 目标均未开放写入修复。
 - 隔离故障实验统一复用现有专业模式独立副本与 QEMU 模拟工作区，不再维护重复的独立沙箱原型。
 
 ### 离线挂载引用规划器（`syst mount-plan` / `src/mount_plan.py`）

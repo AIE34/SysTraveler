@@ -244,6 +244,24 @@ class BootHealthTests(unittest.TestCase):
         for name in ("empty.img", "missing.img"):
             self.assertEqual(inspect(valid + "initrd /" + name)["status"], "risk")
 
+    def test_grub_without_kernel_or_truncated_line_is_not_clear(self):
+        sample = EIGHT_DISTRO_BOOT_SAMPLES["debian"]
+
+        def inspect(text):
+            acc = pm.make_memory_accessor(sample["entries"], files={"boot/grub/grub.cfg": text},
+                                          sizes=sample["sizes"])
+            return bh.diagnose_boot_health(acc, {"id": "debian"})
+
+        for text in ("", "# linux /vmlinuz-6.1", "configfile /other/grub.cfg",
+                     "initrd /initrd.img-6.1.0-25-amd64"):
+            self.assertEqual(inspect(text)["status"], "unknown")
+        first = "linux /vmlinuz-6.1.0-25-amd64\n"
+        padding = "#" * (bh.MAX_CONFIG_BYTES - len(first) - 13)
+        report = inspect(first + padding + "\nlinux /vmlinuz-6.1.0-25-amd64\n")
+        self.assertEqual(report["status"], "unknown")
+        self.assertFalse(report["pairing"]["missing_grub_targets"])
+        self.assertEqual(len(report["grub"]["entries"]), 1)
+
     def test_missing_evidence_reports_unknown_not_clear(self):
         # 1. 无访问器
         none_res = bh.diagnose_boot_health(None, {"id": "ubuntu"})

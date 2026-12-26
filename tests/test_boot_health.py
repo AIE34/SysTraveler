@@ -211,6 +211,20 @@ class BootHealthTests(unittest.TestCase):
         self.assertEqual(report["status"], "unknown", report["summary"])
         self.assertIn("仅发现救援内核", report["summary"])
 
+    def test_grub_quotes_comments_and_multiple_images(self):
+        text = ("linux '/vmlinuz-6.1' ro # root=UUID=old\n"
+                'initrd "/intel-ucode.img" /initrd.img-6.1 # /absent\n')
+        files = {"vmlinuz-6.1": 20, "initrd.img-6.1": 30, "intel-ucode.img": 10}
+        parsed = bh._parse_grub_cfg(text, files, {"uuid": "new"})
+        self.assertEqual(len(parsed["entries"]), 3)
+        for field in ("missing_targets", "root_mismatches", "unresolved"):
+            self.assertFalse(parsed[field])
+        dynamic = bh._parse_grub_cfg("linux /$kernel\ninitrd # no path", files)
+        self.assertEqual(len(dynamic["unresolved"]), 2)
+        limited = bh._parse_grub_cfg("initrd" + " /image" * 1000, files)
+        self.assertEqual(len(limited["entries"]), bh.MAX_GRUB_ENTRIES)
+        self.assertTrue(limited["unresolved"])
+
     def test_missing_evidence_reports_unknown_not_clear(self):
         # 1. 无访问器
         none_res = bh.diagnose_boot_health(None, {"id": "ubuntu"})

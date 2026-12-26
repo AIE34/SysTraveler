@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import platform
+import subprocess
 import sys
 
 from boot_health import diagnose_boot_health
@@ -87,6 +88,10 @@ def _collect_devices(devices=None):
     try:
         rows = discover(inventory())
         return rows, None
+    except subprocess.TimeoutExpired:
+        return [], "块设备枚举超时，未取得设备清单"
+    except subprocess.CalledProcessError as exc:
+        return [], f"块设备枚举失败（退出码 {exc.returncode}），未取得设备清单"
     except (OSError, ValueError, RuntimeError) as exc:
         return [], f"无法枚举块设备：{exc}"
 
@@ -901,6 +906,8 @@ def format_brief(report, *, explicit=False):
         "SysTraveler 自检 · 只读，未授权写入",
         f"主机  {system.get('id') or '未知'} / {host.get('architecture') or '未知'}",
     ]
+    if discovery.get("gap") and host.get("runtime") == "linux":
+        lines.append("设备  " + discovery["gap"])
     if discovery.get("target_error"):
         lines.extend(["目标  定位失败", discovery["target_error"], "下一步  请核对路径或重新选择目标。"])
     elif not target:

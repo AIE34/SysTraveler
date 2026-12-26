@@ -9,7 +9,7 @@
 | 任务 | 命令 | 如何理解结果 |
 |---|---|---|
 | 确认版本 | `syst --version` | 核对[最新标签](https://github.com/AIE34/SysTraveler/tags)，旧包见[对照表](versions.md) |
-| 查看主机和目标 | `syst capabilities --brief` | 自动候选仅供参考，使用 `--target` 指定路径 |
+| 查看主机和目标 | `syst capabilities --brief` | 自动候选仅供参考。块设备枚举失败或超时时，用 `--target` 指定已挂载目录，清单外设备仍被拒绝 |
 | 查看 Linux 引导证据 | `syst capabilities --target /mnt/linux --json` | `unknown` 表示证据不足，`clear` 只说明静态核对通过 |
 | 查看 Windows 启动文件 | `syst boot-files /mnt/windows --efi /mnt/esp` | EFI 目录可省略。只检查文件大小，不修改 BCD |
 | 查看 macOS 目录 | `syst boot-files /Volumes/System --json` | 只核对系统标识、内核和 launchd，不自动挂载 APFS |

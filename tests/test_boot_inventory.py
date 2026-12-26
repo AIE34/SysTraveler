@@ -32,6 +32,24 @@ class BootInventory(unittest.TestCase):
         self.assertEqual(report["windows_efi"], {"bcd": "empty", "boot_manager": "unconfirmed"})
         self.assertFalse(report["authorized"])
 
+    def test_mixed_case_windows_and_efi_paths(self):
+        self.put("WINDOWS/system32/WinLoad.EFI")
+        partial = boot.inspect_root(self.root)
+        self.assertEqual(partial["system"], "unknown")
+        self.assertEqual(partial["candidates"]["windows"]["loader"], "present")
+        self.put("WINDOWS/system32/NTOSKRNL.EXE")
+        self.put("esp/efi/MICROSOFT/Boot/bcd")
+        report = boot.inspect_root(self.root, self.root / "esp")
+        self.assertEqual(report["system"], "windows")
+        self.assertEqual(report["windows_efi"]["bcd"], "present")
+
+    def test_ambiguous_case_fallback(self):
+        self.put("WINDOWS/system32/ntoskrnl.exe")
+        if (self.root / "Windows").exists():
+            return  # 不区分大小写的卷上无法同时创建两种拼写
+        self.put("windows/system32/winload.efi")
+        self.assertEqual(boot.inspect_root(self.root)["system"], "unknown")
+
     def test_macos_and_mixed_markers(self):
         self.put(boot.MACOS["version_plist"][0])
         self.assertEqual(boot.inspect_root(self.root)["system"], "unknown")

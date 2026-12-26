@@ -244,6 +244,20 @@ class BootHealthTests(unittest.TestCase):
         for name in ("empty.img", "missing.img"):
             self.assertEqual(inspect(valid + "initrd /" + name)["status"], "risk")
 
+    def test_alpine_flavors_do_not_cross_match(self):
+        for flavor in ("lts", "virt"):
+            def inspect(image, distro="alpine"):
+                acc = pm.make_memory_accessor({"lib/modules/6.12-" + flavor},
+                    sizes={"boot/vmlinuz-" + flavor: 10, "boot/initramfs-" + image: 20},
+                    files={"boot/grub/grub.cfg": f"linux /vmlinuz-{flavor}\ninitrd /initramfs-{image}\n"})
+                return bh.diagnose_boot_health(acc, {"id": distro})
+
+            self.assertEqual(inspect(flavor)["status"], "clear")
+            mismatch = inspect("virt" if flavor == "lts" else "lts")
+            self.assertEqual(mismatch["status"], "risk")
+            self.assertFalse(mismatch["auto_execute"])
+            self.assertFalse(inspect(flavor, "debian")["pairing"]["paired_kernels"])
+
     def test_grub_without_kernel_or_truncated_line_is_not_clear(self):
         sample = EIGHT_DISTRO_BOOT_SAMPLES["debian"]
 

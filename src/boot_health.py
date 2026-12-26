@@ -141,7 +141,7 @@ def _is_rescue_initrd(name):
     return name.startswith("initramfs-0-rescue-") and name.endswith(".img")
 
 
-def _classify_boot_files(accessor, boot_entries):
+def _classify_boot_files(accessor, boot_entries, distro_id=None):
     """从 boot/ 目录条目中分类内核、initramfs 与其他引导文件（不跟进符号链接）。"""
     kernels = []
     initramfs = []
@@ -151,7 +151,9 @@ def _classify_boot_files(accessor, boot_entries):
             size = _safe_file_size(accessor, rel)
             m_ver = VERSIONED_KERNEL_RE.fullmatch(name)
             m_arch = None if m_ver else ARCH_PRESET_KERNEL_RE.fullmatch(name)
-            if m_ver and m_ver.group(1).startswith("0-rescue-"):
+            if distro_id == "alpine" and name in ("vmlinuz-lts", "vmlinuz-virt"):
+                key, kind = name.removeprefix("vmlinuz-"), "preset"
+            elif m_ver and m_ver.group(1).startswith("0-rescue-"):
                 key, kind = m_ver.group(1), "rescue"
             elif m_ver:
                 key, kind = m_ver.group(1), "versioned"
@@ -170,6 +172,13 @@ def _classify_boot_files(accessor, boot_entries):
             })
             continue
 
+        if distro_id == "alpine" and name in ("initramfs-lts", "initramfs-virt"):
+            initramfs.append({
+                "name": name, "path": rel, "key": name.removeprefix("initramfs-"),
+                "naming": "preset", "fallback": False,
+                "bytes": _safe_file_size(accessor, rel), "matched_kernel": None,
+            })
+            continue
         if _is_rescue_initrd(name):
             initramfs.append({
                 "name": name,
@@ -427,6 +436,8 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
                 cmd = "dracut --force /boot/initramfs-<内核版本>.img <内核版本>"
             elif initramfs_tool == "dracut" and distro_id == "arch":
                 cmd = "dracut --force /boot/initramfs-<预设>.img <内核版本>"
+        elif distro_id == "alpine":
+            cmd = "人工核对 mkinitfs 配置、内核类型与独立 /boot 挂载情况"
         else:
             cmd = "按实际工具手工执行 update-initramfs / dracut / mkinitcpio"
         add_suggestion(
@@ -436,7 +447,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             f"检测到缺少或为空的 initramfs 配对项：{', '.join(missing_keys) or '详见 empty_media'}",
         )
 
-    if pairing["missing_grub_targets"] or pairing["root_mismatches"] or not grub_info.get("config"):
+    if pairing["missing_grub_targets"] or pairing["root_mismatches"] or (not grub_info.get("config") and distro_id != "alpine"):
         cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
         add_suggestion(
             "boot.regenerate_grub",
@@ -541,7 +552,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
     else:
         for name in boot_entries:
             boot_file_map[name] = _safe_file_size(accessor, f"boot/{name}")
-        kernels, initramfs = _classify_boot_files(accessor, boot_entries)
+        kernels, initramfs = _classify_boot_files(accessor, boot_entries, distro_id)
         if not kernels:
             gaps.append("目标 boot/ 目录内未发现 vmlinuz-* 内核文件")
         elif all(k["naming"] == "rescue" for k in kernels):

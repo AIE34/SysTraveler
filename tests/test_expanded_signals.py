@@ -368,3 +368,37 @@ class Contracts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PackageManagerDiagnostics(unittest.TestCase):
+    def test_only_matching_distribution_gets_historical_card(self):
+        cases = (
+            ("alpine", "apk.index", "WARNING: updating https://example.invalid/main/x86_64/APKINDEX.tar.gz: UNTRUSTED signature"),
+            ("alpine", "apk.index", "WARNING: opening from cache /cache/APKINDEX.34ab89ef.tar.gz: BAD signature"),
+            ("archlinux", "pacman.lock", "error: failed to init transaction (unable to lock database)"),
+            ("opensuse-leap", "zypp.lock", "System management is locked by the application with pid 9876 (PackageKit)."),
+        )
+        for system, key, line in cases:
+            with self.subTest(key=key, system=system):
+                result = explain_report(history_report(line, system=system))
+                self.assertEqual(option_ids(result), {key})
+                option = result["options"][0]
+                self.assertFalse(option["current"])
+                self.assertEqual(option["confidence"], "待核实")
+                self.assertNotIn("example.invalid", str(result))
+                for other in ("ubuntu", "windows", ""):
+                    self.assertNotIn(key, option_ids(explain_report(history_report(line, system=other))))
+
+    def test_package_noise(self):
+        lines = (
+            "fetch https://example.invalid/main/x86_64/APKINDEX.tar.gz",
+            "WARNING: updating https://example.invalid/pkg.apk: UNTRUSTED signature",
+            "WARNING: updating https://example.invalid/APKINDEX.tar.gz: temporary error",
+            "pacman: found /var/lib/pacman/db.lck",
+            "error: failed to init transaction (invalid architecture)",
+            "unable to lock database", "PackageKit is running",
+            "System management is locked by the application with pid 0 (test).",
+            "System management is locked by the application with pid 10 (test). Resolved.",
+        )
+        for line in lines:
+            self.assertFalse({"APK 索引签名异常", "pacman 事务锁冲突", "libzypp 事务锁冲突"} & set(signals(line)))

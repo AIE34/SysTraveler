@@ -130,4 +130,4 @@ class Probes(unittest.TestCase):
         # 手动查询卡不得借用其他平台的事件。
         self.assertEqual({c.key for c in CARDS if not c.signals},
                          {"win.bcd", "win.loader", "mac.volume", "mac.kernel",
-                          "pacman.lock", "zypp.lock", "apk.index", "riscv.efi", "loong.efi"})
+                          "riscv.efi", "loong.efi"})

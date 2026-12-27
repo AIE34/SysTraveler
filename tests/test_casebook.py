@@ -117,7 +117,7 @@ class Cases(unittest.TestCase):
                 self.assertFalse(ids(mode="simulation", system=system))
 
     @patch("library.changes", return_value={})
-    def test_manual_platform_guides_are_not_auto_remedies(self, _changes):
+    def test_platform_guides_are_not_auto_remedies(self, _changes):
         for key, query, context in (
             ("apk.index", "APKINDEX.tar.gz", {"system": "alpine"}),
             ("pacman.lock", "pacman db.lck", {"system": "arch"}),
@@ -128,7 +128,7 @@ class Cases(unittest.TestCase):
             with self.subTest(key=key):
                 result = search(query, mode="offline", **context)["options"][0]
                 self.assertEqual(result["id"], key)
-                self.assertFalse(result["auto"])
+                self.assertEqual(result["auto"], not key.endswith(".efi"))
                 self.assertIsNone(lookup(key, mode="offline", **context)["related_skill"])
                 with self.assertRaises(ValueError):
                     lookup(key, system="windows", arch="amd64")

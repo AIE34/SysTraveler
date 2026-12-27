@@ -283,3 +283,11 @@ v3.8.1 补入 Alpine、Arch、openSUSE、RISC-V 和 LoongArch 合成查询与排
 ### Portable checks 扩展
 
 v3.8.2 起，四个运行器使用同一份打包文件，在临时中文路径执行空版本文件恢复演练，复核回滚摘要及两份输入的原始字节，并从命令行检索 Windows、macOS 与 Alpine 卡片。另运行 `test_boot_lab.py`、`test_script*.py` 和 `offline_retrieval.py`。登记与权限专项仅在支持 POSIX 属主和防链接检查的平台运行。运行器通过仅代表程序在该环境通过这些样本，不能证明系统卷可修复。
+
+### 包管理日志线索
+
+v3.8.4 使用以下源码中的英文错误格式合成日志，替换镜像域名、进程号和路径。没有采集用户日志，未在相应发行版运行更新事务。使用 `python3 -B -m unittest discover -s tests -p test_expanded_signals.py` 复查明确错误、错平台、未知平台、历史置信度和噪声。
+
+- [apk-tools 索引错误](https://github.com/alpinelinux/apk-tools/blob/84f46aecf4100b943c55eeab327da9ba28aff1d1/src/database.c#L1668-L1673) 与[签名错误文案](https://github.com/alpinelinux/apk-tools/blob/84f46aecf4100b943c55eeab327da9ba28aff1d1/src/print.c#L53-L54)
+- [pacman 事务初始化](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/src/pacman/util.c#L100) 与[锁错误文案](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/lib/libalpm/error.c#L59)，取自 devkitPro 分支
+- [libzypp 事务占用提示](https://github.com/openSUSE/libzypp/blob/23d7b04f59ea7f5c008bdba589ec29d4f0da4103/zypp/zypp/ZYppFactory.cc#L380)

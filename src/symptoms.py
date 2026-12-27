@@ -103,6 +103,16 @@ SIGNALS = {
     "时间源不可用": r"no suitable server for synchronization",
     "微码更新失败": r"microcode.{0,80}update failed",
     "设备树加载失败": r"failed to load.{0,50}\.dtb",
+    # 按 apk-tools、pacman 和 libzypp 的错误格式匹配，路径或锁文件本身不是失败证据。
+    "APK 索引签名异常": (
+        r"\b(?:updating(?: and opening)?|opening(?: from cache)?)\s+"
+        r"[^\s]{1,512}/APKINDEX(?:\.[0-9a-f]{8})?\.tar\.gz:\s*(?:UNTRUSTED|BAD) signature\s*$"
+    ),
+    "pacman 事务锁冲突": r"\bfailed to init transaction \(unable to lock database\)\s*$",
+    "libzypp 事务锁冲突": (
+        r"\bSystem management is locked by the application with pid [1-9][0-9]{0,9} "
+        r"\([^()\r\n]{1,128}\)\.\s*$"
+    ),
     "包配置中断": r"dpkg was interrupted",
     "包管理锁冲突": r"could not get lock /var/lib/(dpkg|apt)",
     "网络配置解析异常": r"error in network definition",

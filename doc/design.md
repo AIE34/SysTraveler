@@ -1,6 +1,6 @@
 # SysTraveler（系统旅人）设计文档
 
-> **项目名称**：SysTraveler · 系统旅人（`v3.0.0`）
+> **项目名称**：SysTraveler · 系统旅人（`v3.2.7`）
 > **开源协议**：源码采用木兰宽松许可证第 2 版（MulanPSL-2.0），文档采用 CC BY-SA 4.0
 > **托管仓库**：<https://github.com/AIE34/SysTraveler>
 
@@ -119,7 +119,7 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 ### 3.2 目标发现与后台监测服务（`src/storage.py`、`src/targets.py`、`src/service.py`）
 
 - 整合 `lsblk`、`debugfs` 与 `os-release`，交叉核对整盘与分区拓扑、UUID、PARTUUID、标签与挂载点；对标识冲突、当前系统盘（`/`、`/var/log/syst`）标记保护。
-- 支持整盘、分区、已挂载目录、`VMX`/`VMDK`/`QCOW2`/`VDI`/`VHD(X)`/`RAW` 虚拟磁盘文件定位（虚拟磁盘仅支持定位识别；当前不适配 Windows，仅只读识别 Windows 分区标识并拒绝离线修改）及满足严格全零/512B/≥8 GiB 条件的**待验空盘**识别。
+- 支持整盘、分区、已挂载目录、`VMX`/`VMDK`/`QCOW2`/`VDI`/`VHD(X)`/`RAW` 虚拟磁盘文件定位（虚拟磁盘仅支持定位识别；Windows 分区仅做只读识别）及满足严格全零/512B/≥8 GiB 条件的**待验空盘**识别。
 - `syst.service` 以只读方式按 60 秒周期检测设备变化并记录到 `/var/log/syst/events.log`（1 MiB × 3 份轮转），实时采样每 15 秒一次、内存保留 30 分钟（最多 120 样本）；客户端通过 Unix 套接字访问，默认不开机自启。
 
 ### 3.3 统一能力注册表（`src/skills/`）
@@ -220,15 +220,19 @@ SysTraveler 将自己定位为**可携带、默认只读、断网可用的 Linux
 - **整盘快照空间与校验**：保存要求可用空间 ≥ 整盘逻辑容量 + 512 MiB；回滚要求 ≥ 2 × 整盘容量 + 512 MiB（暂存校验副本 + 自动备份回滚前状态），全程比对大小与 SHA-256，校验或备份失败立即中止替换。
 - **覆盖原盘保护**：仅限已登记测试盘，复核整盘摘要与复制基线一致、静态风险清空、输入指定确认词后才写入，并整盘回读核对。
 
+### 通用包与跨平台边界
+
+CI 构建一份 Python zipapp，再由各平台校验同一份归档并启动。`card_io.py` 校验个人卡字段、预览冲突，使用单个 SQLite 事务写入。`boot_inventory.py` 只查询目录元数据。`boot_health.py` 对 Linux 内核、救援镜像、GRUB 和 BLS 做静态配对，保留未核实的引用。详见[运行示例](usage.md#通用包与离线检查)。
+
 ### 3.11 3.0.0 扩展模块
 
-> 以下为 `v3.0.0`（`src/__main__.py` `VERSION = "3.0.0"`）新增与精简后的模块说明。
+> 以下为 `v3.0.0`新增与精简后的模块说明。
 
 - **多文件系统与单盘 LVM（`src/linuxfs.py`）**：只读发现 XFS、Btrfs（含默认根子卷与 `@`）及单盘线性已激活 LVM LV，挂载强制 `nodev,nosuid,noexec` 与禁回放标志（`ext*: noload`、`xfs: norecovery`、`btrfs: nologreplay`）；扫描阶段禁止 LVM 激活或写入，多根子卷、多设备 Btrfs、脏日志及未激活/复杂 LVM 一律拒绝直接写入。
 - **离线挂载引用规划器（`src/mount_plan.py`）**：为 `root`/`swap`/`data`/`boot`/`efi` 生成最小 `fstab` 修改，仅在同盘唯一分区且具备 `trusted: true` 的独立绑定证据（摘要与目标身份核对通过）时输出 `syst.mount_plan/1` 方案；缺证、跨盘、冲突或受保护目标一律拒绝猜测。已接入 `syst mount-plan [--input FILE]`（亦可独立执行 `python3 src/mount_plan.py [--input FILE]`）。
 - **跨发行版兼容矩阵、能力自检与引导诊断（`src/platform_matrix.py`、`src/capabilities.py`、`src/boot_health.py`）**：覆盖 Ubuntu、Debian、openEuler、Rocky、RHEL、Fedora、Arch、openSUSE 八大发行版；六维度模型严格区分目标与救援机证据且绝不报告授权；`boot_health.py` 只读配对内核/initramfs/GRUB 与模块目录。
 - **UEFI OVMF 独立变量副本启动封装（`src/uefi_lab.py`）**：使用只读 OVMF 代码与独立变量副本，按 `BootEvidence` 严格区分进程存活、登录提示与实际挂载证据。此前试作的独立 `sandbox_lab` 原型因与现有专业模式独立副本功能重复已移除。
-- **Windows 适配边界**：此前试作的 Windows 只读客户端原型已移除；当前不适配 Windows，仅在 Linux 救援端只读识别 Windows 分区标识并拒绝离线修改。
+- Windows 与 macOS 目标目录检查由 `boot_inventory.py` 单独处理，不进入 Linux 写入修复流程。
 - **终端多语言与保守 ASCII 降级（`src/i18n.py`、`src/translations.py`）**：支持 `--lang auto|zh|en|ascii` 与系统设置中的 `[9] 语言 / Language`；Linux 控制台或非 UTF-8 终端自动降级为纯 ASCII 并禁用色码，仅包装人类可读终端输出，绝不污染机器 JSON、路径、命令或确认令牌。
 - **跨发行版双表分离回归矩阵（`scripts/compat_matrix.py`）**：输出 `syst.compat.matrix/2`，强制拆分合成模拟表（`tables.synthetic`）与用户提供只读镜像表（`tables.image_qemu`）。
 
@@ -402,6 +406,6 @@ syst start
 
 ## 九、当前局限与后续演进
 
-- **架构与系统支持**：当前验证范围限于 `x86_64` openEuler 救援机与 Ubuntu/Debian（及合成/临时介质验证的 XFS/Btrfs/单盘线性 LVM）；**当前不适配 Windows**（仅只读识别保护），ARM64（如 RK3568）、LUKS 加密卷、复杂 LVM 与多设备 Btrfs 自动修复属于后续扩展。
+- **架构与系统支持**　通用包与救援环境分别验证。Windows、macOS、Linux x64 / ARM64 运行基础检查，完整救援依赖 Linux 工具。ARM64 隔离启动、Windows / macOS 写入修复、复杂 LVM 和多设备 Btrfs 仍待验证。
 - **离线日志与诊断深度**：openEuler `systemd 255`（`-ZSTD`）无法直接解析部分 Ubuntu 压缩 `system.journal`，目前仍主要依赖文本日志；单元静态依赖分析尚未展开 drop-in、别名与屏蔽链接。
 - **真机与评测完善**：后续应补充真实物理机多发行版与 UEFI 裸机修复实测、独立来源的留出语义故障集，以及更大规模的本地量化模型（如 `Qwen3-4B-Instruct-2507`）端到端对比数据。

@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.2.6`
+> **项目名称**：SysTraveler（系统旅人） · `v3.2.7`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -8,11 +8,11 @@
 >
 > **结果边界**：默认只读、证据按本机/离线/历史/模拟严格隔离；涉及历史实测的数据均明确标注对应版本边界（`v2.2.0` / `v2.2.1` / `v2.1.10` / `v2.1.11`）。
 >
-> **版本里程碑**：`v0.1.0` 仓库骨架 → `v1.0.2` 主机感知 → `v1.4.0` QEMU 隔离启动 → `v1.5.0` Skill 框架 → `v1.6.0` `/boot` 修复闭环 → `v1.9.0` 统一注册表 → `v1.12.0` 空盘安装 → `v2.0.0` 混合检索 → `v2.1.10` 混合选路 → `v2.1.11` 主动追问 → `v2.2.0` 设置与下载重构 → `v2.2.1` `direct` 修复与串口终端，并完善设计文档 → `v3.0.0`
+> **版本里程碑**：`v0.1.0` 仓库骨架 → `v1.0.2` 主机感知 → `v1.4.0` QEMU 隔离启动 → `v1.5.0` Skill 框架 → `v1.6.0` `/boot` 修复闭环 → `v1.9.0` 统一注册表 → `v1.12.0` 空盘安装 → `v2.0.0` 混合检索 → `v2.1.10` 混合选路 → `v2.1.11` 主动追问 → `v2.2.0` 设置与下载重构 → `v2.2.1` `direct` 修复与串口终端，并完善设计文档 → `v3.0.0` 多文件系统诊断 → `v3.1.0` 个人知识卡交换 → `v3.2.0` Windows 与 macOS 启动文件检查
 
 [设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md)
 
-新功能 · [个人知识卡模板与导入导出](doc/usage.md) · 运行 `syst cards template my-card.json` 创建第一张卡。
+**当前版本** [v3.2.7](https://github.com/AIE34/SysTraveler/tree/v3.2.7) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
 
 ## 完成情况
 
@@ -27,7 +27,7 @@
 | 多文件系统与挂载规划 | 已实现 | 新增 XFS、Btrfs（含子卷/`@`）、单盘线性已激活 LVM 的只读发现与禁回放挂载；离线挂载引用规划器 `src/mount_plan.py`（已接入 `syst mount-plan`，要求可信绑定证据） |
 | QEMU 隔离验证与终端 | 已完成 | 降权只读基础盘 + 临时 QCOW2 写层（无网卡、退出丢弃）；`[13]` `pty` 交互串口终端与 `[8]` 依赖环演示；新增 `uefi_lab.py`（OVMF 独立变量副本启动封装）；独立 `sandbox_lab` 已移除，统一走专业模式独立副本流程 |
 | 跨发行版自检与兼容矩阵 | 已实现 | 新增八大发行版只读探测、六维度能力自检（`syst capabilities`）、离线引导配对诊断 `boot_health.py` 与双表分离回归脚本 `scripts/compat_matrix.py` |
-| Windows 适配边界 | 暂不适配 | 当前不适配 Windows 救援与客户端（已移除原型客户端）；Linux 救援端仅只读识别 Windows 分区标识并拒绝离线修改 |
+| Windows / macOS | 部分支持 | 通用包提供基础自检、个人卡管理和已挂载目录检查。尚未支持目标系统写入修复 |
 | 多语言与 ASCII 降级 | 已实现 | 新增 `--lang`（`auto`/`zh`/`en`/`ascii`）与系统设置内语言切换；Linux 虚拟控制台保守降级纯 ASCII，不改动 JSON、路径与确认令牌 |
 | 混合 RAG 与受限选路 | 已完成 | 内置故障卡（与修复指引物理分离）；BM25 + 可选向量缓存；规则控停止与安全，模型仅在歧义处选编号与追问 |
 | 多提供商与校验下载 | 已完成 | 通用 OpenAI 兼容 LLM / Embedding 独立配置与密钥隔离；本地严格回环；组件验摘要/`dnf` 验签 |
@@ -37,7 +37,7 @@
 
 | 验证项 | 版本与环境 | 结果 |
 |---|---|---|
-| 单元测试回归 | `v3.0.0`，Windows，`python -B -m unittest discover -s tests` | **631 / 631 通过**（跳过 1 项 Windows 符号链接测试） |
+| 单元测试回归 | `v3.2.7`，Windows，`python -B -m unittest discover -s tests` | 共 653 项，652 项通过，1 项跳过 |
 | Ubuntu Live 隔离冒烟 | `v3.0.0`，断网 VMware Ubuntu Server 24.04.5 Live 临时介质 | **13 / 13 通过**（含 XFS、Btrfs `@`、单盘线性 LVM、EFI 修复与 Linux 符号链接测试） |
 | UEFI 四阶段冷启动闭环 | `v3.0.0`，新建 1 GiB 独立虚拟盘（`C707-7421` → `C707-7420`） | `factory → broken → rescue → repaired` 全流程通过 |
 | 检测与检索回放 | `v2.2.1`，仓外 `14` 组开发样例（无模型） | **14 / 14 通过** |
@@ -46,7 +46,7 @@
 | 单项挂载校验时延 | `v2.2.0`，openEuler，`tests/compare_cli.py`（10 次中位） | `findmnt` 2.5 ms；`syst assess --baseline` 193.0 ms（含全套扫描） |
 | 本地量化小模型试推理 | `v2.2.0`，Windows Vulkan，`Qwen2.5-1.5B-Instruct (Q4_K_M)` | JSON Schema 约束与合成选路通过（救援机未部署权重） |
 
-**操作边界**：当前系统盘受保护，注入/撤销注入与整盘覆盖仅限已登记实验盘；空盘安装独立验空确认（Live ISO 根模式下禁用空盘安装候选）；**当前不适配 Windows**（仅只读识别 Windows 分区标识并拒绝离线修改），虚拟机文件仅支持定位、需使用专业模式独立副本流程；ARM64 为后续扩展。
+**操作边界**　保护当前系统盘。故障注入、撤销注入与整盘覆盖仅用于已登记实验盘。空盘安装需独立验空确认。虚拟机文件先定位，再用独立副本验证。ARM64 可运行基础检查，现有隔离启动仍要求 Linux x86_64。
 
 ## 核心设计
 
@@ -67,8 +67,8 @@
 
 | 环境 | 查看能力 | 创建个人卡模板 |
 |---|---|---|
-| Windows | `py -3 -X utf8 syst capabilities` | `py -3 -X utf8 syst cards template my-card.json` |
-| Linux / macOS | `python3 -X utf8 syst capabilities` | `python3 -X utf8 syst cards template my-card.json` |
+| Windows | `py -3 -X utf8 syst capabilities --brief` | `py -3 -X utf8 syst cards template my-card.json` |
+| Linux / macOS | `python3 -X utf8 syst capabilities --brief` | `python3 -X utf8 syst cards template my-card.json` |
 
 ### Linux 救援端
 
@@ -111,7 +111,7 @@ SysTraveler/
 |---|---|
 | **[设计文档](doc/design.md)** | 使用场景、架构、核心代码、典型正确性问题与测试对比 |
 | [使用手册](doc/usage.md) | 安装部署、主菜单、专业/用户流程、CLI 参数速查、能力自检、回归矩阵与打包校验说明 |
-| [实测与对比](doc/evaluation.md) | `v3.0.0` 与历史版本验证记录、`findmnt` 时延对照、语义选路盲测与同类工具横向对比 |
+| [实测与对比](doc/evaluation.md) | 当前与历史版本验证记录、`findmnt` 时延对照、语义选路盲测与同类工具横向对比 |
 | [维护计划](doc/roadmap.md) | 分批任务、验收条件和测试进度 |
 | [更新日志](CHANGELOG.md) | 按版本倒序的用户可见变更记录 |
 | 图解与子目录说明 | [系统架构图](doc/architecture.svg) · [证据与诊断图](doc/agent-rag.svg) · [文档索引](doc/README.md) · [源码导航](src/README.md) · [检测与修复清单](skills/README.md) · [外部资源](catalog/README.md) · [实验环境](lab/README.md) · [测试记录](tests/README.md) |

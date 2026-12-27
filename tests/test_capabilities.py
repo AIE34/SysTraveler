@@ -25,6 +25,17 @@ EXPECTED_DIMENSIONS = {
 }
 
 DISTRO_FIXTURES = {
+    "amzn": (
+        {"usr/bin/dnf", "etc/dnf/dnf.conf", "usr/lib/sysimage/rpm",
+         "usr/lib/systemd/systemd-networkd", "etc/systemd/network",
+         "usr/sbin/grub2-mkconfig", "boot/grub2/grub.cfg", "usr/bin/dracut", "etc/dracut.conf.d"},
+        "dnf-rpm", "systemd-networkd", "grub2", "dracut",
+    ),
+    "ol": (
+        {"usr/bin/yum", "etc/yum.conf", "var/lib/rpm", "etc/sysconfig/network-scripts",
+         "usr/sbin/grub2-mkconfig", "boot/grub2/grub.cfg", "usr/bin/dracut", "etc/dracut.conf"},
+        "dnf-rpm", "ifcfg", "grub2", "dracut",
+    ),
     "alpine": (
         {"sbin/apk", "etc/apk/repositories", "etc/apk/world", "sbin/ifup",
          "etc/network/interfaces", "usr/sbin/grub-mkconfig", "boot/grub/grub.cfg",
@@ -267,6 +278,21 @@ class PlatformMatrixTests(unittest.TestCase):
                 self.assertIn("boot/efi/EFI/" + distro, grub["present_efi_paths"])
                 self.assertEqual(pm.dispatch_profile({"id": distro}, report)["authorization"],
                                  "never_granted_by_matrix")
+
+    def test_amazon_and_oracle_do_not_infer_vendor_or_dnf_from_id(self):
+        for distro in ("amzn", "ol"):
+            entries = {"usr/bin/apt", "etc/apt/sources.list", "boot/efi/EFI/rocky",
+                       "boot/efi/EFI/" + distro, "usr/bin/yum", "etc/yum.conf"}
+            report = pm.probe_platform(pm.make_memory_accessor(entries), {"id": distro})
+            self.assertEqual(report["distro_id"], distro)
+            self.assertEqual(report["tested_level"], "untested")
+            pkg, = report["components"]["package_manager"]["detected"]
+            self.assertEqual(pkg["present_tools"], ["usr/bin/yum"])
+            self.assertEqual(pkg["present_configs"], ["etc/yum.conf"])
+            grub, = report["components"]["grub"]["detected"]
+            self.assertEqual(grub["present_efi_paths"], ["boot/efi/EFI"])
+            self.assertEqual(pm.dispatch_profile({"id": distro}, report)["authorization"],
+                             "never_granted_by_matrix")
 
     def test_normalize_distro_aliases(self):
         self.assertEqual(pm.normalize_distro_id({"id": "opensuse-leap"}), "opensuse")

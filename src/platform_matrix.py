@@ -407,6 +407,19 @@ def _enterprise_rpm(distro_id, name):
 MATRIX["almalinux"] = _enterprise_rpm("almalinux", "AlmaLinux")
 MATRIX["centos"] = _enterprise_rpm("centos", "CentOS / CentOS Stream")
 
+
+# os-release ID 不能作为固件目录名或具体包管理器版本的依据。
+def _rpm_yum_profile(distro_id, name):
+    spec = _enterprise_rpm(distro_id, name)
+    spec["package_manager"]["candidates"][0]["configs"] += ("etc/yum.conf",)
+    spec["grub"]["efi_paths"] = ("boot/efi/EFI",)
+    return spec
+
+
+MATRIX["amzn"] = _rpm_yum_profile("amzn", "Amazon Linux")
+MATRIX["ol"] = _rpm_yum_profile("ol", "Oracle Linux")
+MATRIX["amzn"]["network"]["preferred"] = ("systemd-networkd", "network-manager", "ifcfg")
+
 # 通用网络栈探测规则（按实际工具和配置探测，而非仅凭发行版名称猜测）。
 NETWORK_STACKS = {
     "netplan": {

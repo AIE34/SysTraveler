@@ -412,7 +412,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
     ]
     if distro_id == "opensuse":
         prerequisites.append("若为 Btrfs 根文件系统，先确认默认根子卷与快照层级，避免在错误子卷上重建")
-    elif distro_id in ("fedora", "rhel", "rocky", "almalinux", "centos"):
+    elif distro_id in ("fedora", "rhel", "rocky", "almalinux", "centos", "amzn", "ol"):
         prerequisites.append("若启用 BLS，先核对 /etc/kernel/cmdline 与 /boot/loader/entries/*.conf 一致性")
 
     suggestions = []
@@ -437,7 +437,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
                 cmd = "dracut --force /boot/initramfs-<内核版本>.img <内核版本>"
             elif initramfs_tool == "dracut" and distro_id == "arch":
                 cmd = "dracut --force /boot/initramfs-<预设>.img <内核版本>"
-        elif distro_id in ("almalinux", "centos"):
+        elif distro_id in ("almalinux", "centos", "amzn", "ol"):
             cmd = "核对目标 dracut 配置、内核版本和 BLS 引用，先在隔离副本验证"
         elif distro_id == "alpine":
             cmd = "人工核对 mkinitfs 配置、内核类型与独立 /boot 挂载情况"

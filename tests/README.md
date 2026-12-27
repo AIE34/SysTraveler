@@ -291,3 +291,5 @@ v3.8.4 使用以下源码中的英文错误格式合成日志，替换镜像域�
 - [apk-tools 索引错误](https://github.com/alpinelinux/apk-tools/blob/84f46aecf4100b943c55eeab327da9ba28aff1d1/src/database.c#L1668-L1673) 与[签名错误文案](https://github.com/alpinelinux/apk-tools/blob/84f46aecf4100b943c55eeab327da9ba28aff1d1/src/print.c#L53-L54)
 - [pacman 事务初始化](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/src/pacman/util.c#L100) 与[锁错误文案](https://github.com/devkitPro/pacman/blob/cf473bcfbd275044250fa6ce3703dd7059a52273/lib/libalpm/error.c#L59)，取自 devkitPro 分支
 - [libzypp 事务占用提示](https://github.com/openSUSE/libzypp/blob/23d7b04f59ea7f5c008bdba589ec29d4f0da4103/zypp/zypp/ZYppFactory.cc#L380)
+
+v3.8.8 分别提取 [Amazon Linux 2023](https://github.com/python-distro/distro/blob/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/amazon2023/etc/os-release) 和 [Oracle Linux 7.5](https://github.com/python-distro/distro/blob/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/oracle7/etc/os-release) 到独立临时目录。实际运行 `capabilities --target ... --json`，两者均保留 ID 和版本，包管理器均为 absent，样本字节未变。工具、配置和排除路径使用合成样本，未运行真实发行版。离线评测扩至 21 个正例和 24 个回退场景。

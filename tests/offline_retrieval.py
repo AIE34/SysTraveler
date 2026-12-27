@@ -18,6 +18,8 @@ CASES = (
     ("找不到 BOOTAA64.EFI", {"mode": "offline", "arch": "arm64"}, "arm.efi"),
     ("dpkg was interrupted", {"system": "debian"}, "deb.dpkg"),
     ("dnf failed to download metadata", {"system": "almalinux"}, "rpm.repo"),
+    ("rpmdb open failed", {"system": "ol"}, "rpm.db"),
+    ("dracut initqueue timeout", {"system": "amzn", "mode": "offline"}, "rpm.dracut"),
     ("rpmdb open failed", {"system": "centos"}, "rpm.db"),
     ("bootmgfw.efi", {"system": "windows"}, "win.bcd"),
     ("winload.exe", {"system": "win32"}, "win.loader"),

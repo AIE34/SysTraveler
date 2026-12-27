@@ -1,0 +1,98 @@
+"""仅用临时目录测试脚本注册边界，不执行样本。"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import script_manifest as manifest
+import script_registry as registry
+
+
+@unittest.skipUnless(os.name == "posix" and hasattr(os, "O_NOFOLLOW"), "POSIX ownership")
+class RegistrationTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.source = root / "脚本"
+        self.source.mkdir(mode=0o700)
+        self.path = self.source / "manifest.json"
+        self.target = root / "cfg" / "syst" / "registered-scripts.json"
+        self.enterContext(patch.object(registry, "location", return_value=self.target))
+        self.path.write_text(json.dumps(manifest.EXAMPLE))
+        self.script = self.source / "check_boot.py"
+        self.script.write_bytes(b"raise SystemExit(91)")
+        self.script.chmod(0o600)
+        self.path.chmod(0o600)
+
+    def test_confirmed_disabled_snapshot_and_no_overwrite(self):
+        report = registry.register(self.path, None)
+        self.assertTrue(report["read_only"])
+        self.assertFalse(self.target.parent.exists())
+        self.assertFalse(report["registered"])
+        result = registry.register(self.path, report["digest"])
+        self.assertFalse(result["authorized"])
+        self.assertTrue(result["registered"])
+        raw = self.target.read_bytes()
+        self.assertNotIn(b"SystemExit", raw)
+        row = json.loads(raw)["scripts"][0]
+        self.assertIs(row["enabled"], False)
+        self.assertEqual(row["sha256"], hashlib.sha256(self.script.read_bytes()).hexdigest())
+        self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+        with self.assertRaises(FileExistsError):
+            registry.register(self.path, report["digest"])
+        self.assertEqual(self.target.read_bytes(), raw)
+
+    def test_change_invalidates_consent(self):
+        digest = registry.register(self.path, None)["digest"]
+        self.script.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "摘要"):
+            registry.register(self.path, digest)
+        digest = registry.register(self.path, None)["digest"]
+        doc = json.loads(self.path.read_text())
+        doc["scripts"][0]["purpose"] = "changed"
+        self.path.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "摘要"):
+            registry.register(self.path, digest)
+        self.assertFalse(self.target.exists())
+
+    def test_reject_write_and_empty_or_oversize(self):
+        for data in (b"", b"x" * (registry.SCRIPT_LIMIT + 1)):
+            self.script.write_bytes(data)
+            with self.assertRaises(ValueError):
+                registry.register(self.path, None)
+        self.script.write_bytes(b"pass")
+        doc = json.loads(self.path.read_text())
+        doc["scripts"][0]["permission"] = "write"
+        self.path.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "只读"):
+            registry.register(self.path, None)
+
+    def test_reject_permissions_and_aliases(self):
+        for path in (self.source, self.path, self.script):
+            mode = path.stat().st_mode
+            path.chmod(mode | 0o020)
+            with self.assertRaises(ValueError):
+                registry.register(self.path, None)
+            path.chmod(mode)
+        alias = self.source.parent / "alias"
+        alias.symlink_to(self.source, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            registry.register(alias / self.path.name, None)
+        os.link(self.script, self.source / "other.py")
+        with self.assertRaises(ValueError):
+            registry.register(self.path, None)
+        self.script.unlink()
+        self.script.symlink_to(self.path)
+        with self.assertRaises(ValueError):
+            registry.register(self.path, None)
+
+    def test_reject_registry_parent_link(self):
+        self.target.parent.parent.symlink_to(self.source, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            registry.register(self.path, registry.register(self.path, None)["digest"])
+        self.assertFalse((self.source / "syst").exists())

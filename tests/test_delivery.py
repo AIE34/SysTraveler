@@ -121,6 +121,29 @@ class TestDeliveryZipapp(unittest.TestCase):
         self.assertFalse(report["authorized"])
         self.assertEqual(report["scripts"][0]["state"], "missing")
 
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "O_NOFOLLOW"), "POSIX ownership")
+    def test_register_script_requires_explicit_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            path = str(folder / "manifest.json")
+            env = {"XDG_CONFIG_HOME": str(folder / "config")}
+            target = folder / "config/syst/registered-scripts.json"
+            made = _run_pyz(self.archive, "scripts", "template", path, env=env)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            script = folder / "check_boot.py"
+            script.write_bytes(b"raise SystemExit(99)")
+            script.chmod(0o600)
+            Path(path).chmod(0o600)
+            args = ("scripts", "register", path, "--json")
+            preview = _run_pyz(self.archive, *args, env=env)
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertFalse(target.exists())
+            token = json.loads(preview.stdout)["digest"]
+            saved = _run_pyz(self.archive, *args, "--confirm", token, env=env)
+            self.assertEqual(saved.returncode, 0, saved.stderr)
+            self.assertFalse(json.loads(saved.stdout)["authorized"])
+            self.assertFalse(json.loads(target.read_text())["scripts"][0]["enabled"])
+
     def test_version_and_help_entries(self):
         ver = _run_pyz(self.archive, "--version")
         self.assertEqual(ver.returncode, 0, ver.stderr)

@@ -633,6 +633,10 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 
 `syst capabilities --target /mnt/linux-copy --json` 分别保留 `amzn` 和 `ol` 标识。包管理器分组 `dnf-rpm` 也覆盖 YUM。请查看 `present_tools`，仅发现 YUM 不代表安装了 DNF。仅凭 EFI 目录无法判断固件采用的厂商启动项。查卡可用 `syst search --system ol "rpmdb open failed"` 或 `syst search --mode offline --system amzn "dracut initqueue timeout"`。
 
+### Armbian 板级启动线索
+
+[公开 NanoPi M4V2 样本](https://github.com/python-distro/distro/tree/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/armbian) 的基础系统标识为 Debian。对 Debian 或 Ubuntu 目录副本，若 `etc/armbian-release` 是非空普通文件，`syst capabilities --target /mnt/board-copy --json` 会另列 `boot_health.armbian_files`。其中只含固定路径的非空或空文件状态。没有列出的项可能是链接、独立分区或不可读文件。不会读取启动脚本或环境变量内容，也不根据该文件确认板型、架构或实际引导路径。先核对原板选择的介质与设备树，不套用基础系统的内核镜像或 GRUB 重建命令。
+
 ### Raspbian、Kali 和 Manjaro
 
 `syst capabilities --target /mnt/linux-copy --json` 按 `os-release` 的实际 ID 选择规则。`raspbian`、`kali` 可核对 APT 与 dpkg，`manjaro` 可核对 pacman。均不套用 Ubuntu 软件源修复。单独缺少 GRUB 配置时不建议重建。

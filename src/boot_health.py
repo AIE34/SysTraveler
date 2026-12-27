@@ -400,7 +400,7 @@ def _select_grub_candidates(distro_id):
     return ("unknown", ("boot/grub/grub.cfg", "boot/grub2/grub.cfg"))
 
 
-def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_report=None):
+def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_report=None, *, armbian=False):
     """生成适配发行版的修复前置条件与需人工审批建议（绝不自动执行宿主命令）。"""
     plan = DISTRO_REPAIR_PLANS.get(distro_id)
     detected_initrd_tools = []
@@ -440,7 +440,14 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "auto_execute": False,
         })
 
-    if pairing["missing_initramfs"] or any(m["kind"] == "initrd" for m in pairing["empty_media"]):
+    if armbian:
+        initramfs_tool = "unknown"
+        add_suggestion(
+            "boot.review_armbian", "核对 Armbian 板级启动配置",
+            "只读核对实际启动介质和板型对应的内核、uInitrd 及设备树",
+            "基础发行版的通用重建命令可能不适用于原板，先确认启动方式",
+        )
+    elif pairing["missing_initramfs"] or any(m["kind"] == "initrd" for m in pairing["empty_media"]):
         missing_keys = [m["key"] for m in pairing["missing_initramfs"]]
         if plan:
             cmd = plan["initramfs_cmd"]
@@ -478,7 +485,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "只读比对实际选择的条目、启动分区和内核镜像路径",
             "BLS 引用的文件未找到，不能据此判断 GRUB 主配置错误",
         )
-    if grub_info.get("config") and any(
+    if not armbian and grub_info.get("config") and any(
             "file" not in ref for key in ("missing_grub_targets", "root_mismatches") for ref in pairing[key]):
         cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
         add_suggestion(
@@ -512,10 +519,24 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "；".join(gaps[:3]),
         )
 
-    if plan:
+    if plan and not armbian:
         prerequisites.append(plan["notes"])
 
     return prerequisites, suggestions
+
+
+def _armbian_files(accessor):
+    """只识别固定路径，不读取板级环境变量、脚本或设备树内容。"""
+    marker = _safe_file_size(accessor, "etc/armbian-release")
+    if not marker:
+        return None
+    files = {"etc/armbian-release": "present"}
+    for path in ("boot/armbianEnv.txt", "boot/boot.scr", "boot/boot.cmd",
+                 "boot/extlinux/extlinux.conf", "boot/Image", "boot/zImage", "boot/uInitrd"):
+        size = _safe_file_size(accessor, path)
+        if size is not None:
+            files[path] = "present" if size else "empty"
+    return files
 
 
 def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_info=None):
@@ -575,6 +596,11 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
 
     gaps = []
     findings = []
+
+    armbian = _armbian_files(accessor) if distro_id in ("ubuntu", "debian") else None
+    if armbian:
+        base_result["armbian_files"] = armbian
+        gaps.append("发现 Armbian 标识，请按原板核对启动介质、U-Boot、设备树与实际内核，未确认启动方式")
 
     if distro_id == "raspbian":
         # 固件可以更改默认文件名。只列举限定路径，不读取 cmdline 或解释 config.txt。
@@ -777,7 +803,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         "bls": bls_info,
     }
     prerequisites, suggestions = _build_suggestions(
-        distro_id, status, pairing, grub_info, gaps, platform_report
+        distro_id, status, pairing, grub_info, gaps, platform_report, armbian=bool(armbian)
     )
 
     base_result.update({

@@ -325,6 +325,29 @@ class BootHealthTests(unittest.TestCase):
             self.assertEqual("boot.regenerate_grub" in actions, grub == "linux /absent")
             self.assertTrue(all(s["approval_required"] and not s["auto_execute"] for s in report["suggestions"]))
 
+    def test_armbian_keeps_base_distro_and_does_not_read_board_scripts(self):
+        for distro in ("debian", "ubuntu"):
+            sizes = {"etc/armbian-release": 260, "boot/armbianEnv.txt": 90, "boot/uInitrd": 0,
+                     "boot/boot.scr": 85, "boot/Image": 332, "boot/vmlinuz-6.6": 300}
+            files = {"boot/grub/grub.cfg": "linux /vmlinuz-absent"}
+            acc = pm.make_memory_accessor(set(), files=files, sizes=sizes)
+            read = acc["read_text"]
+            def read_config(path):
+                self.assertNotIn(path, sizes)
+                return read(path)
+            acc["read_text"] = read_config
+            report = bh.diagnose_boot_health(acc, {"id": distro})
+            self.assertEqual(report["distro_id"], distro)
+            self.assertEqual(report["armbian_files"]["boot/uInitrd"], "empty")
+            self.assertEqual(report["armbian_files"]["boot/Image"], "present")
+            self.assertNotIn("boot/vmlinuz-6.6", report["armbian_files"])
+            self.assertEqual([s["id"] for s in report["suggestions"]], ["boot.review_armbian"])
+            self.assertFalse(report["suggestions"][0]["auto_execute"])
+            self.assertNotIn("armbian_files", bh.diagnose_boot_health(acc, {"id": "fedora"}))
+            for marker in (0, None):
+                acc = pm.make_memory_accessor(set(), sizes={"etc/armbian-release": marker, "boot/Image": 65})
+                self.assertNotIn("armbian_files", bh.diagnose_boot_health(acc, {"id": distro}))
+
     def test_raspbian_firmware_keeps_layouts_separate_and_does_not_assume_grub(self):
         sizes = {"boot/config.txt": 0, "boot/firmware/kernel8.img": 1234,
                  "boot/firmware/kernel_2712.img": 0, "boot/secret.img": 100}

@@ -356,6 +356,24 @@ class BootHealthTests(unittest.TestCase):
         self.assertFalse(report["pairing"]["missing_grub_targets"])
         self.assertEqual(len(report["grub"]["entries"]), 1)
 
+    def test_directory_names_are_not_kernel_or_initrd_evidence(self):
+        for wrong in ("vmlinuz-1", "initrd.img-1"):
+            with self.subTest(wrong=wrong), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "usr/lib/modules/1").mkdir(parents=True)
+                (root / "boot/grub").mkdir(parents=True)
+                (root / "boot/grub/grub.cfg").write_text("linux /vmlinuz-1\ninitrd /initrd.img-1\n")
+                for name in ("vmlinuz-1", "initrd.img-1"):
+                    path = root / "boot" / name
+                    if name == wrong:
+                        path.mkdir()
+                    else:
+                        path.write_bytes(b"sample")
+                res = bh.diagnose_boot_health(pm.make_dir_accessor(root), {"id": "ubuntu"})
+                self.assertEqual(res["status"], "unknown")
+                for field in ("paired_kernels", "missing_initramfs", "missing_grub_targets", "orphan_initramfs"):
+                    self.assertFalse(res["pairing"][field])
+
     def test_incomplete_listing_never_proves_missing_grub_or_bls_files(self):
         files = {"boot/grub/grub.cfg": "linux /vmlinuz-1\ninitrd /initrd.img-1\n",
                  "boot/loader/entries/a.conf": "linux /vmlinuz-1\ninitrd /initrd.img-1\n",

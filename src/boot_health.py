@@ -144,14 +144,13 @@ def _is_rescue_initrd(name):
     return name.startswith("initramfs-0-rescue-") and name.endswith(".img")
 
 
-def _classify_boot_files(accessor, boot_entries, distro_id=None):
+def _classify_boot_files(boot_file_map, distro_id=None):
     """从 boot/ 目录条目中分类内核、initramfs 与其他引导文件（不跟进符号链接）。"""
     kernels = []
     initramfs = []
-    for name in boot_entries:
+    for name, size in boot_file_map.items():
         rel = f"boot/{name}"
         if name.startswith("vmlinuz-"):
-            size = _safe_file_size(accessor, rel)
             m_ver = VERSIONED_KERNEL_RE.fullmatch(name)
             m_arch = None if m_ver else ARCH_PRESET_KERNEL_RE.fullmatch(name)
             if distro_id == "alpine" and name in ("vmlinuz-lts", "vmlinuz-virt"):
@@ -179,7 +178,7 @@ def _classify_boot_files(accessor, boot_entries, distro_id=None):
             initramfs.append({
                 "name": name, "path": rel, "key": name.removeprefix("initramfs-"),
                 "naming": "preset", "fallback": False,
-                "bytes": _safe_file_size(accessor, rel), "matched_kernel": None,
+                "bytes": size, "matched_kernel": None,
             })
             continue
         if _is_rescue_initrd(name):
@@ -189,7 +188,7 @@ def _classify_boot_files(accessor, boot_entries, distro_id=None):
                 "key": name.removeprefix("initramfs-").removesuffix(".img"),
                 "naming": "rescue",
                 "fallback": False,
-                "bytes": _safe_file_size(accessor, rel),
+                "bytes": size,
                 "matched_kernel": None,
             })
             continue
@@ -204,7 +203,7 @@ def _classify_boot_files(accessor, boot_entries, distro_id=None):
                     "key": m.group(1),
                     "naming": "versioned",
                     "fallback": False,
-                    "bytes": _safe_file_size(accessor, rel),
+                    "bytes": size,
                     "matched_kernel": None,
                 })
                 matched = True
@@ -224,7 +223,7 @@ def _classify_boot_files(accessor, boot_entries, distro_id=None):
                 "key": arch_key,
                 "naming": "preset",
                 "fallback": is_fallback,
-                "bytes": _safe_file_size(accessor, rel),
+                "bytes": size,
                 "matched_kernel": None,
             })
     return kernels, initramfs
@@ -288,6 +287,9 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
                 continue
             fsize = boot_file_map.get(fname)
             present = fname in boot_file_map
+            if present and fsize is None:
+                unresolved.append({"line": line_no, "reason": "引用不是可核实的常规文件"})
+                continue
             ref = {
                 "line": line_no,
                 "kind": "kernel" if is_kernel else "initrd",
@@ -589,7 +591,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         boot_file_map = {}
         for name in boot_entries:
             boot_file_map[name] = _safe_file_size(accessor, f"boot/{name}")
-        kernels, initramfs = _classify_boot_files(accessor, boot_entries, distro_id)
+        kernels, initramfs = _classify_boot_files(boot_file_map, distro_id)
         if not kernels:
             gaps.append("目标 boot/ 目录内未发现 vmlinuz-* 内核文件")
         elif all(k["naming"] == "rescue" for k in kernels):
@@ -607,8 +609,15 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
     empty_media = []
     missing_modules = []
 
+    unverified = sum(item["bytes"] is None for item in kernels + initramfs)
+    if unverified:
+        gaps.append(f"有 {unverified} 个内核或镜像名称无法确认为常规文件，不计入已配对项")
+    kernel_keys = {(k["key"], k["naming"]) for k in kernels}
     for k in kernels:
-        matches = [img for img in initramfs if img["key"] == k["key"] and img["naming"] == k["naming"]]
+        if k["bytes"] is None:
+            continue
+        candidates = [img for img in initramfs if img["key"] == k["key"] and img["naming"] == k["naming"]]
+        matches = [img for img in candidates if img["bytes"] is not None]
         k["matched_initramfs"] = [img["name"] for img in matches]
         if k["bytes"] == 0:
             empty_media.append({"kind": "kernel", "name": k["name"], "key": k["key"]})
@@ -624,7 +633,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
                 if img["bytes"] == 0:
                     empty_media.append({"kind": "initrd", "name": img["name"], "key": img["key"]})
                     findings.append(f"initramfs 镜像为空：{img['path']}")
-        else:
+        elif not candidates:
             missing_initramfs.append({"kernel": k["name"], "key": k["key"]})
             findings.append(f"内核 {k['name']} 缺少配对的 initramfs 镜像")
 
@@ -638,7 +647,8 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
     orphan_initramfs = [
         {"name": img["name"], "key": img["key"], "fallback": img["fallback"]}
         for img in initramfs
-        if img["matched_kernel"] is None and img["naming"] != "rescue"
+        if img["bytes"] is not None and img["naming"] != "rescue"
+        and (img["key"], img["naming"]) not in kernel_keys
     ]
 
     # 检查 GRUB 配置与可选 BLS 配置

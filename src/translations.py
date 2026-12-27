@@ -391,9 +391,29 @@ EXACT = {
     "已禁用": "Disabled",
     "核对启动文件": "Check boot files",
     "块设备枚举超时，未取得设备清单": "Device enumeration timed out. No inventory available.",
+    "仅在内存中演练启动文件恢复和回滚，不写回副本或系统卷": "Rehearse boot file recovery and rollback in memory only. No files or volumes are modified.",
+    "含 broken 和 reference 两个子目录的样本目录": "Sample folder containing broken and reference subdirectories",
+    "独立保存的参考文件 SHA-256": "Independently recorded SHA-256 of the reference file",
+    "仅确认本次内存演练": "Confirm this in-memory rehearsal only",
+    "仅内存演练，未写入文件，不能证明系统可启动。": "Memory only. No files written. Bootability is unverified.",
+    "参考摘要": "Reference SHA-256",
+    "替换后": "After replacement",
+    "已回滚并核对原始字节": "Rolled back and verified original bytes",
+    "仅预览。核对样本来源后追加 --confirm": "Preview only. Check sample provenance, then append --confirm",
+    "替换后校验失败": "Replacement verification failed",
+    "内存回滚校验失败": "Memory rollback verification failed",
+    "样本目录不能包含上级跳转": "Parent traversal in sample path is forbidden",
+    "样本路径不能经过链接或重解析点": "Sample path cannot traverse links or reparse points",
+    "需要两个独立、大小合规、无链接的普通样本文件": "Two separate regular sample files within size limits are required. Links are refused.",
+    "参考样本与预先记录的 SHA-256 不符": "Reference SHA-256 does not match the independent record",
+    "参考样本未通过有限的格式核对": "Reference failed format checks",
+    "写入序号不同，请保留事务日志": "Sequence numbers differ. Preserve transaction logs.",
+    "缺少适合本演练的明确异常，请保留原始副本和日志": "No eligible defect. Preserve the original copy and logs.",
+    "确认码不符，请重新预览两份样本": "Confirmation mismatch. Preview both samples again.",
+    "无法读取演练样本": "Cannot read rehearsal samples",
     # CLI 帮助文本（argparse）
-    "主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help": (
-        "Host sensing & target discovery | see also: syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / mount-plan --help"
+    "主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help": (
+        "Host sensing & target discovery | see also: syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help"
     ),
     "主机 / 目标 / 全部 / 本机采样 / 离线评估 / 本机初筛 / 专项诊断 / Skill 清单 / 服务管理": (
         "host / scan / all / observe / assess / check / diagnose / skills / service actions"

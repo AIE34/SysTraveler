@@ -191,9 +191,6 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
 
 def mac_version(root):
     """只接受有界的扁平 XML 字典，不处理自定义实体或导出其他字段。"""
-    import re
-    from xml.etree import ElementTree
-
     unknown = {"status": "unconfirmed"}
     accessor = make_dir_accessor(root)
     path = MACOS["version_plist"][0]
@@ -202,6 +199,16 @@ def mac_version(root):
         return unknown
     data = accessor["read_prefix"](path, size + 1)
     if not data or len(data) != size:
+        return unknown
+    return parse_mac_version(data)
+
+
+def parse_mac_version(data):
+    import re
+    from xml.etree import ElementTree
+
+    unknown = {"status": "unconfirmed"}
+    if not data or len(data) >= 4096:
         return unknown
     try:
         text = data.decode("utf-8-sig")

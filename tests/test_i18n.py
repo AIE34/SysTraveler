@@ -304,6 +304,7 @@ class TestCLIIntegration(unittest.TestCase):
         self.assertTrue(out.isascii(), out)
         self.assertNotIn("??", out)
         self.assertIn("capabilities", out)
+        self.assertIn("boot-lab", out.replace("-\n", "-"))
         self.assertIn("mount-plan", out.replace("-\n", "-"))
         self.assertNotIn("windows", out)
         self.assertNotIn("sandbox", out)

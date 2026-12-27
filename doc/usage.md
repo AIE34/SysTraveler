@@ -561,3 +561,23 @@ syst scripts check scripts.json --id user.boot --report report.json
 ### 自检中的工具证据
 
 查看 `syst capabilities --target /mnt/linux-copy --json` 的 `platform.evidence_scope`。只有 `offline_target` 代表离线目标的文件证据。发现候选分区但未读取其内容时为 `none`，救援环境的结果单列在 `host_platform`。读取目录副本时，包管理器、网络、GRUB 和 initramfs 的 `present_tools` 仅计非空普通文件。即使标为 `detected`，也未确认工具可执行或适用于修复。
+
+### 启动文件恢复演练
+
+`syst boot-lab` 只在内存中试验替换和回滚。请单独准备样本目录，勿指向系统卷。示例目录 `samples` 中只需以下两组文件中的一组，文件名区分大小写。
+
+| 模式 | 异常副本 | 独立参考副本 |
+| --- | --- | --- |
+| bcd | `broken/BCD` 为空，或有 REGF 标识且截断、头部校验不符 | `reference/BCD` 的有限头部检查一致，单文件最多 4 MiB |
+| macos-version | `broken/SystemVersion.plist` 为空 | `reference/SystemVersion.plist` 能提取版本声明，最多 4095 字节 |
+
+从已验证的同一目标备份记录中取得参考文件的 SHA-256，替换示例占位符。临时计算陌生文件的摘要无法证明其来源。确认原始采集、备份和卷归属后运行预览。
+
+```sh
+syst boot-lab bcd samples --reference-sha256 <独立参考摘要> --json
+syst boot-lab macos-version samples --reference-sha256 <独立参考摘要> --json
+```
+
+复核两份摘要、模式和异常后，在对应命令末尾追加 `--confirm <confirmation 的值>`。程序重新读取样本，确认码只适用于相同模式和相同文件内容。内存备份后替换、复查，即使验证失败也尝试回滚。成功时 `rolled_back` 为真，`restored_sha256` 与 `source_sha256` 相同。
+
+缺失、超限、链接、BCD 写入序号不同或非空的未知版本文件均拒绝演练。保留原始事务日志。程序不写回文件、不导出替换件、不回放日志，也不改变 BCD 启动项、系统签名或 APFS 卷组。演练成功仅说明内存操作可逆，不能验证真实启动恢复。

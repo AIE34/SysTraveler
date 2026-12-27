@@ -614,9 +614,20 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
             return None
 
     def read_prefix(relative, limit=4096):
+        return read_bytes(relative, limit) if 0 < limit <= 4096 else None
+
+    def read_boot_sample(relative):
+        if relative not in ("broken/BCD", "reference/BCD",
+                            "broken/SystemVersion.plist", "reference/SystemVersion.plist"):
+            return None
+        limit = 4 * 1024 * 1024 if relative.endswith("/BCD") else 4095
+        data = read_bytes(relative, limit + 1, whole=True)
+        return data if data is not None and len(data) <= limit else None
+
+    def read_bytes(relative, limit, *, whole=False):
         """只读普通文件头，打开后复核身份，避免将替换的链接或特殊文件作为证据。"""
         target = _safe_resolve(root, relative)
-        if target is None or not 0 < limit <= 4096:
+        if target is None:
             return None
         try:
             meta = target.lstat()
@@ -630,7 +641,17 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
                 if (not os.path.samestat(meta, actual) or not stat.S_ISREG(actual.st_mode)
                         or actual.st_nlink != 1 or _is_unsafe_meta(actual, root.lstat().st_dev)):
                     return None
-                return os.read(fd, limit)
+                if not whole:
+                    return os.read(fd, limit)
+                if actual.st_size >= limit:
+                    return None
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    raw = stream.read(limit)
+                after = os.fstat(fd)
+                if (actual.st_size == len(raw) == after.st_size and after.st_nlink == 1
+                        and actual.st_mtime_ns == after.st_mtime_ns):
+                    return raw
+                return None
             finally:
                 os.close(fd)
         except OSError:
@@ -657,6 +678,7 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         "tool_present": lambda path: bool(file_size(path)),
         "read_text": read_text,
         "read_prefix": read_prefix,
+        "read_boot_sample": read_boot_sample,
         "source": str(root),
     }
 

@@ -159,6 +159,21 @@ def efi_ref(report):
     return entries[0]
 
 
+def _boot_candidate_safe(root, candidate):
+    """块设备须能核实同盘。单个 GPT 副本的行由 layout 统一验证偏移范围。"""
+    if candidate.get("path") == root.get("path"):
+        return False
+    if any(row.get("protected") or row.get("conflict") or row.get("mounts")
+           for row in (root, candidate)):
+        return False
+    if any("device" in row or "disk" in row for row in (root, candidate)):
+        if not root.get("disk") or root["disk"] != candidate.get("disk"):
+            return False
+        if root.get("device") and root["device"] == candidate.get("device"):
+            return False
+    return True
+
+
 def plan_efi(data, rows, root, uid):
     """限定为一次 /boot/efi 的 vfat 8 位 UUID 引用修改，并复核整份配置无剩余风险。"""
     report = diagnose(data, rows, root)
@@ -169,7 +184,7 @@ def plan_efi(data, rows, root, uid):
         raise ValueError("只允许修复已失配的 /boot/efi vfat UUID，根分区必须匹配")
     candidates = [r for r in rows if (r.get("uuid") or "").lower() == (uid or "").lower()]
     if (len(candidates) != 1 or candidates[0] == root or candidates[0]["fs"] != "vfat"
-            or candidates[0].get("protected")
+            or not _boot_candidate_safe(root, candidates[0])
             or not re.fullmatch(r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", candidates[0].get("uuid") or "")
             or any(candidates[0]["path"] in r["matches"] for r in report.evidence)):
         raise ValueError("需选择同盘唯一、未被引用的 vfat EFI 分区")
@@ -205,8 +220,9 @@ def plan(data, rows, root, uid):
             not re.fullmatch(r"UUID=[0-9a-fA-F-]{36}", entry["reference"]) or
             not any(r["mount"] == "/" and r["status"] == "clear" for r in report.evidence)):
         raise ValueError("只允许修复已失配的 /boot UUID，根分区必须匹配")
-    candidates = [r for r in rows if r["uuid"] == uid]
-    if (len(candidates) != 1 or candidates[0] == root or candidates[0]["fs"] != "ext4"
+    candidates = [r for r in rows if (r.get("uuid") or "").lower() == (uid or "").lower()]
+    if (len(candidates) != 1 or candidates[0]["uuid"] != uid or candidates[0]["fs"] != "ext4"
+            or not _boot_candidate_safe(root, candidates[0])
             or any(candidates[0]["path"] in r["matches"] for r in report.evidence)):
         raise ValueError("需选择副本中唯一、未被引用的 ext4 启动分区")
     lines = data.decode().splitlines(keepends=True)
@@ -504,7 +520,7 @@ def probe_case(disk, rows, root, report, options):
                 continue
             matches = refs[0]["matches"]
             for row in rows:
-                if row == root or row.get("protected") or row.get("fs") != fs:
+                if row.get("fs") != fs or not _boot_candidate_safe(root, row):
                     continue
                 if row in options or matches == [row["path"]]:
                     targets[row["path"]] = row

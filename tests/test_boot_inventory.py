@@ -1,4 +1,5 @@
 import io
+import os
 import json
 from pathlib import Path
 import struct
@@ -42,6 +43,32 @@ class BootInventory(unittest.TestCase):
         data[128:132] = bytes([80, 69, 0, 0])
         data[132:134] = machine.to_bytes(2, "little")
         return bytes(data)
+
+    def test_brief_prioritizes_warnings_without_claiming_bootability(self):
+        self.put(boot.WINDOWS["kernel"][0])
+        self.put(boot.WINDOWS["loader"][0])
+        self.put("esp/" + boot.EFI["bcd"][0], b"")
+        self.put("esp/EFI/BOOT/BOOTAA64.EFI", self.pe(0x8664))
+        args = [str(self.root), "--brief", "--architecture", "--efi", str(self.root / "esp"), "--bcd-header"]
+        with (patch("i18n.get_mode", return_value="ascii"),
+              patch("shutil.get_terminal_size", return_value=os.terminal_size((36, 25))),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            boot.main(args)
+            text = out.getvalue()
+            self.assertTrue(text.isascii())
+            for part in ("EFI/bcd", "BCD header", "BOOTAA64.EFI", "aarch64", "x86_64",
+                         "Bootability unverified", "syst search --system windows"):
+                self.assertIn(part, text)
+            self.assertLess(text.index("EFI/bcd"), text.index("syst search"))
+            self.assertIn("syst search --system windows BCD", text.splitlines())
+            self.assertTrue(all(len(line) <= 36 for line in text.splitlines()))
+        self.put(boot.MACOS["version_plist"][0])
+        with patch("i18n.get_mode", return_value="zh"), patch("sys.stdout", new_callable=io.StringIO) as out:
+            boot.main(args)
+            self.assertIn("请先核对目录归属", out.getvalue())
+            self.assertNotIn("syst search", out.getvalue())
+        with self.assertRaises(SystemExit), patch("sys.stderr", new_callable=io.StringIO):
+            boot.main(args + ["--json"])
 
     def test_pe_header_limits_and_unknown_types(self):
         data = self.pe(0xAA64)

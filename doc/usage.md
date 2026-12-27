@@ -276,6 +276,8 @@ node local_router.mjs qwen.gguf
 
 ### 核对离线文件架构
 
+窄屏可先运行 `syst boot-files /mnt/windows --efi /mnt/esp --brief` 或 `syst boot-files /Volumes/SystemCopy --brief`。简报优先提示归属不明和空文件，按需叠加文件头检查。没有提示不代表启动文件齐全。去掉 `--brief` 核对未确认项，脚本请单独使用 `--json`。
+
 `syst boot-files /mnt/windows --efi /mnt/esp --architecture --json` 在 `architectures.system` 和 `architectures.efi` 逐文件列出架构。仅在明确指定 `--architecture` 时才读取文件头，默认仍只检查文件状态。每个固定路径最多读取 4096 字节，链接、多重硬链接、头部截断及未知类型均不推断架构。不会加载目标程序，不能据此确认签名、兼容性或启动成功。
 
 可移动介质的非空标准文件按 [UEFI 2.10 §3.5.1.1](https://uefi.org/sites/default/files/resources/UEFI_Spec_2_10_Aug29.pdf#page=170) 核对。可同时放置 x86、x64、IA64、ARM、AArch64、RISC-V 和 LoongArch 文件。查看 `removable_checks` 中的 `status`，`match` 表示机器码符合文件名，`mismatch` 表示已识别的机器码不符，`unconfirmed` 表示头部无法识别。请先核对介质来源，勿直接重命名。

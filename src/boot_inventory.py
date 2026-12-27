@@ -273,6 +273,55 @@ def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False
     return report
 
 
+def brief(report):
+    """仅汇总既有报告，不为简报追加文件读取。"""
+    import shutil
+    from capabilities import wrap_brief
+
+    system = report["system"]
+    names = {"unknown": "证据不足", "ambiguous": "同时存在多种系统标识",
+             "windows": "Windows", "macos": "macOS"}
+    lines = [tr("系统标识") + "  " + tr(names[system])]
+    if system in ("unknown", "ambiguous"):
+        lines.append(tr("下一步  请先核对目录归属。"))
+    groups = list(report["candidates"].items())
+    if report["windows_efi"] is not None:
+        groups.append(("EFI", report["windows_efi"]))
+    empty = []
+    pending = 0
+    for name, rows in groups:
+        for key, state in rows.items():
+            if key in DETAILS and all(part in rows for part in DETAILS[key]):
+                continue
+            if state == "empty":
+                empty.append(name + "/" + key)
+            elif state == "unconfirmed":
+                pending += 1
+    if empty:
+        lines.append(tr("空文件，需核实") + "  " + ", ".join(empty))
+    if "bcd_header" in report:
+        lines.append(tr("BCD 文件头") + "  " + tr(BCD_LABELS[report["bcd_header"]]))
+    for check in report.get("removable_checks", []):
+        if check["status"] == "mismatch":
+            lines.append(tr("文件名与架构不符") + "  " + check["path"] + "  " +
+                         tr("应为") + " " + check["expected"] + "  " +
+                         tr("实际") + " " + PE_MACHINES[check["machine"]])
+    if "architectures" in report:
+        arches = {arch for files in report["architectures"].values() for arch in files.values()}
+        labels = [tr("未确认") if a == "unconfirmed" else a for a in sorted(arches or {"unconfirmed"})]
+        lines.append(tr("文件头架构") + "  " + ", ".join(labels))
+    if "macos_version" in report:
+        info = report["macos_version"]
+        lines.append(tr("版本文件声明") + "  " + (info.get("version") or tr("未确认")))
+    if pending:
+        lines.append(tr("未确认的文件项") + "  " + str(pending))
+    lines.append(tr("只读检查，未验证可启动性。去掉 --brief 查看逐项状态。"))
+    if system in ("windows", "macos"):
+        topic = "BCD" if system == "windows" else "APFS"
+        lines.extend([tr("下一步"), f"syst search --system {system} {topic}"])
+    return wrap_brief("\n".join(lines), max(2, shutil.get_terminal_size().columns))
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst boot-files", allow_abbrev=False, description=tr("只读检查 Windows / macOS 目录中的系统文件标识"))
     parser.add_argument("root", type=Path, help=tr("已挂载的系统根目录或副本"))
@@ -280,7 +329,9 @@ def main(argv):
     parser.add_argument("--macos-version", action="store_true", help=tr("核对 SystemVersion.plist 的版本与构建号"))
     parser.add_argument("--bcd-header", action="store_true", help=tr("仅核对 EFI 分区 BCD 前 512 字节及文件大小"))
     parser.add_argument("--architecture", action="store_true", help=tr("只读核对 Windows、EFI 与 macOS 文件头架构"))
-    parser.add_argument("--json", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument("--brief", action="store_true", help=tr("仅显示系统标识、异常线索和下一步"))
     args = parser.parse_args(argv)
     if args.bcd_header and args.efi is None:
         parser.error(tr("--bcd-header 需要 --efi"))
@@ -292,6 +343,11 @@ def main(argv):
                           bcd=args.bcd_header, version=args.macos_version)
     if args.json:
         print(json.dumps(report, indent=2))
+        return 0
+    if args.brief:
+        from i18n import raw_output
+        with raw_output():
+            print(brief(report))
         return 0
     names = {"unknown": "证据不足", "ambiguous": "同时存在多种系统标识",
              "windows": "Windows", "macos": "macOS"}

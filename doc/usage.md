@@ -627,6 +627,10 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 
 `syst probes probe.offline_boot --root /mnt/linux-copy --run --json` 可查看根参数是否已核对。目录副本缺少设备清单时不能确认 UUID 归属。行尾注释中的旧参数不参与判断。重复的 `root=`、动态变量、复杂引号、转义及 `--` 后的参数都可能影响实际启动结果，请在原机核实生效条目。修复预览只处理能唯一定位的简单字面量，存在歧义时不生成替换内容。
 
+### 服务运行身份失败
+
+从离线副本运行 `syst probes probe.offline_logs --root /mnt/linux-copy --run --json`。systemd 服务主进程或控制进程以 `217/USER`、`216/GROUP` 退出时会记录 `unit_identity`。这是历史线索，无法单凭退出码判断账户不存在。用 `syst search --system debian "status=217/USER"` 查卡，或用 `syst search --plan service.identity` 查看人工核对步骤。请对照 [systemd.exec 的退出状态](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Process%20Exit%20Codes)，保留原服务权限。
+
 ### SUSE Linux Enterprise Server
 
 `syst capabilities --target /mnt/sles-copy --json` 保留 `sles` 标识。参考 [SLES 12 SP1 系统标识样本](https://github.com/python-distro/distro/blob/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/sles12/etc/os-release)，其余为模拟路径测试。目录存在不能证明已导入签名密钥，openSUSE 的 EFI 目录也不能证明 SLES 使用了该引导器。查锁冲突可用 `syst search --system sles "zypper PackageKit"`。涉及 Btrfs 时先核对实际启动子卷和快照，不自动清理锁或重建启动文件。

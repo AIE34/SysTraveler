@@ -10,6 +10,8 @@ from retrieval import search
 
 # (问题, 已知目标属性, 期望首条)。None 表示没有合适候选。
 CASES = (
+    ("status=217/USER", {"mode": "offline", "system": "debian"}, "service.identity"),
+    ("status=216/GROUP", {"mode": "check", "system": "fedora"}, "service.identity"),
     ("NVMe I/O timeout", {}, "disk.io"),
     ("IP 能通域名不通", {}, "network.dns"),
     ("DHCP 获取地址超时", {"mode": "live"}, "network.dhcp"),

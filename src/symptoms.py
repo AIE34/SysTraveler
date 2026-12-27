@@ -25,6 +25,10 @@ SIGNALS = {
     "代理配置不可达": r"could not connect to proxy|proxyconnect tcp|failed to connect to [^\n]{0,60}\bproxy\b",
     "IP 地址冲突": r"IPv6 duplicate address [0-9a-fA-F:]+ used by [0-9a-fA-F:]+ detected|(?<!no )duplicate address detected|arp[^\n]{0,50}duplicate",
     "服务启动超时": r"start operation timed out",
+    "服务用户或组设置失败": (
+        r"(?:^|\s)[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
+        r"code=exited,\s*status=(?:217/USER|216/GROUP)\s*$"
+    ),
     "服务环境或程序缺失": r"status=203/exec|status=200/chdir|failed to load environment files",
     # 只认 cron 单元/守护进程失败与 crontab 语法错误，不把 pam_unix(cron:session) 等会话行算进来。
     "定时任务执行异常": r"(?:cron\.service|anacron|crond)[^\n]{0,60}(?:failed|error)|bad minute|bad hour|bad day|error in crontab|systemd-timer[^\n]{0,40}(?:failed|error)",

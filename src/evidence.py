@@ -15,6 +15,7 @@ SIGNALS = {
     "代理配置不可达": "proxy",
     "IP 地址冲突": "ip_conflict",
     "服务启动超时": "timeout",
+    "服务用户或组设置失败": "unit_identity",
     "服务环境或程序缺失": "env_missing",
     "定时任务执行异常": "timer",
     "显卡驱动或显示异常": "gpu",

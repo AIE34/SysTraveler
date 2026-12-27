@@ -370,6 +370,28 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ServiceIdentityTests(unittest.TestCase):
+    def test_unit_identity_exit_codes_remain_historical(self):
+        for process, status in (("Main", "217/USER"), ("Control", "216/GROUP")):
+            line = f"systemd[1]: private-unit.service: {process} process exited, code=exited, status={status}"
+            self.assertEqual(signals(line), {"服务用户或组设置失败": 1})
+            result = explain_report(history_report(line))
+            self.assertEqual(option_ids(result), {"service.identity"})
+            self.assertNotIn("private-unit", str(result))
+            row = result["options"][0]
+            self.assertFalse(row["current"])
+            self.assertEqual(row["confidence"], "待核实")
+            self.assertFalse(option_ids(explain_report(history_report(line, system="windows"))))
+
+    def test_identity_noise_and_other_exit_reasons(self):
+        line = "app.service: Main process exited, code=exited, status="
+        for suffix in ("217/GROUP", "216/USER", "217/USER2", "217/USER resolved", "217", "203/EXEC"):
+            self.assertNotIn("服务用户或组设置失败", signals(line + suffix))
+        for example in ("status=217/USER", line.replace(".service", ".timer") + "216/GROUP",
+                        line.replace("code=exited", "code=killed") + "217/USER"):
+            self.assertNotIn("服务用户或组设置失败", signals(example))
+
+
 class PackageManagerDiagnostics(unittest.TestCase):
     def test_only_matching_distribution_gets_historical_card(self):
         cases = (

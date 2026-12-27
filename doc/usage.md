@@ -367,6 +367,8 @@ syst cards export my-backup.json
 | 3 添加卡片 | 填写标题、典型表现、排除条件、下一步，选择适用范围与已有证据码 |
 | 4 恢复内置卡 | 取消隐藏或丢弃本地修改，恢复随程序发布的版本 |
 
+查卡时 `macos / darwin / osx`、`windows / win32 / win64`、`arch / archlinux` 分别视为相同系统。架构可另填 `aarch64 / arm64`、`x86_64 / amd64 / x86-64` 或 `loongarch64 / loong64`。openSUSE Leap 与 Tumbleweed 仍分别匹配。个人卡不扩大内置证据的适用范围。例如未限制系统、关联 `pacman_lock` 的个人卡可以手动查询，但 Ubuntu 报告即使混有 pacman 错误也不会自动推荐它。
+
 个人卡默认可选仅手动检索，关联证据后可作为待核实候选。删除个人卡须确认且不能撤销。内置卡只允许改写说明或隐藏，底层检测规则和修复指引保持独立。个人卡无法注册命令或修复操作。
 
 数据位于当前用户的 `$XDG_CONFIG_HOME/syst/cards.sqlite3`，默认使用 `~/.config/syst/cards.sqlite3` 或 Windows 的 `%APPDATA%/syst/cards.sqlite3`。本地修改和新卡只参与本地全文检索，不上传卡片内容。手工输入的在线查询会发送给所选服务。

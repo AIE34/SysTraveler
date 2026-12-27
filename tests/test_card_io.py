@@ -76,3 +76,30 @@ class CardExchange(unittest.TestCase):
         card_io.write_file(path, {self.key: dict(self.row, arch="arm64")})
         card_io.import_file(path, True)
         self.assertEqual(library.changes()[self.key]["arch"], "aarch64")
+
+    def test_aliases_on_both_sides_preserve_distribution_boundaries(self):
+        from retrieval import search
+        for saved, query, excluded in (("darwin", "macOS", "win32"), ("windows", "Win64", "osx"),
+                                       ("archlinux", "arch", "ubuntu"),
+                                       ("opensuse-leap", "opensuse-leap", "opensuse-tumbleweed")):
+            with self.subTest(saved=saved):
+                row = dict(self.row, title="sampleunique", system=saved, arch="arm64")
+                library.change(self.key, row)
+                def matches(system, arch="aarch64"):
+                    return search("sampleunique", system=system, arch=arch, mode="offline")["options"]
+                self.assertEqual(matches(" " + query + " ")[0]["id"], self.key)
+                self.assertFalse(matches(excluded))
+                self.assertFalse(matches(query, "amd64"))
+                self.assertEqual(library.changes()[self.key], row)
+
+    def test_mixed_history_does_not_expand_evidence_scope(self):
+        from retrieval import explain, search
+        library.change(self.key, dict(self.row, title="sampleunique", code="pacman_lock"))
+        for system in ("ubuntu", "arch", ""):
+            report = dict(mode="offline", target_os={"id": system},
+                          history=[dict(signal="空间不足"), dict(signal="pacman 事务锁冲突")])
+            options = explain(report)["options"]
+            self.assertEqual(self.key in {r["id"] for r in options}, system == "arch")
+        result = search("sampleunique", mode="offline", system="ubuntu")["options"][0]
+        self.assertEqual(result["id"], self.key)
+        self.assertFalse(result["auto"])

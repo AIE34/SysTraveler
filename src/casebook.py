@@ -37,7 +37,7 @@ def reference(key):
 
 def eligible(mode=None, system=None, version=None, arch=None, *, browse=False):
     """只有显式浏览可以跨未知平台搜索。自动诊断缺少属性时不猜测特例。"""
-    arch = (arch or "").lower()
+    arch = (arch or "").strip().lower()
     arch = ARCHES.get(arch, arch)
     system = (system or "").strip().lower()
     if system == "freebsd" or mode and mode not in MODES:

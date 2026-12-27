@@ -7,7 +7,7 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from casebook import ARCHES, CARDS, MODES, SCENES, SYSTEMS, VERSIONS, ARCH
+from casebook import ARCHES, CARDS, MODES, SCENES, SYSTEMS, VERSIONS, ARCH, WINDOWS, MACOS
 from kb.model import Card
 
 BASE = {c.key: c for c in CARDS}
@@ -65,12 +65,26 @@ def changes():
         return result
 
 
+def scope_value(field, value):
+    """只合并同一个平台的名称，不合并同系列发行版、版本或指令集。"""
+    value = str(value or "").strip().lower()
+    if field == "arch":
+        return ARCHES.get(value, value)
+    if field == "system":
+        if value in WINDOWS:
+            return "windows"
+        if value in MACOS:
+            return "macos"
+        if value == "archlinux":
+            return "arch"
+    return value
+
+
 def overlay(cards, context, browse, data):
     """内置卡只能改文案，不能扩大适用范围。个人卡可选绑定一个现有证据码。"""
-    context = dict(context)
-    arch = str(context.get("arch") or "").lower()
-    context["arch"] = ARCHES.get(arch, arch)
+    scope = {k: scope_value(k, context.get(k)) for k in ("mode", "system", "arch", "version")}
     result = {c.key: c for c in cards}
+    allowed_codes = {code for card in result.values() for code in card.signals}
     for key, row in data.items():
         if row is None:
             result.pop(key, None)
@@ -80,10 +94,11 @@ def overlay(cards, context, browse, data):
                 continue
             signals = BASE[key].signals
         else:
-            if any(row.get(k) and (context.get(k) or not browse)
-                   and row[k] != str(context.get(k) or "").lower() for k in ("mode","system","arch","version")):
+            if any(row.get(k) and (value or not browse) and scope_value(k, row[k]) != value
+                   for k, value in scope.items()):
                 continue
-            signals = (row["code"],) if row.get("code") else ()
+            # 个人卡不扩大内置证据的适用范围。跨平台时仍允许手动查看说明。
+            signals = (row["code"],) if row.get("code") in allowed_codes else ()
         result[key] = Card(key, signals, *(row[k] for k in FIELDS))
     return tuple(result.values())
 

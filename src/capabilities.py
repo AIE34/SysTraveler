@@ -106,7 +106,7 @@ def _inspect_target(target_path, devices):
     if target_path.startswith("/dev/"):
         return None, "设备路径不在当前只读 discover 清单中，拒绝绕过清单访问"
     try:
-        return path_row(target_path, devices), None
+        return path_row(target_path, devices, boot_files=True), None
     except (OSError, ValueError) as exc:
         return None, f"目标路径样本不可用：{exc}"
 
@@ -207,6 +207,7 @@ def _build_capabilities(
     is_lvm_single = bool(row.get("lvm_single_disk")) if is_lvm else False
     has_stable_id = bool(row.get("uuid") and (row.get("partuuid") or is_lvm)) if is_block else False
     is_windows = (row.get("os") or {}).get("id") == "windows" or row_fs in ("ntfs", "ntfs3")
+    is_macos = (row.get("os") or {}).get("id") == "macos"
     is_vfat = row_fs == "vfat"
 
     target_evidence = []
@@ -299,13 +300,15 @@ def _build_capabilities(
     can_read_offline = bool(
         target_row
         and row.get("selectable")
-        and not is_windows
+        and not is_windows and not is_macos
         and (
             is_root_dir
             or (is_block and not is_mounted and is_supported_linux_fs and fs_read_tool_ok)
         )
     )
-    if is_windows:
+    if row.get("boot_files"):
+        read_reason = f'{os_info["name"]} 仅核对目录标识，详情见 syst boot-files，不支持 Linux 离线修复'
+    elif is_windows:
         if is_block and not is_mounted:
             read_reason = (
                 "检测到 Windows NTFS 卷且宿主机存在 ntfsls，可做只读系统标识探测；暂不支持离线配置诊断与修复"
@@ -333,13 +336,13 @@ def _build_capabilities(
         "target.read_offline",
         "离线系统文件只读读取",
         "read",
-        "available" if can_read_offline else ("limited" if is_windows or is_vfat else "blocked"),
+        "available" if can_read_offline else ("limited" if is_windows or is_macos or is_vfat else "blocked"),
         can_read_offline,
         read_reason,
         target_evidence,
         {
             "locate": _dim_entry("available" if target_row else "blocked", "依赖有效目标定位"),
-            "read": _dim_entry("available" if can_read_offline else ("limited" if is_windows or is_vfat else "blocked"), read_reason),
+            "read": _dim_entry("available" if can_read_offline else ("limited" if is_windows or is_macos or is_vfat else "blocked"), read_reason),
             "diagnose": _dim_entry("not_applicable", "仅读取静态文本，由诊断模块判定"),
             "inject": _dim_entry("denied", "只读能力禁止注入"),
             "repair_prerequisites": _dim_entry("not_satisfied", "可读不等于可写或可修复"),
@@ -780,15 +783,16 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
         selected_target
         and "device" not in selected_target
         and selected_target.get("type") == "root"
-        and (selected_target.get("os") or {}).get("id") != "windows"
+        and (selected_target.get("os") or {}).get("id") not in ("windows", "macos")
     )
-    resolved_target_accessor = None if target_error else target_accessor
+    directory_inventory = (selected_target or {}).get("boot_files")
+    resolved_target_accessor = None if target_error or directory_inventory else target_accessor
     if resolved_target_accessor is None and is_target_dir and selected_target.get("path"):
         resolved_target_accessor = make_dir_accessor(selected_target["path"])
 
     target_os = (
         {"id": distro, "name": distro, "version": ""}
-        if distro
+        if distro and not directory_inventory
         else (selected_target.get("os") if selected_target and selected_target.get("os") else None)
     )
     host_os = host.get("os")
@@ -886,6 +890,7 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
             ),
             "target_error": target_error,
         },
+        "boot_files": directory_inventory,
         "platform": platform_report,
         "host_platform": host_platform_report,
         "boot_health": boot_health_report,
@@ -924,7 +929,10 @@ def format_brief(report, *, explicit=False, english=False):
         heading = label("目标", "Target") if explicit else label("自动候选", "Auto candidate")
         lines.append(f"{heading}  {target.get('path') or unknown}")
         read = caps["target.read_offline"]
-        if read["allowed"]:
+        if report.get("boot_files"):
+            lines.append(label("仅识别目录  ", "Directory only  ") + target["os"]["name"])
+            lines.append(label("下一步  ", "Next  ") + "syst boot-files <path>")
+        elif read["allowed"]:
             lines.append(label("离线诊断  可读取静态配置", "Offline  Static configuration readable"))
             health = report["boot_health"]
             status = {"risk": "Pairing risk detected", "clue": "Unpaired image found",
@@ -932,7 +940,9 @@ def format_brief(report, *, explicit=False, english=False):
             lines.append(label("引导检查  " + (health.get("summary") or "证据不足"), "Boot files  " + status))
         else:
             lines.append(label("离线诊断  " + read["reason"], "Offline  " + read["status"]))
-    if host.get("runtime") != "linux" or host.get("architecture") != "x86_64":
+    if report.get("boot_files"):
+        lines.append(label("未验证启动，未开放修复", "Boot unverified. Repair unavailable."))
+    elif host.get("runtime") != "linux" or host.get("architecture") != "x86_64":
         lines.append(label("隔离启动  需要 x86_64 Linux，仍可检查已挂载目录",
                            "Boot lab requires x86_64 Linux. Directory checks available."))
     else:

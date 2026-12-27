@@ -458,6 +458,15 @@ EXACT = {
         "Device inventory unavailable. Target selection stopped. Check lsblk and permissions. "
         "For directory copies see syst probes --help."
     ),
+    "template 在新目录创建禁用规则和清单": "With template, create a disabled rule and manifest in a new directory",
+    "--rule 仅用于 template": "--rule is only supported by template",
+    "已在新目录创建禁用的示例，未登记": "Disabled example created without registration in",
+    "进入该目录，编辑 boot.syst 后运行 syst scripts preview scripts.json": "Enter that directory, edit boot.syst and run syst scripts preview scripts.json",
+    "template 输出 JSON 时需要 --rule": "JSON output for template requires --rule",
+    "示例目录已存在，请换用新的目录名": "Example directory exists. Use a new directory name.",
+    "核对 Windows 加载器": "Review the Windows loader",
+    "核对 macOS 版本文件与启动服务": "Review macOS version file and launchd",
+    "核对 Linux 包管理与引导状态": "Review Linux package manager and boot status",
     # CLI 帮助文本（argparse）
     "主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help": (
         "Host sensing & target discovery | see also: syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help"

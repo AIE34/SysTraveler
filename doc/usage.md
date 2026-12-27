@@ -537,6 +537,16 @@ syst repair --case demo --verify
 
 ### 自定义报告规则
 
+快速开始时选择一种系统，运行下列命令之一。最后的系统名决定规则适用的报告类型，目录名可以自定。
+
+```sh
+syst scripts template my-windows --rule windows
+syst scripts template my-mac --rule macos
+syst scripts template my-linux --rule linux
+```
+
+每条命令在新目录创建 `scripts.json` 与 `boot.syst`，已有目录会被拒绝。进入目录后编辑条件，再运行 `syst scripts preview scripts.json` 查看清单。示例编号为 `user.boot`。创建与预览不会登记或比较报告。Windows 可生成和预览示例，登记及比较仍限满足权限检查的 POSIX 环境。
+
 在满足上述登记条件的 POSIX 私有目录中，可对已有 Windows 或 macOS 报告做一次只读比较。先用 `syst scripts template scripts.json` 创建清单，将模板中 `user.boot` 的文件名改为 `boot.syst`，保留只读、禁用设置。在同目录创建以下 UTF-8 文件 `boot.syst`，核对 Windows 内核非空且 EFI 加载器为空的组合。
 
 ```json

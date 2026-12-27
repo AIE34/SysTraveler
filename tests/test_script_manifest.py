@@ -62,6 +62,28 @@ class ScriptManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scripts.preview(self.path)
 
+    def test_rule_template_is_portable_disabled_and_exclusive(self):
+        from script_checks import conditions
+        for system in ("linux", "windows", "macos"):
+            folder = self.folder / ("目录 " + system)
+            args = ["template", str(folder), "--rule", system, "--json"]
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(scripts.main(args), 0)
+                report = json.loads(out.getvalue())
+            self.assertFalse(report["authorized"] or report["enabled"] or report["registered"])
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["boot.syst", "scripts.json"])
+            row, = scripts.preview(folder / report["manifest"])["scripts"]
+            self.assertEqual(row["state"], "present")
+            self.assertIs(row["enabled"], False)
+            self.assertEqual(row["permission"], "read")
+            self.assertEqual(row["file"], report["rule"])
+            rule = folder / row["file"]
+            self.assertEqual(conditions(rule.read_bytes())[0], system)
+            rule.write_bytes(b"personal changes")
+            with patch("sys.stderr", new_callable=io.StringIO):
+                self.assertEqual(scripts.main(args), 1)
+            self.assertEqual(rule.read_bytes(), b"personal changes")
+
     def test_link_rejected(self):
         self.write(self.row)
         try:

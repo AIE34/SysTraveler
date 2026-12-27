@@ -72,6 +72,29 @@ def preview(path):
                 scripts=rows, read_only=True, authorized=False)
 
 
+RULE_EXAMPLES = {
+    "windows": ("核对 Windows 加载器", {"kernel": "present", "winload_efi": "empty"}),
+    "macos": ("核对 macOS 版本文件与启动服务", {"version_plist": "present", "launchd": "present"}),
+    "linux": ("核对 Linux 包管理与引导状态", {"package_manager": "partial", "boot_health": "unknown"}),
+}
+
+
+def rule_template(folder, system):
+    """在新目录内独占创建规则与清单，不覆盖、不登记，也不读取报告。"""
+    purpose, fields = RULE_EXAMPLES[system]
+    entry = dict(id="user.boot", file="boot.syst", purpose=purpose, permission="read", enabled=False)
+    manifest = dict(schema=SCHEMA, scripts=[entry])
+    rule = dict(schema="syst.check/1", system=system, all=fields)
+    folder.mkdir(mode=0o700)
+    for name, data in ((entry["file"], rule), ("scripts.json", manifest)):
+        with (folder / name).open("x", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+    return dict(schema="syst.scripts.template/1", system=system, directory=str(folder),
+                manifest="scripts.json", rule=entry["file"], id=entry["id"], enabled=False,
+                registered=False, authorized=False)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("管理禁用清单，check 只比较报告字段"))
     parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister", "check"))
@@ -80,7 +103,10 @@ def main(argv):
     parser.add_argument("--confirm", help=tr("提供对应操作预览中的确认码"))
     parser.add_argument("--id", help=tr("check 使用的规则编号"))
     parser.add_argument("--report", type=Path, help=tr("boot-files 或 capabilities 导出的 JSON 文件"))
+    parser.add_argument("--rule", choices=RULE_EXAMPLES, help=tr("template 在新目录创建禁用规则和清单"))
     args = parser.parse_args(argv)
+    if args.rule and args.action != "template":
+        parser.error(tr("--rule 仅用于 template"))
     if args.action == "check":
         if not args.file or not args.id or not args.report:
             parser.error("check 需要清单文件、--id 和 --report")
@@ -108,8 +134,16 @@ def main(argv):
                     print("仅预览。确认后追加 --confirm", result["confirmation"])
             return 0
         if args.action == "template":
+            if args.rule:
+                result = rule_template(args.file, args.rule)
+                if args.json:
+                    print(json.dumps(result, indent=2))
+                else:
+                    print(tr("已在新目录创建禁用的示例，未登记"), repr(str(args.file)))
+                    print(tr("进入该目录，编辑 boot.syst 后运行 syst scripts preview scripts.json"))
+                return 0
             if args.json:
-                parser.error("--json 仅用于 preview")
+                parser.error(tr("template 输出 JSON 时需要 --rule"))
             with args.file.open("x", encoding="utf-8") as stream:
                 json.dump(EXAMPLE, stream, ensure_ascii=False, indent=2)
                 stream.write("\n")
@@ -157,7 +191,9 @@ def main(argv):
         print("仅核对清单和文件状态。未检查代码行为，未授权、注册或执行。")
         return 0
     except FileExistsError:
-        if args.action == "register":
+        if args.rule:
+            print(tr("示例目录已存在，请换用新的目录名"), file=sys.stderr)
+        elif args.action == "register":
             print("已有登记清单，拒绝覆盖", file=sys.stderr)
         else:
             print("文件已存在，请换用新文件名", file=sys.stderr)

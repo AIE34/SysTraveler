@@ -65,6 +65,14 @@ class CardContract(unittest.TestCase):
 
 
 class Cases(unittest.TestCase):
+    @patch("library.changes", return_value={})
+    def test_nvme_offline_search(self, _changes):
+        for query in ("NVMe I/O timeout", "nvme0: I/O 23 QID 2 timeout, aborting"):
+            result = search(query)
+            self.assertEqual(result["backend"], "bm25")
+            self.assertEqual(result["options"][0]["id"], "disk.io")
+            self.assertEqual(result["options"][0]["confidence"], "待核实")
+
     def test_coverage(self):
         self.assertEqual(set(PLANS), ids(browse=True))
         self.assertTrue(RUNBOOKS.keys() <= PLANS.keys())

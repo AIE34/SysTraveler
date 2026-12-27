@@ -325,6 +325,17 @@ class Contracts(unittest.TestCase):
             self.assertEqual(set(record), {"ref", "source", "status", "codes", "scope", "time"})
             self.assertEqual(set(record["codes"]) - KNOWN, set())
 
+    def test_storage_timeout_requires_an_event(self):
+        label = "设备超时或重置"
+        for line in ("Kernel command line: nvme_core.io_timeout=30",
+                     "nvme0: io_timeout=60", "nvme list --timeout 1000",
+                     "nvme0: timeout set to 60", "nvme0 initialized; DNS timeout"):
+            self.assertNotIn(label, signals(line), line)
+        for line in ("nvme nvme0: I/O 23 QID 2 timeout, aborting",
+                     "nvme1: resetting controller", "nvme0n1: request timed out",
+                     "ata2: hard resetting link"):
+            self.assertIn(label, signals(line), line)
+
     def test_dhcp_wait_limit_is_not_a_failed_lease(self):
         for line in ("dhcp4 (eth0): activation: beginning transaction (timeout in 45 seconds)",
                      "ipv4.dhcp-timeout: 45", "DHCP timeout=30", "DHCP timeout set to 90",

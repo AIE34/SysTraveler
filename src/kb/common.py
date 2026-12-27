@@ -25,7 +25,7 @@ CARDS = (
          user_phrases=('文件突然只能读不能写',), questions=('原系统就无法保存，还是接到救援机后才出现？',),
          probes=('probe.storage', 'probe.kernel', 'probe.offline_logs'),
          route='先排除救援环境的只读策略；原系统意外转只读时核对首个存储错误，不强行改成可写'),
-    card("disk.io", "io_error reset", "存储链路异常", "I/O error，硬盘掉线，控制器超时重置", "历史错误可能来自已移除设备", "比对设备、控制器与报错时间，优先保全数据",
+    card("disk.io", "io_error reset", "存储链路异常", "I/O error，硬盘掉线，NVMe I/O timeout，控制器超时重置", "超时参数不是故障，历史错误可能来自已移除设备", "按时间核对控制器、命名空间和重置前后的读写错误，优先保全数据",
          user_phrases=('拷文件时硬盘时不时掉线',), questions=('同一块盘换过接口或线缆吗？',),
          probes=('probe.kernel', 'probe.offline_logs'),
          route='先按时间和设备核实掉线记录；若仍有读错，停止写入并优先保全可读数据'),

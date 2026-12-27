@@ -116,7 +116,13 @@ SIGNALS = {
     "systemd 单元失败": r"systemd\[\d+\]:\s+\S+\.(?:service|mount|socket|timer): Failed with result",
     "内核崩溃": r"kernel panic - not syncing",
     "只读重挂载": r"remount(?:ing|ed).{0,256}read.only|read-only file system",
-    "设备超时或重置": r"nvme.{0,256}(?:timeout|resetting controller)|ata\d+: hard resetting link",
+    # nvme_core.io_timeout 和 nvme 的 --timeout 参数只是配置，不是设备事件。
+    "设备超时或重置": (
+        r"\bnvme(?:\d+(?:n\d+)?)?\b[^;\n]{0,256}?"
+        r"(?:\bresetting controller\b|\btimed out\b|"
+        r"(?<![\w.-])timeout\b(?!\s*(?:[=:]\s*\d|\d|in\b|of\b|set\b|value\b)))"
+        r"|\bata\d+: hard resetting link\b"
+    ),
     "内核卡死": r"(?:soft|hard) lockup|blocked for more than \d+ seconds|rcu:.{0,256}detected stalls",
     "硬件异常": r"machine check events logged|hardware error:|critical temperature reached",
     "网络解析异常": r"could(?: not|n't) resolve host|temporary failure in name resolution|name or service not known",

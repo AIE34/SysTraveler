@@ -677,7 +677,11 @@ def case_menu(args, directory):
                 for i, row in enumerate(options, 1):
                     print(f"  [{i}] 修正 {target_mount} 引用 →", row["path"], repr(row["label"]),
                           row["uuid"], "（推荐）" if row == recommended else "")
-                print("  [0] 暂不修复 · 仅修改挂载配置，确认后自动复诊并验证启动")
+                print("  [0] 暂不修复")
+                if target_mount == "/boot/efi":
+                    print("  仅复查挂载配置，不验证 UEFI 启动。")
+                else:
+                    print("  写入后复查配置，再尝试隔离启动。")
                 index = input(f"  选择 {target_mount} 分区编号，回车取消 > ").strip()
                 if index not in [str(i) for i in range(1, len(options) + 1)]:
                     continue
@@ -705,6 +709,24 @@ def case_menu(args, directory):
         print("  正在复查…")
 
 
+def _show_copy_change(directory, candidate, *, rollback=False, simple=False):
+    """在选择与确认之间展示即将写入的副本、挂载点和恢复边界。"""
+    mount = "/boot/efi" if candidate["fs"] == "vfat" else "/boot"
+    print("  实验副本", repr(directory.name))
+    print("  只修改副本 /etc/fstab，原盘不变。")
+    if rollback:
+        print("  将恢复备份中的", mount, "引用，原故障会再次出现。")
+    else:
+        print("  挂载点", mount)
+        if simple:
+            print("  目标分区", repr(candidate["path"]))
+        else:
+            print("  新 UUID", candidate["uuid"])
+        print("  写入前保留原配置备份。")
+        if mount == "/boot/efi":
+            print("  不改固件，不验证 UEFI 启动。")
+
+
 def simple_case(directory):
     """用户模式下的副本简化修复流程：仅在存在唯一安全推荐时请求确认并执行复查。"""
     disk, rows, root = layout(directory)
@@ -717,7 +739,9 @@ def simple_case(directory):
     if not recommended:
         print("  测试系统的启动设置可能有问题。暂时无法自动修复。")
         return 0
-    print("  本次检查   ·   启动设置异常\n\n    •  测试系统可能无法正常启动。\n\n  要修复这个副本吗？")
+    print("  启动设置异常，测试系统可能无法启动。")
+    _show_copy_change(directory, recommended, simple=True)
+    print("  要修复这个副本吗？")
     print("  [1] 修复   [2] 不修复", flush=True)
     if input().strip() != "1":
         audit(directory, "repair-cancelled", data, data)
@@ -815,6 +839,7 @@ def run(args, directory, expected=None):
     if simple and (expected is None or action != "repair" or not args.apply):
         raise ValueError("缺少修复确认")
     if not simple:
+        _show_copy_change(directory, candidate, rollback=args.rollback)
         diff = difflib.unified_diff(before.decode().splitlines(), after.decode().splitlines(),
                                     "etc/fstab", "etc/fstab", lineterm="")
         for line in diff:
@@ -895,7 +920,7 @@ def main(argv):
     action.add_argument("--simple", action="store_true", help=argparse.SUPPRESS)
     action.add_argument("--demo", action="store_true", help="专业模式 · 进入 demo 副本交互演示")
     action.add_argument("--source-uuid", help="核对来源根分区后进入副本交互")
-    action.add_argument("--uuid", help="手动指定 /boot 文件系统 UUID")
+    action.add_argument("--uuid", help="手动指定 /boot 或 /boot/efi 文件系统 UUID")
     action.add_argument("--rollback", action="store_true", help="恢复故障配置")
     action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
     from remedies import INDEX

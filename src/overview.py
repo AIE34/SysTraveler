@@ -7,7 +7,7 @@ from math import isfinite
 LINKS = (
     ("logs", "space full inode", "日志堆积可能挤占存储", "核对日志目录所在分区及实际占用"),
     ("space full inode", "unit host.units", "存储不足可能影响服务写入", "核对失败服务的写入路径和首次报错"),
-    ("io_error reset", "fs_error readonly", "存储异常可能触发文件系统保护", "核对设备编号与只读策略"),
+    ("io_error reset block_medium block_transport block_alloc", "fs_error readonly", "存储异常可能触发文件系统保护", "核对设备编号与只读策略"),
     ("missing identity", "wait emergency", "挂载异常可能阻塞启动", "核对当次启动等待的分区和原机清单"),
     ("oom memory", "unit host.units", "内存压力可能中断服务", "核对被终止进程、所属服务和内存限制"),
     ("dns route unreachable", "updates cert dnf ntp", "网络异常可能影响更新或时间同步", "核对失败时的目标地址和解析结果"),

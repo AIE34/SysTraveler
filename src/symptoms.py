@@ -7,7 +7,14 @@
 from collections import Counter
 import re
 
+# Linux blk_print_req_error 的设备、扇区和请求操作必须同时出现。
+_BLOCK_REQUEST = (r" error, dev [a-z0-9_./!-]{1,64}, sector [0-9]{1,20} "
+                  r"op 0x[0-9a-f]{1,8}:\((?:READ|WRITE)\) flags 0x[0-9a-f]{1,8}\b")
+
 SIGNALS = {
+    "块设备介质错误": r"\bcritical medium" + _BLOCK_REQUEST,
+    "块设备传输异常": r"\brecoverable transport" + _BLOCK_REQUEST,
+    "块设备空间分配失败": r"\bcritical space allocation" + _BLOCK_REQUEST,
     # 启动参数只在明确解析失败或 root= 非法时触发；未知参数会交给用户态，属正常提示。
     "内核启动参数异常": r"root= is invalid|disabling rootwait|failed to parse kernel command line",
     # mount(8) 的 “wrong fs type, bad option, bad superblock” 同时涵盖坏超级块/缺 helper，不能归为选项不兼容。

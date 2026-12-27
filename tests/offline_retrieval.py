@@ -12,6 +12,9 @@ from retrieval import search
 CASES = (
     ("status=217/USER", {"mode": "offline", "system": "debian"}, "service.identity"),
     ("status=216/GROUP", {"mode": "check", "system": "fedora"}, "service.identity"),
+    ("critical medium error", {}, "disk.medium"),
+    ("recoverable transport error", {}, "disk.io"),
+    ("critical space allocation error", {}, "disk.allocation"),
     ("NVMe I/O timeout", {}, "disk.io"),
     ("IP 能通域名不通", {}, "network.dns"),
     ("DHCP 获取地址超时", {"mode": "live"}, "network.dhcp"),

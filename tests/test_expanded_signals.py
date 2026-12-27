@@ -370,6 +370,26 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class BlockRequestTests(unittest.TestCase):
+    def test_block_error_kinds_remain_separate(self):
+        for status, key in (("critical medium", "disk.medium"), ("recoverable transport", "disk.io"),
+                            ("critical space allocation", "disk.allocation")):
+            for op in ("0x0:(READ)", "0x1:(WRITE)"):
+                line = f"kernel: {status} error, dev secret-unit, sector 543210 op {op} flags 0x700 phys_seg 3 prio class 0"
+                result = explain_report(history_report(line))
+                self.assertEqual(option_ids(result), {key})
+                self.assertEqual(result["options"][0]["confidence"], "待核实")
+                self.assertNotIn("secret-unit", str(result))
+                self.assertNotIn("543210", str(result))
+
+    def test_block_messages_require_request_context(self):
+        for line in ("critical medium error", "critical medium error, dev sda, sector 100",
+                     "recoverable transport error, dev dm-0, sector x op 0x0:(READ) flags 0x0",
+                     "critical space allocation error, dev sda, sector 2 op 0x3:(DISCARD) flags 0x1",
+                     "critical target error, dev sda, sector 2 op 0x1:(WRITE) flags 0x0"):
+            self.assertFalse(signals(line), line)
+
+
 class ServiceIdentityTests(unittest.TestCase):
     def test_unit_identity_exit_codes_remain_historical(self):
         for process, status in (("Main", "217/USER"), ("Control", "216/GROUP")):

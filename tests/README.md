@@ -296,6 +296,10 @@ v3.8.8 分别提取 [Amazon Linux 2023](https://github.com/python-distro/distro/
 
 v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/distro/tree/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros) 的 raspbian8、kali、manjaro1512 三份 `etc/os-release` 跑目录自检，分别得到 raspbian 8、kali 2017.1 与 manjaro（无版本）。树莓派固件目录另用合成样本核对，未验证板上启动。离线检索回归有 24 个正例、3 个拒答、11 个排除及 27 个回退场景。
 
+### v3.8.26–27 服务和存储日志样本
+
+服务运行身份按 [systemd.exec 退出码](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) 和服务进程退出行构造。块设备样本使用 Linux v6.12 的[状态名称](https://github.com/torvalds/linux/blob/v6.12/block/blk-core.c#L142-L148)和[请求错误格式](https://github.com/torvalds/linux/blob/v6.12/block/blk-mq.c#L776-L787)。仅合成读写日志，不访问实际设备。运行 `python3 -B -m unittest discover -s tests -p test_expanded_signals.py` 核对命中、排除和历史作用域。
+
 ### v3.8.25 离线检索复核
 
 运行 `python3 -B tests/offline_retrieval.py`。固定问题中首条命中 31/31，留空 3/3，平台禁入 15/15。模拟云端超时、本地超时及本地等分向量各 34/34，统计均含无可用候选的情况。

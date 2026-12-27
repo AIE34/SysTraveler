@@ -325,6 +325,15 @@ class Contracts(unittest.TestCase):
             self.assertEqual(set(record), {"ref", "source", "status", "codes", "scope", "time"})
             self.assertEqual(set(record["codes"]) - KNOWN, set())
 
+    def test_dhcp_wait_limit_is_not_a_failed_lease(self):
+        for line in ("dhcp4 (eth0): activation: beginning transaction (timeout in 45 seconds)",
+                     "ipv4.dhcp-timeout: 45", "DHCP timeout=30", "DHCP timeout set to 90",
+                     "DHCPv6 lease acquired; DNS timeout"):
+            self.assertNotIn("动态地址分配超时", signals(line), line)
+        for line in ("DHCP timeout", "dhcp4 (eth0): request timed out",
+                     "DHCPv6: no lease", "dhclient: timed out", "No DHCPOFFERS received."):
+            self.assertIn("动态地址分配超时", signals(line), line)
+
     def test_existing_log_routes_are_preserved(self):
         flags = log_signals(["nvme0: I/O timeout", "watchdog: soft lockup", "oom-kill: x"])
         self.assertEqual(len(flags), 3)

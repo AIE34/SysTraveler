@@ -51,6 +51,28 @@ class BootInventory(unittest.TestCase):
                           data[:60] + bytes([255] * 4) + data[64:], data[:128] + bytes(32)):
             self.assertEqual(boot.pe_architecture(malformed), "unconfirmed")
 
+    def test_uefi_removable_architectures_are_checked_independently(self):
+        for stem, code in (("BOOTARM", 0x01C2), ("BOOTRISCV64", 0x5064),
+                           ("BOOTLOONGARCH64", 0x6264), ("BOOTX64", 0x8664),
+                           ("BOOTAA64", 0x8664), ("BOOTIA32", 0xFFFF)):
+            self.put(f"esp/EFI/BOOT/{stem}.EFI", self.pe(code))
+        args = [str(self.root), "--efi", str(self.root / "esp")]
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            boot.main(args + ["--architecture", "--json"])
+        report = json.loads(out.getvalue())
+        checks = {Path(row["path"]).stem: row for row in report["removable_checks"]}
+        self.assertEqual(len(checks), 6)
+        for key in ("BOOTARM", "BOOTRISCV64", "BOOTLOONGARCH64", "BOOTX64"):
+            self.assertEqual(checks[key]["status"], "match")
+        self.assertEqual(checks["BOOTAA64"]["status"], "mismatch")
+        self.assertEqual(checks["BOOTIA32"]["status"], "unconfirmed")
+        self.assertEqual(report["system"], "unknown")
+        self.assertFalse(report["authorized"])
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            boot.main(args + ["--architecture"])
+        self.assertIn("文件名与架构不符", out.getvalue())
+        self.assertNotIn("syst search --system windows", out.getvalue())
+
     def test_pe_cli_explicit_only_and_per_file(self):
         self.put("Windows/System32/ntoskrnl.exe", self.pe(0xAA64))
         self.put("Windows/System32/winload.efi", self.pe(0x8664))

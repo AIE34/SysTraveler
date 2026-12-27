@@ -33,27 +33,31 @@ def _state(size):
     return "unconfirmed" if size is None else "empty" if size == 0 else "present"
 
 
-PE_MACHINES = {
-    0x014C: "x86", 0x8664: "x86_64", 0x01C4: "arm", 0xAA64: "aarch64",
-    0xA641: "arm64ec", 0xA64E: "arm64x",
+# UEFI 2.10 表 3.5.1.1。按文件名逐项核对，不根据宿主 CPU 判断目标。
+EFI_IMAGES = {
+    "BOOTIA32": (0x014C, "x86"), "BOOTX64": (0x8664, "x86_64"),
+    "BOOTIA64": (0x0200, "ia64"), "BOOTARM": (0x01C2, "arm"),
+    "BOOTAA64": (0xAA64, "aarch64"), "BOOTRISCV32": (0x5032, "riscv32"),
+    "BOOTRISCV64": (0x5064, "riscv64"), "BOOTRISCV128": (0x5128, "riscv128"),
+    "BOOTLOONGARCH32": (0x6232, "loongarch32"), "BOOTLOONGARCH64": (0x6264, "loongarch64"),
 }
-REMOVABLE = {
-    "bootaa64": ("EFI/BOOT/BOOTAA64.EFI",),
-    "bootx64": ("EFI/BOOT/BOOTX64.EFI",),
-    "bootia32": ("EFI/BOOT/BOOTIA32.EFI",),
-    "bootarm": ("EFI/BOOT/BOOTARM.EFI",),
-}
+PE_MACHINES = dict(EFI_IMAGES.values())
+PE_MACHINES.update({0x01C4: "arm", 0xA641: "arm64ec", 0xA64E: "arm64x"})
+REMOVABLE = {key.lower(): (f"EFI/BOOT/{key}.EFI",) for key in EFI_IMAGES}
+
+
+def _pe_machine(data):
+    """只取文件头的 COFF Machine 字段，不验证映像完整性或签名。"""
+    if not data or len(data) < 64 or data[:2] != b"MZ":
+        return None
+    offset = int.from_bytes(data[60:64], "little")
+    if offset < 64 or offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0":
+        return None
+    return int.from_bytes(data[offset + 4:offset + 6], "little")
 
 
 def pe_architecture(data):
-    """只取文件头的 COFF Machine 字段，不验证映像完整性或签名。"""
-    if not data or len(data) < 64 or data[:2] != b"MZ":
-        return "unconfirmed"
-    offset = int.from_bytes(data[60:64], "little")
-    if offset < 64 or offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0":
-        return "unconfirmed"
-    machine = int.from_bytes(data[offset + 4:offset + 6], "little")
-    return PE_MACHINES.get(machine, "unconfirmed")
+    return PE_MACHINES.get(_pe_machine(data), "unconfirmed")
 
 
 MACH_CPUS = {7: "x86", 12: "arm", 0x01000007: "x86_64", 0x0100000C: "aarch64"}
@@ -94,7 +98,7 @@ def macho_architecture(data, size):
     return "+".join(sorted(names))
 
 
-def inspect_files(root, spec, *, ignore_case=False, architectures=None):
+def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=None):
     access = make_dir_accessor(root)
     listing = lru_cache(maxsize=32)(access["list_dir"])
 
@@ -123,7 +127,14 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None):
             for path, value in found:
                 # 固定白名单，不读取注册表、BCD、配置或用户指定的任意文件。
                 if value and path.lower().endswith((".exe", ".efi")):
-                    architectures[path] = pe_architecture(access["read_prefix"](path))
+                    machine = _pe_machine(access["read_prefix"](path))
+                    architectures[path] = PE_MACHINES.get(machine, "unconfirmed")
+                    if checks is not None:
+                        expected, arch = EFI_IMAGES[key.upper()]
+                        state = ("unconfirmed" if machine not in PE_MACHINES else
+                                 "match" if machine == expected else "mismatch")
+                        checks.append(dict(path=path, expected=arch, expected_machine=expected,
+                                           machine=machine, status=state))
                 elif value and path in MACOS["kernel"] + MACOS["launchd"]:
                     architectures[path] = macho_architecture(access["read_prefix"](path), value)
         result[key] = _state(max((n for n in sizes if n is not None), default=None))
@@ -156,7 +167,9 @@ def inspect_root(root, efi=None, *, architecture=False):
     if efi is not None:
         report["windows_efi"] = inspect_files(efi, EFI, ignore_case=True, architectures=details.get("efi"))
         if architecture:
-            inspect_files(efi, REMOVABLE, ignore_case=True, architectures=details["efi"])
+            report["removable_checks"] = []
+            inspect_files(efi, REMOVABLE, ignore_case=True, architectures=details["efi"],
+                          checks=report["removable_checks"])
     if architecture:
         report["architectures"] = details
     return report
@@ -195,12 +208,17 @@ def main(argv):
         for source, files in report["architectures"].items():
             for path, arch in files.items():
                 print("  ", source, path, arch)
+        for check in report.get("removable_checks", []):
+            if check["status"] == "mismatch":
+                print("  文件名与架构不符", check["path"], "应为", check["expected"],
+                      f'(0x{check["expected_machine"]:04x})，实际 0x{check["machine"]:04x}')
         if not any(report["architectures"].values()):
             print("  未找到可核对的非空文件")
     print("未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
     if report["system"] == "ambiguous":
         print("下一步  请先核对目录归属。")
-    elif "windows" in groups or (not groups.get("macos") and report["windows_efi"] is not None):
+    elif "windows" in groups or (not groups.get("macos") and
+                                 any(v != "unconfirmed" for v in (report["windows_efi"] or {}).values())):
         print("手动排查  syst search --system windows BCD")
     elif "macos" in groups:
         print("手动排查  syst search --system macos APFS")

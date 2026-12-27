@@ -18,6 +18,13 @@ LINUX_FIELDS["boot_health"] = ("clear", "risk", "clue", "unknown")
 LINUX_FIELDS["distro"] = tuple(MATRIX)
 
 
+# 只允许询问正向历史命中，不允许以缺少日志推断故障不存在。
+HISTORY_FIELDS = {code: ("observed",) for code in (
+    "block_medium", "block_transport", "block_alloc", "unit_identity", "io_error", "reset",
+    "fs_error", "apk_signature", "pacman_lock", "zypp_lock", "dpkg", "dnf",
+)}
+
+
 def decode(raw):
     obj = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
     if not isinstance(obj, dict):
@@ -32,6 +39,8 @@ def conditions(raw):
     if not isinstance(system, str):
         raise ValueError("规则必须指定系统")
     allowed = LINUX_FIELDS if system == "linux" else {key: STATES for key in FIELDS.get(system, ())}
+    if system == "linux-logs":
+        allowed = HISTORY_FIELDS
     if (set(rule) != {"schema", "system", "all"} or rule["schema"] != "syst.check/1"
             or not isinstance(expected, dict) or not expected
             or any(k not in allowed or v not in allowed[k] for k, v in expected.items())):
@@ -69,10 +78,55 @@ def linux_states(report):
     return result
 
 
+def history_states(report):
+    """只接受离线文本日志探针的完整汇总，不回读来源或返回日志内容。"""
+    from collections import Counter
+    from evidence import SIGNALS
+    from offline import BASE_LOGS
+    from symptoms import SIGNALS as PATTERNS
+
+    invalid = "需要来源、明细和计数一致的离线历史日志报告"
+    result = report.get("result")
+    if (set(report) != {"probe", "mode", "result"} or report["probe"] != "probe.offline_logs"
+            or report["mode"] != "offline" or not isinstance(result, dict)
+            or result.get("scope") != "history" or result.get("mode") != "offline"
+            or result.get("runtime") != "unknown" or result.get("truncated") is not False
+            or type(result.get("copy")) is not bool or result.get("authorized", False) is not False):
+        raise ValueError(invalid)
+    sources, missing = result.get("sources"), result.get("missing")
+    if (not isinstance(sources, list) or not sources or not isinstance(missing, list)
+            or len(sources) + len(missing) != len(BASE_LOGS)
+            or any(path not in BASE_LOGS for path in sources + missing)
+            or set(sources + missing) != set(BASE_LOGS)):
+        raise ValueError(invalid)
+    signals, rows = result.get("signals"), result.get("detail")
+    if (not isinstance(signals, dict) or not isinstance(rows, list)
+            or any(type(n) is not int or n < 1 for n in signals.values())
+            or result.get("status") != ("clue" if signals else "clear")):
+        raise ValueError(invalid)
+    counts, seen = Counter(), set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError(invalid)
+        name, source, count = row.get("signal"), row.get("source"), row.get("count")
+        if (not isinstance(name, str) or name not in PATTERNS or source not in sources
+                or (name, source) in seen or row.get("code") != SIGNALS[name]
+                or type(count) is not int or count < 1):
+            raise ValueError(invalid)
+        counts[name] += count
+        seen.add((name, source))
+    codes = {SIGNALS[name] for name in counts}
+    if dict(counts) != signals or result.get("codes") != sorted(codes):
+        raise ValueError(invalid)
+    return {code: "observed" if code in codes else "not_observed" for code in HISTORY_FIELDS}
+
+
 def observations(raw, system):
     report = decode(raw)
     if system == "linux":
         return linux_states(report)
+    if system == "linux-logs":
+        return history_states(report)
     groups = report.get("candidates")
     if (report.get("schema") != "syst.boot_files/1" or report.get("read_only") is not True
             or report.get("authorized") is not False or report.get("system") != system
@@ -114,6 +168,8 @@ def check(path, key, report_path, confirm=None):
     token = "check-" + digest([registered["digest"], key, sha])
     result = dict(schema="syst.check.result/1", id=key, system=system, expected=expected,
                   report_sha256=sha, evaluated=False, read_only=True, authorized=False)
+    if system == "linux-logs":
+        result["scope"] = "history"
     if confirm is None:
         return dict(result, confirmation=token)
     if confirm != token:

@@ -667,3 +667,27 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 | boot_health | clear、risk、clue、unknown |
 
 只接受目标目录、发行版与证据来源一致的只读自检报告。报告中的路径仅用于字符串核对，程序不会按报告路径打开文件。拒绝仅含救援机证据、混合来源、受保护目标和已授权的报告。结果不含主机信息或目标路径。报告可能被编辑，匹配不能授权修复。
+
+### 比较离线日志证据码
+
+在满足登记要求的 POSIX 私有目录运行以下命令。模板默认比较 `block_medium`。如需其他条件，先编辑 `boot.syst`，再登记。
+
+```sh
+syst scripts template history-check --rule linux-logs
+cd history-check
+syst probes probe.offline_logs --root /mnt/linux-copy --run --json > report.json
+syst scripts register scripts.json
+# 核对来源和条件，重新运行上一条命令并追加 --confirm 和登记摘要
+syst scripts check scripts.json --id user.boot --report report.json
+# 核对报告摘要后，重新运行上一条命令并追加 --confirm 和本次 check- 确认码
+```
+
+`system` 使用 `linux-logs`。`all` 可选以下证据码，预期值仅接受 `observed`。所有指定证据码均出现才匹配。
+
+| 类别 | 证据码 |
+| --- | --- |
+| 存储 | block_medium、block_transport、block_alloc、io_error、reset、fs_error |
+| 服务 | unit_identity |
+| 软件包 | apk_signature、pacman_lock、zypp_lock、dpkg、dnf |
+
+只比较已导出的历史汇总，不回读源路径。缺少可读日志、明细截断、来源或计数矛盾时拒绝比较。`not_observed` 仅表示已读取的日志未出现该码。多项命中不代表它们在同一时刻或同一设备发生。报告不能证明故障仍然存在，匹配也不授权操作。

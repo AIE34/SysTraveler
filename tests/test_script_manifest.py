@@ -64,7 +64,7 @@ class ScriptManifestTests(unittest.TestCase):
 
     def test_rule_template_is_portable_disabled_and_exclusive(self):
         from script_checks import conditions
-        for system in ("linux", "windows", "macos"):
+        for system in ("linux", "windows", "macos", "linux-logs"):
             folder = self.folder / ("目录 " + system)
             args = ["template", str(folder), "--rule", system, "--json"]
             with patch("sys.stdout", new_callable=io.StringIO) as out:

@@ -75,6 +75,7 @@ def preview(path):
 RULE_EXAMPLES = {
     "windows": ("核对 Windows 加载器", {"kernel": "present", "winload_efi": "empty"}),
     "macos": ("核对 macOS 版本文件与启动服务", {"version_plist": "present", "launchd": "present"}),
+    "linux-logs": ("核对历史日志中的介质错误", {"block_medium": "observed"}),
     "linux": ("核对 Linux 包管理与引导状态", {"package_manager": "partial", "boot_health": "unknown"}),
 }
 
@@ -102,7 +103,7 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果"))
     parser.add_argument("--confirm", help=tr("提供对应操作预览中的确认码"))
     parser.add_argument("--id", help=tr("check 使用的规则编号"))
-    parser.add_argument("--report", type=Path, help=tr("boot-files 或 capabilities 导出的 JSON 文件"))
+    parser.add_argument("--report", type=Path, help=tr("boot-files、capabilities 或离线日志探针导出的 JSON"))
     parser.add_argument("--rule", choices=RULE_EXAMPLES, help=tr("template 在新目录创建禁用规则和清单"))
     args = parser.parse_args(argv)
     if args.rule and args.action != "template":
@@ -125,6 +126,8 @@ def main(argv):
             if args.json:
                 print(json.dumps(result, indent=2))
             else:
+                if result.get("scope") == "history":
+                    print(tr("只比较历史线索，未命中不能排除当前故障"))
                 print(result["id"], result["system"], "报告 SHA-256", result["report_sha256"])
                 for name, state in result["expected"].items():
                     print(name, "预期", state, "实际", result.get("actual", {}).get(name, "未比较"))

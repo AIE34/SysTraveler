@@ -19,6 +19,12 @@ class RuleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 conditions(json.dumps(dict(schema="syst.check/1", system="linux", all=expected)).encode())
 
+    def test_logs_allow_only_supported_positive_matches(self):
+        for expected in ({"block_medium": "not_observed"}, {"count": 2}, {"source": "observed"},
+                         {"cmd": "observed"}, {"block_medium": True}, {"distro": "debian"}):
+            with self.assertRaises(ValueError):
+                conditions(json.dumps(dict(schema="syst.check/1", system="linux-logs", all=expected)).encode())
+
     def test_rejects_commands_unknown_fields_and_ambiguous_json(self):
         for bad in ('{}', '{"../kernel":"present"}', '{"cmd":"echo"}',
                     '{"kernel":true}', '{"kernel":"empty","kernel":"present"}',
@@ -66,6 +72,47 @@ class CheckCLI(unittest.TestCase):
         token = self.cli(*register)["digest"]
         self.cli(*register, "--confirm", token)
         self.cli(*self.args, "--confirm", token, ok=False)
+
+    def test_history_rule_checks_only_exported_probe_summary(self):
+        target = self.root / "private-target"
+        (target / "etc").mkdir(parents=True)
+        (target / "etc/os-release").write_text("ID=debian\nNAME=Debian\n")
+        logs = target / "var/log"
+        logs.mkdir(parents=True)
+        probe = ["probes", "probe.offline_logs", "--root", str(target), "--run"]
+        unavailable = self.cli(*probe)
+        self.rule.write_text(json.dumps(dict(schema="syst.check/1", system="linux-logs",
+                                             all={"block_medium": "observed"})))
+        self.register(self.rule.name)
+        self.report.write_text(json.dumps(unavailable))
+        self.cli(*self.args, ok=False)
+        line = "critical medium error, dev private-device, sector 1024 op 0x0:(READ) flags 0x700"
+        (logs / "syslog").write_text(line)
+        (logs / "messages").write_text(line)
+        doc = self.cli(*probe)
+        self.report.write_text(json.dumps(doc))
+        token = self.cli(*self.args)["confirmation"]
+        (logs / "syslog").write_text("ok")
+        (logs / "messages").write_text("ok")
+        result = self.cli(*self.args, "--confirm", token)
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["scope"], "history")
+        self.assertEqual(result["actual"], {"block_medium": "observed"})
+        self.assertFalse(result["authorized"])
+        self.assertNotIn("private-", str(result))
+        self.report.write_text(json.dumps(self.cli(*probe)))
+        self.cli(*self.args, "--confirm", token, ok=False)
+        fresh = self.cli(*self.args)["confirmation"]
+        result = self.cli(*self.args, "--confirm", fresh)
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["actual"], {"block_medium": "not_observed"})
+        for change in (dict(scope="current"), dict(mode="live"), dict(runtime="active"),
+                       dict(truncated=True), dict(authorized=True), dict(codes=[]), dict(status="clear"),
+                       dict(sources=["/tmp/file"]), dict(signals={"块设备介质错误": True}),
+                       dict(detail=[None]), dict(detail=doc["result"]["detail"][:1]),
+                       dict(detail=doc["result"]["detail"][:1] * 2)):
+            with self.assertRaises(ValueError):
+                observations(json.dumps(dict(doc, result=dict(doc["result"], **change))).encode(), "linux-logs")
 
     def test_linux_cli_requires_consistent_target_evidence(self):
         target = self.root / "private-target"

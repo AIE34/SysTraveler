@@ -563,7 +563,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 # 复核报告摘要与条件，再在上一条命令末尾追加 --confirm 和显示的 check- 确认码
 ```
 
-报告须由当前用户持有且不超过 128 KiB。规则最多 8 KiB，`all` 中至少写一个条件，所有条件都相等才返回 `matched: true`。Windows 和 macOS 的文件状态仅限 `present`、`empty`、`unconfirmed`。未确认不等于文件缺失。两个平台均可选 `kernel`，其他字段如下。
+报告须由当前用户持有且不超过 128 KiB。规则最多 8 KiB，`all` 中至少写一个条件，所有条件都相等才返回 `matched: true`。Windows 和 macOS 的文件状态仅限 `present`、`empty`、`unconfirmed`。未确认不等于文件缺失。比较前会按扫描时的条件复核系统归属，核对加载器或内核的汇总与明细是否一致。任一候选非空则汇总为非空，否则有空文件则汇总为空。检查仅验证报告内部一致性，不证明来源或内容真实。两个平台均可选 `kernel`，其他字段如下。
 
 | system | 可用的其他字段 |
 | --- | --- |

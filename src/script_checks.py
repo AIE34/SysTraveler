@@ -78,10 +78,18 @@ def observations(raw, system):
             or report.get("authorized") is not False or report.get("system") != system
             or not isinstance(groups, dict) or set(groups) != {system}):
         raise ValueError("需要同系统且归属明确的只读 boot-files 报告")
+    from boot_inventory import DETAILS, identify_system
     states = groups[system]
     if (not isinstance(states, dict) or set(states) != set(FIELDS[system])
             or any(value not in STATES for value in states.values())):
         raise ValueError("启动文件状态不完整或无效")
+    if identify_system(groups) != system:
+        raise ValueError("报告的系统标识缺少必要文件证据")
+    for key, parts in DETAILS.items():
+        if all(part in states for part in parts):
+            combined = min((states[part] for part in parts), key=STATES.index)
+            if states[key] != combined:
+                raise ValueError("启动文件汇总与逐项状态不一致")
     return states
 
 

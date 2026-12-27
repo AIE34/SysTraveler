@@ -240,6 +240,19 @@ def parse_mac_version(data):
     return dict(status="reported", version=version, build=build or None)
 
 
+def identify_system(candidates):
+    """目录扫描和离线报告校验使用相同的系统标识门槛。"""
+    if len(candidates) > 1:
+        return "ambiguous"
+    win = candidates.get("windows")
+    mac = candidates.get("macos")
+    if win and win["kernel"] == "present" and "present" in (win["loader"], win["system_hive"]):
+        return "windows"
+    if mac and mac["version_plist"] == "present" and "present" in (mac["kernel"], mac["launchd"]):
+        return "macos"
+    return "unknown"
+
+
 def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False):
     details = {"system": {}, "efi": {}} if architecture else {}
     win = inspect_files(root, WINDOWS, ignore_case=True, architectures=details.get("system"))
@@ -249,14 +262,7 @@ def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False
         candidates["windows"] = win
     if any(state != "unconfirmed" for state in mac.values()):
         candidates["macos"] = mac
-    if len(candidates) > 1:
-        system = "ambiguous"
-    elif win["kernel"] == "present" and "present" in (win["loader"], win["system_hive"]):
-        system = "windows"
-    elif mac["version_plist"] == "present" and "present" in (mac["kernel"], mac["launchd"]):
-        system = "macos"
-    else:
-        system = "unknown"
+    system = identify_system(candidates)
     report = dict(schema="syst.boot_files/1", read_only=True, authorized=False,
                   system=system, candidates=candidates, windows_efi=None)
     if version:

@@ -119,6 +119,34 @@ class CheckCLI(unittest.TestCase):
         token = self.cli("scripts", "unregister")["confirmation"]
         self.assertFalse(self.cli("scripts", "unregister", "--confirm", token)["registered"])
 
+    def test_reject_inconsistent_windows_identity_and_loader(self):
+        self.prepare("windows")
+        doc = json.loads(self.report.read_bytes())
+        states = doc["candidates"]["windows"]
+        for changed in ({"kernel": "empty"}, {"system_hive": "unconfirmed"},
+                        {"loader": "present"}, {"winload_efi": "empty"}):
+            with self.subTest(changed=changed):
+                doc["candidates"]["windows"] = dict(states, **changed)
+                self.report.write_text(json.dumps(doc))
+                self.cli(*self.args, ok=False)
+        doc["candidates"]["windows"] = dict(states, loader="present", winload_exe="present", winload_efi="empty")
+        self.report.write_text(json.dumps(doc))
+        self.assertFalse(self.cli(*self.args)["evaluated"])
+
+    def test_reject_inconsistent_macos_identity_and_kernel(self):
+        self.prepare("macos")
+        doc = json.loads(self.report.read_bytes())
+        states = doc["candidates"]["macos"]
+        for changed in ({"version_plist": "empty"}, {"launchd": "unconfirmed"},
+                        {"kernel": "present"}, {"kernel_file": "empty"}):
+            with self.subTest(changed=changed):
+                doc["candidates"]["macos"] = dict(states, **changed)
+                self.report.write_text(json.dumps(doc))
+                self.cli(*self.args, ok=False)
+        doc["candidates"]["macos"] = dict(states, kernel="empty", kernel_collection="empty")
+        self.report.write_text(json.dumps(doc))
+        self.assertFalse(self.cli(*self.args)["evaluated"])
+
     def test_windows_confirmation_binds_both_files(self):
         self.prepare("windows")
         before = self.report.read_bytes()

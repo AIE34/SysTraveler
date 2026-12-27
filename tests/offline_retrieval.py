@@ -37,6 +37,7 @@ CASES = (
     ("pacman db.lck", {"system": "manjaro"}, "pacman.lock"),
     ("APKINDEX.tar.gz", {"system": "alpine"}, "apk.index"),
     ("pacman db.lck", {"system": "archlinux"}, "pacman.lock"),
+    ("zypper PackageKit", {"system": "sles"}, "zypp.lock"),
     ("zypper PackageKit", {"system": "opensuse-leap"}, "zypp.lock"),
     ("BOOTRISCV64.EFI", {"mode": "offline", "arch": "riscv64"}, "riscv.efi"),
     ("BOOTLOONGARCH64.EFI", {"mode": "offline", "arch": "loong64"}, "loong.efi"),
@@ -45,6 +46,7 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("dnf failed to download metadata", {"system": "sles"}, "rpm.repo"),
     ("闪烁问号文件夹", {"system": "win64"}, "mac.folder"),
     ("sequence_mismatch", {"system": "darwin"}, "win.sequence"),
     ("prohibitory symbol", {"system": "windows"}, "mac.prohibitory"),

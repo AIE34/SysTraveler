@@ -16,7 +16,7 @@ SCENES = {c.key: modes for group, modes in GROUPS for c in group}
 SCENES.update({"config.updates": STATIC, "deb.lock": LIVE, "x86.grub": STATIC,
                "arm.efi": STATIC, "riscv.efi": STATIC, "loong.efi": STATIC, "rpm.dracut": ("offline", "simulation")})
 SYSTEMS = {"apk": ("alpine",), "pacman": ("arch", "archlinux", "manjaro"),
-           "zypp": ("opensuse", "opensuse-leap", "opensuse-tumbleweed"),
+           "zypp": ("opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles"),
            "win": WINDOWS, "mac": MACOS, "deb": DEB, "ubuntu": ("ubuntu",), "rpm": RPM, "euler": ("openeuler",),
            "config.updates": ("ubuntu",)}
 ARCH = {"x86": "x86_64", "arm": "aarch64", "riscv": "riscv64", "loong": "loongarch64"}

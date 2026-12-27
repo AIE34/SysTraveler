@@ -197,6 +197,12 @@ DISTRO_FIXTURES = {
         "grub",
         "mkinitcpio",
     ),
+    "sles": (
+        {"usr/bin/zypper", "etc/zypp/repos.d/base.repo", "var/lib/rpm",
+         "usr/sbin/wicked", "etc/wicked/common.xml", "usr/sbin/grub2-mkconfig",
+         "boot/grub2/grub.cfg", "usr/bin/dracut", "etc/dracut.conf.d"},
+        "zypper-rpm", "wicked", "grub2", "dracut",
+    ),
     "opensuse": (
         {
             "usr/bin/zypper",
@@ -320,6 +326,24 @@ class PlatformMatrixTests(unittest.TestCase):
             self.assertEqual(pkg["status"], "partial")
             grub, = result["components"]["grub"]["detected"]
             self.assertEqual(grub["present_efi_paths"], ["boot/efi/EFI"])
+
+    def test_sles_keeps_independent_identity_and_repo_is_not_key_material(self):
+        from host import release
+        # python-distro 32d4566, tests/resources/distros/sles12/etc/os-release
+        identity = release('NAME="SLES"\nVERSION="12-SP1"\nVERSION_ID="12.1"\nID="sles"\n')
+        files = {"usr/bin/dnf", "etc/zypp/repos.d/sample.repo", "boot/efi/EFI/opensuse"}
+        for info in (identity, {"id": "opensuse-leap"}):
+            result = pm.probe_platform(pm.make_memory_accessor(files), info)
+            pkg, = result["components"]["package_manager"]["detected"]
+            self.assertEqual(pkg["status"], "partial")
+            self.assertFalse(pkg["present_tools"])
+            self.assertFalse(pkg["present_keyrings"])
+            if info == identity:
+                self.assertEqual(result["distro_id"], "sles")
+                self.assertEqual(result["tested_level"], "untested")
+                grub, = result["components"]["grub"]["detected"]
+                self.assertEqual(grub["present_efi_paths"], ["boot/efi/EFI"])
+                self.assertEqual(pm.dispatch_profile(info, result)["authorization"], "never_granted_by_matrix")
 
     def test_normalize_distro_aliases(self):
         self.assertEqual(pm.normalize_distro_id({"id": "opensuse-leap"}), "opensuse")

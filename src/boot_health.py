@@ -421,7 +421,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
         "如在救援环境 chroot 重建镜像，须由运维人员人工核对并挂载目标根、/boot、/proc、/sys、/dev 并审批",
         "重构或修改完成后须回读核验并在独立环境验证启动（本模块不自动执行宿主机命令）",
     ]
-    if distro_id == "opensuse":
+    if distro_id in ("opensuse", "sles"):
         prerequisites.append("若为 Btrfs 根文件系统，先确认默认根子卷与快照层级，避免在错误子卷上重建")
     elif distro_id in ("fedora", "rhel", "rocky", "almalinux", "centos", "amzn", "ol"):
         prerequisites.append("若启用 BLS，先核对 /etc/kernel/cmdline 与 /boot/loader/entries/*.conf 一致性")
@@ -450,6 +450,8 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
                 cmd = "dracut --force /boot/initramfs-<预设>.img <内核版本>"
         elif distro_id in ("almalinux", "centos", "amzn", "ol"):
             cmd = "核对目标 dracut 配置、内核版本和 BLS 引用，先在隔离副本验证"
+        elif distro_id == "sles":
+            cmd = "核对目标 dracut 配置、内核与启动快照，仅在隔离副本验证"
         elif distro_id == "raspbian":
             cmd = "先核对原板固件、启动分区和 config.txt，确认实际使用的内核与内存盘"
         elif distro_id == "alpine":
@@ -470,7 +472,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "条目可能属于另一套系统，确认归属前不改写配置",
         )
     if (pairing["missing_grub_targets"] or any("file" not in ref for ref in pairing["root_mismatches"])
-            or (not grub_info.get("config") and distro_id not in ("alpine", "raspbian", "kali", "manjaro"))):
+            or (not grub_info.get("config") and distro_id not in ("alpine", "raspbian", "kali", "manjaro", "sles"))):
         cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
         add_suggestion(
             "boot.regenerate_grub",

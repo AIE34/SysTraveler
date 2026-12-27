@@ -59,7 +59,7 @@ syst stop          # 停止后台监测
 ### 能力自检与跨发行版矩阵（`syst capabilities`）
 
 - 交互界面可在 **`[3] 系统设置` → `8 能力自检`** 运行只读自检（专业模式选盘后仍保留带 `--target` 的快捷 `[C]` 入口）。支持：`--json`、`--target <PATH>`、`--distro <ID>`、`--rescue-root <DIR>`。
-- 输出六维度能力模型（定位/读取/诊断/注入/可修复前提/实测状态）、16 个发行版的探测矩阵与离线 `boot_health` 引导配对诊断，严格隔离目标证据与救援机证据，且**绝不报告授权**。
+- 输出六维度能力模型（定位/读取/诊断/注入/可修复前提/实测状态）、17 个发行版的探测矩阵与离线 `boot_health` 引导配对诊断，严格隔离目标证据与救援机证据，且**绝不报告授权**。
 
 ### Alpine 离线目录
 
@@ -622,6 +622,10 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 ### GRUB 根参数核对
 
 `syst probes probe.offline_boot --root /mnt/linux-copy --run --json` 可查看根参数是否已核对。目录副本缺少设备清单时不能确认 UUID 归属。行尾注释中的旧参数不参与判断。重复的 `root=`、动态变量、复杂引号、转义及 `--` 后的参数都可能影响实际启动结果，请在原机核实生效条目。修复预览只处理能唯一定位的简单字面量，存在歧义时不生成替换内容。
+
+### SUSE Linux Enterprise Server
+
+`syst capabilities --target /mnt/sles-copy --json` 保留 `sles` 标识。参考 [SLES 12 SP1 系统标识样本](https://github.com/python-distro/distro/blob/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/sles12/etc/os-release)，其余为模拟路径测试。目录存在不能证明已导入签名密钥，openSUSE 的 EFI 目录也不能证明 SLES 使用了该引导器。查锁冲突可用 `syst search --system sles "zypper PackageKit"`。涉及 Btrfs 时先核对实际启动子卷和快照，不自动清理锁或重建启动文件。
 
 ### Amazon Linux 和 Oracle Linux
 

@@ -364,7 +364,7 @@ MATRIX = {
                     "tools": ("usr/bin/zypper", "usr/bin/rpm"),
                     "configs": ("etc/zypp/zypp.conf", "etc/zypp/repos.d"),
                     "state": ("var/lib/rpm",),
-                    "keyrings": ("etc/zypp/repos.d",),
+                    "keyrings": (),
                 },
             ),
             "repair_policy": "read_only_diagnose",
@@ -434,6 +434,7 @@ def _derived_profile(base, distro_id, name):
     return spec
 
 
+MATRIX["sles"] = _derived_profile("opensuse", "sles", "SUSE Linux Enterprise Server")
 MATRIX["kali"] = _derived_profile("debian", "kali", "Kali GNU/Linux")
 MATRIX["raspbian"] = _derived_profile("debian", "raspbian", "Raspbian")
 MATRIX["manjaro"] = _derived_profile("arch", "manjaro", "Manjaro Linux")

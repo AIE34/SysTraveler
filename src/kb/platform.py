@@ -85,7 +85,7 @@ CARDS = (
          questions=("图形软件中心或另一终端是否正在升级？",),
          probes=("probe.offline_logs",),
          route="先核对活动事务和异常中断记录，不自动删除锁文件"),
-    card("zypp.lock", "zypp_lock", "openSUSE 软件管理被其他进程占用",
+    card("zypp.lock", "zypp_lock", "openSUSE / SLES 软件管理被其他进程占用",
          "zypper 提示 System management is locked by the application，PackageKit 占用 libzypp",
          "软件包版本锁和事务互斥锁用途不同，离线日志可能已过期",
          "核对报错所列进程、YaST 和 PackageKit 活动及 /var/log/zypp/history",

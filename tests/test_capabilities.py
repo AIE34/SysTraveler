@@ -25,6 +25,21 @@ EXPECTED_DIMENSIONS = {
 }
 
 DISTRO_FIXTURES = {
+    "kali": (
+        {"usr/bin/apt", "etc/apt/sources.list", "usr/bin/nmcli", "etc/NetworkManager/system-connections",
+         "usr/sbin/grub-mkconfig", "boot/grub/grub.cfg", "usr/sbin/update-initramfs", "etc/initramfs-tools/modules"},
+        "apt-dpkg", "network-manager", "grub", "initramfs-tools",
+    ),
+    "raspbian": (
+        {"usr/bin/dpkg", "var/lib/dpkg/status", "sbin/ifup", "etc/network/interfaces",
+         "usr/sbin/grub-mkconfig", "boot/grub/grub.cfg", "usr/sbin/update-initramfs", "etc/initramfs-tools/modules"},
+        "apt-dpkg", "ifupdown", "grub", "initramfs-tools",
+    ),
+    "manjaro": (
+        {"usr/bin/pacman", "etc/pacman.conf", "usr/bin/nmcli", "etc/NetworkManager/system-connections",
+         "usr/bin/grub-mkconfig", "boot/grub/grub.cfg", "usr/bin/mkinitcpio", "etc/mkinitcpio.conf"},
+        "pacman", "network-manager", "grub", "mkinitcpio",
+    ),
     "amzn": (
         {"usr/bin/dnf", "etc/dnf/dnf.conf", "usr/lib/sysimage/rpm",
          "usr/lib/systemd/systemd-networkd", "etc/systemd/network",
@@ -293,6 +308,18 @@ class PlatformMatrixTests(unittest.TestCase):
             self.assertEqual(grub["present_efi_paths"], ["boot/efi/EFI"])
             self.assertEqual(pm.dispatch_profile({"id": distro}, report)["authorization"],
                              "never_granted_by_matrix")
+
+    def test_derived_profiles_do_not_inherit_parent_identity(self):
+        for distro in ("kali", "raspbian", "manjaro"):
+            files = {"usr/bin/dpkg", "usr/bin/pacman", "usr/share/keyrings/debian-archive-keyring.gpg",
+                     "boot/efi/EFI/debian", "boot/efi/EFI/arch"}
+            result = pm.probe_platform(pm.make_memory_accessor(files), {"id": distro})
+            pkg, = result["components"]["package_manager"]["detected"]
+            self.assertEqual(pkg["present_tools"], ["usr/bin/pacman" if distro == "manjaro" else "usr/bin/dpkg"])
+            self.assertEqual(pkg["present_keyrings"], [])
+            self.assertEqual(pkg["status"], "partial")
+            grub, = result["components"]["grub"]["detected"]
+            self.assertEqual(grub["present_efi_paths"], ["boot/efi/EFI"])
 
     def test_normalize_distro_aliases(self):
         self.assertEqual(pm.normalize_distro_id({"id": "opensuse-leap"}), "opensuse")

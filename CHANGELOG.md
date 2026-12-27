@@ -4,6 +4,10 @@
 
 修复、适配和优化只升修订号。独立新增功能升次版本号，修订号归零。
 
+## v3.8.9 · 2026-12-27
+
+- 补充 Raspbian、Kali 和 Manjaro 只读矩阵与平台查卡。Raspbian 分列两种固件目录，不根据缺少 GRUB 配置推断需要重建。
+
 ## v3.8.8 · 2026-12-27
 
 - 只读矩阵纳入 Amazon Linux 与 Oracle Linux，单独记录实际出现的 DNF、YUM 和 RPM 路径，不用系统 ID 猜测 EFI 厂商目录。

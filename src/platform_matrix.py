@@ -420,6 +420,24 @@ MATRIX["amzn"] = _rpm_yum_profile("amzn", "Amazon Linux")
 MATRIX["ol"] = _rpm_yum_profile("ol", "Oracle Linux")
 MATRIX["amzn"]["network"]["preferred"] = ("systemd-networkd", "network-manager", "ifcfg")
 
+
+def _derived_profile(base, distro_id, name):
+    """只继承通用路径，不继承母发行版的专属密钥、EFI 目录或验证等级。"""
+    spec = deepcopy(MATRIX[base])
+    spec.update(id=distro_id, name=name, tested_level="untested",
+                tested_note="仅核对公开系统标识与模拟路径，未验证目标系统启动或写入。")
+    spec["grub"]["efi_paths"] = ("boot/efi/EFI",)
+    if base == "debian":
+        pkg = spec["package_manager"]["candidates"][0]
+        pkg["configs"] = ("etc/apt/sources.list", "etc/apt/sources.list.d")
+        pkg["keyrings"] = ()
+    return spec
+
+
+MATRIX["kali"] = _derived_profile("debian", "kali", "Kali GNU/Linux")
+MATRIX["raspbian"] = _derived_profile("debian", "raspbian", "Raspbian")
+MATRIX["manjaro"] = _derived_profile("arch", "manjaro", "Manjaro Linux")
+
 # 通用网络栈探测规则（按实际工具和配置探测，而非仅凭发行版名称猜测）。
 NETWORK_STACKS = {
     "netplan": {

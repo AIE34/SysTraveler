@@ -310,6 +310,20 @@ class BootHealthTests(unittest.TestCase):
         for name in ("empty.img", "missing.img"):
             self.assertEqual(inspect(valid + "initrd /" + name)["status"], "risk")
 
+    def test_raspbian_firmware_keeps_layouts_separate_and_does_not_assume_grub(self):
+        sizes = {"boot/config.txt": 0, "boot/firmware/kernel8.img": 1234,
+                 "boot/firmware/kernel_2712.img": 0, "boot/secret.img": 100}
+        acc = pm.make_memory_accessor([], sizes=sizes)
+        report = bh.diagnose_boot_health(acc, {"id": "raspbian"})
+        self.assertEqual(report["raspberry_pi_files"], {
+            "boot": {"config.txt": "empty"},
+            "boot/firmware": {"kernel8.img": "present", "kernel_2712.img": "empty"},
+        })
+        self.assertEqual(report["status"], "unknown")
+        self.assertFalse(report["auto_execute"])
+        self.assertNotIn("boot.regenerate_grub", {s["id"] for s in report["suggestions"]})
+        self.assertNotIn("raspberry_pi_files", bh.diagnose_boot_health(acc, {"id": "debian"}))
+
     def test_alpine_flavors_do_not_cross_match(self):
         for flavor in ("lts", "virt"):
             def inspect(image, distro="alpine"):

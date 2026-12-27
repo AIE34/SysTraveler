@@ -59,7 +59,7 @@ syst stop          # 停止后台监测
 ### 能力自检与跨发行版矩阵（`syst capabilities`）
 
 - 交互界面可在 **`[3] 系统设置` → `8 能力自检`** 运行只读自检（专业模式选盘后仍保留带 `--target` 的快捷 `[C]` 入口）。支持：`--json`、`--target <PATH>`、`--distro <ID>`、`--rescue-root <DIR>`。
-- 输出六维度能力模型（定位/读取/诊断/注入/可修复前提/实测状态）、13 个发行版的探测矩阵与离线 `boot_health` 引导配对诊断，严格隔离目标证据与救援机证据，且**绝不报告授权**。
+- 输出六维度能力模型（定位/读取/诊断/注入/可修复前提/实测状态）、16 个发行版的探测矩阵与离线 `boot_health` 引导配对诊断，严格隔离目标证据与救援机证据，且**绝不报告授权**。
 
 ### Alpine 离线目录
 
@@ -609,3 +609,9 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 ### Amazon Linux 和 Oracle Linux
 
 `syst capabilities --target /mnt/linux-copy --json` 分别保留 `amzn` 和 `ol` 标识。包管理器分组 `dnf-rpm` 也覆盖 YUM。请查看 `present_tools`，仅发现 YUM 不代表安装了 DNF。仅凭 EFI 目录无法判断固件采用的厂商启动项。查卡可用 `syst search --system ol "rpmdb open failed"` 或 `syst search --mode offline --system amzn "dracut initqueue timeout"`。
+
+### Raspbian、Kali 和 Manjaro
+
+`syst capabilities --target /mnt/linux-copy --json` 按 `os-release` 的实际 ID 选择规则。`raspbian`、`kali` 可核对 APT 与 dpkg，`manjaro` 可核对 pacman。均不套用 Ubuntu 软件源修复。单独缺少 GRUB 配置时不建议重建。
+
+对于 `raspbian`，`boot_health.raspberry_pi_files` 分列 `boot` 与 `boot/firmware` 中发现的配置文件和内核镜像。只检查固定文件名及大小，不读取启动参数。请核对板型和[固件实际选择规则](https://www.raspberrypi.com/documentation/computers/config_txt.html#kernel)，不同目录的文件不能拼成一套启动证据。独立启动分区未挂载或跨设备时可能看不到文件。仅有 Debian 标识时不会按文件名猜测设备是树莓派。

@@ -439,6 +439,8 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
                 cmd = "dracut --force /boot/initramfs-<预设>.img <内核版本>"
         elif distro_id in ("almalinux", "centos", "amzn", "ol"):
             cmd = "核对目标 dracut 配置、内核版本和 BLS 引用，先在隔离副本验证"
+        elif distro_id == "raspbian":
+            cmd = "先核对原板固件、启动分区和 config.txt，确认实际使用的内核与内存盘"
         elif distro_id == "alpine":
             cmd = "人工核对 mkinitfs 配置、内核类型与独立 /boot 挂载情况"
         else:
@@ -457,7 +459,7 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "条目可能属于另一套系统，确认归属前不改写配置",
         )
     if (pairing["missing_grub_targets"] or any("file" not in ref for ref in pairing["root_mismatches"])
-            or (not grub_info.get("config") and distro_id != "alpine")):
+            or (not grub_info.get("config") and distro_id not in ("alpine", "raspbian", "kali", "manjaro"))):
         cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
         add_suggestion(
             "boot.regenerate_grub",
@@ -553,6 +555,21 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
 
     gaps = []
     findings = []
+
+    if distro_id == "raspbian":
+        # 固件可以更改默认文件名。只列举限定路径，不读取 cmdline 或解释 config.txt。
+        firmware = {}
+        for folder in ("boot", "boot/firmware"):
+            files = {}
+            for name in ("config.txt", "cmdline.txt", "kernel.img", "kernel7.img",
+                         "kernel7l.img", "kernel8.img", "kernel_2712.img"):
+                size = _safe_file_size(accessor, f"{folder}/{name}")
+                if size is not None:
+                    files[name] = "present" if size else "empty"
+            if files:
+                firmware[folder] = files
+        base_result["raspberry_pi_files"] = firmware
+        gaps.append("请确认原板固件与实际启动分区，固定文件名不能证明已选用的内核或 GRUB")
 
     boot_entries = _safe_list_dir(accessor, "boot")
     boot_file_map = {}

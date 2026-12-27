@@ -25,6 +25,9 @@ CASES = (
     ("winload.exe", {"system": "win32"}, "win.loader"),
     ("SystemVersion.plist", {"system": "darwin"}, "mac.volume"),
     ("BootKernelExtensions.kc", {"system": "macos"}, "mac.kernel"),
+    ("dpkg was interrupted", {"system": "kali"}, "deb.dpkg"),
+    ("dpkg was interrupted", {"system": "raspbian"}, "deb.dpkg"),
+    ("pacman db.lck", {"system": "manjaro"}, "pacman.lock"),
     ("APKINDEX.tar.gz", {"system": "alpine"}, "apk.index"),
     ("pacman db.lck", {"system": "archlinux"}, "pacman.lock"),
     ("zypper PackageKit", {"system": "opensuse-leap"}, "zypp.lock"),
@@ -35,6 +38,8 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("apt 更新失败", {"system": "raspbian", "version": "24.04"}, "config.updates"),
+    ("apt 更新失败", {"system": "kali", "version": "24.04"}, "config.updates"),
     ("APKINDEX.tar.gz", {"system": "ubuntu"}, "apk.index"),
     ("pacman db.lck", {"system": "alpine"}, "pacman.lock"),
     ("zypper PackageKit", {"system": "fedora"}, "zypp.lock"),

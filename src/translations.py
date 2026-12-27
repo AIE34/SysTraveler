@@ -497,6 +497,7 @@ EXACT = {
     "目标版本号": "Target release version",
     "目标架构": "Target architecture",
     "检测场景": "Inspection mode",
+    "仅使用本机回环向量接口，失败回退全文检索": "Use only loopback embeddings and fall back to full-text search on failure",
     "将查询原文发送给已配置的接口生成向量": "Send query text to configured embedding endpoint",
 
     # EFI 拒绝、只读挂载保护与修复安全提示

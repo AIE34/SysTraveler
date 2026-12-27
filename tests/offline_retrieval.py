@@ -5,6 +5,7 @@ import sys
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from casebook import CARDS
 from retrieval import search
 
 # (问题, 已知目标属性, 期望首条)。None 表示没有合适候选。
@@ -52,12 +53,19 @@ EXCLUSIONS = (
 )
 
 
+def facts(rows):
+    return [{k: v for k, v in row.items() if k != "relevance"} for row in rows]
+
+
 def evaluate():
     failures = []
     positives = sum(key is not None for _, _, key in CASES)
     top1 = abstained = excluded = fallback = 0
-    with (patch("library.changes", return_value={}),
-          patch("embedding.similarity", side_effect=TimeoutError),
+    local_fallback = local_ranked = 0
+    with (patch("preferences.load", return_value={"local_embed_model": "fixture"}),
+          patch("embedding.similarity_local", side_effect=TimeoutError) as local,
+          patch("library.changes", return_value={}),
+          patch("embedding.similarity", side_effect=TimeoutError) as cloud,
           patch("socket.socket", side_effect=AssertionError("禁止联网")) as network):
         for query, context, expected in CASES:
             results = search(query, **context)
@@ -75,14 +83,40 @@ def evaluate():
                 fallback += 1
             else:
                 failures.append([query, "fallback"])
+        cloud.reset_mock()
+        for query, context, _ in CASES:
+            baseline = search(query, **context)
+            local.side_effect = TimeoutError
+            result = search(query, "local", **context)
+            if (result["options"] == baseline["options"] and
+                    result["backend"] in ("bm25-fallback", "none")):
+                local_fallback += 1
+            else:
+                failures.append([query, "local fallback"])
+            # 等分向量只改变分数，不应改变顺序、证据或置信度。
+            local.side_effect = lambda q, texts, cfg: [0.0] * len(texts)
+            ranked = search(query, "local", **context)
+            if (ranked["backend"] in ("bm25+fixture", "none")
+                    and facts(ranked["options"]) == facts(baseline["options"])):
+                local_ranked += 1
+            else:
+                failures.append([query, "local ranking"])
         for query, context, forbidden in EXCLUSIONS:
-            if forbidden in {c["id"] for c in search(query, **context)["options"]}:
+            local.side_effect = lambda q, texts, cfg: [1.0] * len(texts)
+            local.reset_mock()
+            ranked = search(query, "local", **context)
+            blocked = next(card.text for card in CARDS if card.key == forbidden)
+            if (forbidden in {c["id"] for c in search(query, **context)["options"] + ranked["options"]}
+                    or (local.called and blocked in local.call_args.args[1])):
                 failures.append([query, "excluded", forbidden])
             else:
                 excluded += 1
+        cloud.assert_not_called()
         network.assert_not_called()
     return {"top1": [top1, positives], "abstained": [abstained, len(CASES) - positives],
             "excluded": [excluded, len(EXCLUSIONS)], "fallback_or_no_candidates": [fallback, len(CASES)],
+            "local_fallback_or_no_candidates": [local_fallback, len(CASES)],
+            "local_equal_scores_or_no_candidates": [local_ranked, len(CASES)],
             "failures": failures}
 
 

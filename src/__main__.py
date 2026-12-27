@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.8.12"
+VERSION = "3.8.13"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1332,20 +1332,22 @@ def search_page(argv):
     parser = argparse.ArgumentParser(prog="syst search")
     from casebook import MODES
     choice = parser.add_mutually_exclusive_group(required=True)
-    choice.add_argument("query", nargs="?", help="故障描述")
-    choice.add_argument("--plan", metavar="ID", help="单独查看对应修复指引")
-    parser.add_argument("--system", help="目标发行版 ID")
-    parser.add_argument("--release", help="目标版本号")
-    parser.add_argument("--arch", help="目标架构")
-    parser.add_argument("--mode", choices=MODES, help="检测场景")
-    parser.add_argument("--online", action="store_true", help="将查询原文发送给已配置的接口生成向量")
+    choice.add_argument("query", nargs="?", help=i18n.tr("故障描述"))
+    choice.add_argument("--plan", metavar="ID", help=i18n.tr("单独查看对应修复指引"))
+    parser.add_argument("--system", help=i18n.tr("目标发行版 ID"))
+    parser.add_argument("--release", help=i18n.tr("目标版本号"))
+    parser.add_argument("--arch", help=i18n.tr("目标架构"))
+    parser.add_argument("--mode", choices=MODES, help=i18n.tr("检测场景"))
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument("--local", action="store_true", help=i18n.tr("仅使用本机回环向量接口，失败回退全文检索"))
+    backend.add_argument("--online", action="store_true", help=i18n.tr("将查询原文发送给已配置的接口生成向量"))
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         context = dict(mode=args.mode, system=args.system, arch=args.arch, version=args.release)
         if args.plan:
-            if args.online:
-                parser.error("修复指引仅按编号本地查询")
+            if args.online or args.local:
+                parser.error(i18n.tr("修复指引仅按编号本地查询"))
             from kb.repair import lookup
             plan = lookup(args.plan, **context)
             if args.json:
@@ -1354,7 +1356,7 @@ def search_page(argv):
             else:
                 show_plan(plan)
             return 0
-        result = search(args.query, args.online, **context)
+        result = search(args.query, "local" if args.local else args.online, **context)
     except ValueError as error:
         parser.error(str(error))
     if args.json:

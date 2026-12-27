@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.8.12`
+> **项目名称**：SysTraveler（系统旅人） · `v3.8.13`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -12,7 +12,7 @@
 
 [设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md)
 
-**当前版本** `v3.8.12` · [启动文件恢复演练](doc/usage.md#启动文件恢复演练) · [自定义报告规则](doc/usage.md#自定义报告规则) · [脚本清单预览](doc/usage.md#预览个人脚本清单) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
+**当前版本** `v3.8.13` · [启动文件恢复演练](doc/usage.md#启动文件恢复演练) · [自定义报告规则](doc/usage.md#自定义报告规则) · [脚本清单预览](doc/usage.md#预览个人脚本清单) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
 
 ## 完成情况
 
@@ -60,6 +60,8 @@
 用 `syst boot-files <系统目录>` 检查 Windows 或 macOS 的已挂载目录。可追加 `--efi <EFI分区根目录>` 检查 Windows 启动管理器与 BCD，或用 `--json` 导出结果。仅核对固定路径下的文件大小，不解析注册表、挂载卷或判断能否启动。
 
 运行 `syst settings --status` 查看检索模式、模型选路和密钥配置，追加 `--json` 可供脚本读取。百炼默认接口可读取 `DASHSCOPE_API_KEY`。自定义接口需单独配置密钥。检测到密钥并不会自动启用联网功能。
+
+手动查卡可用 `syst search "winload.exe" --system windows`。默认只查全文。加 `--local` 可将原始查询和符合条件的内置卡文本交给已配置的本机回环向量服务，失败时回退全文检索，不转云端。`--online` 会向配置的接口发送原始查询，请先移除敏感信息。两者互斥，均不能用于 `--plan`。
 
 先运行 `syst capabilities --brief` 查看主机和目标。自动候选只供参考，使用 `--target` 明确指定目标。去掉 `--brief` 查看完整证据。
 

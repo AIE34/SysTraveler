@@ -1,5 +1,9 @@
 """验证目标过滤、手工浏览和只读修复指引的边界。"""
+import json
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -12,6 +16,27 @@ from kb.model import Card, card
 from retrieval import explain, search
 from skills import REGISTRY
 from symptoms import log_signals
+
+
+class SearchCLI(unittest.TestCase):
+    def test_local_search_without_service_and_conflicting_options(self):
+        with tempfile.TemporaryDirectory() as root:
+            def run(*args):
+                return subprocess.run(
+                    [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "src"),
+                     "search", "--json", *args], env=dict(os.environ, XDG_CONFIG_HOME=root, SYST_LANG="en"),
+                    capture_output=True, cwd=root, timeout=15)
+
+            self.assertIn(b"loopback embeddings", run("--help").stdout)
+            for system, query in (("windows", "winload.exe"), ("macos", "APFS"), ("alpine", "APKINDEX.tar.gz")):
+                base = json.loads(run(query, "--system", system).stdout)
+                local = json.loads(run(query, "--system", system, "--local").stdout)
+                self.assertEqual(base["backend"], "bm25")
+                self.assertEqual(local["backend"], "bm25-fallback")
+                self.assertTrue(base["options"])
+                self.assertEqual(local["options"], base["options"])
+            for args in (("--plan", "test"), ("--online", "APFS")):
+                self.assertEqual(run("--local", *args).returncode, 2)
 
 
 def ids(**kwargs):

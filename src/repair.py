@@ -769,15 +769,23 @@ def _verify_efi_rollback(directory, original, current, rows, root):
     restored, candidate = plan_efi(original, rows, root, candidates[0]["uuid"])
     if restored != current:
         raise ValueError("备份或当前内容不符")
-    # 只重建当前配置不足以识别被替换的旧 UUID，须同时核实修复前后的摘要。
+    _verify_repair_audit(directory, original, current)
+    return candidate
+
+
+def _verify_repair_audit(directory, original, current):
+    """仅凭重建结果无法识别旧 UUID 被替换，须核对完成记录中的两份摘要。"""
     old_hash, new_hash = digest(original), digest(current)
-    with private_file(directory / "audit.jsonl").open("rb") as stream:
-        for line in stream:
-            record = json.loads(line)
-            if (isinstance(record, dict) and record.get("action") == "repair"
-                    and record.get("before") == old_hash and record.get("after") == new_hash):
-                return candidate
-    raise ValueError("未找到与 EFI 备份和当前配置匹配的修复审计记录")
+    try:
+        with private_file(directory / "audit.jsonl").open("rb") as stream:
+            for line in stream:
+                record = json.loads(line)
+                if (isinstance(record, dict) and record.get("action") == "repair"
+                        and record.get("before") == old_hash and record.get("after") == new_hash):
+                    return
+    except (FileNotFoundError, ValueError, RecursionError) as exc:
+        raise ValueError("修复审计文件缺失或无效，拒绝回滚") from exc
+    raise ValueError("未找到与备份和当前配置匹配的修复审计记录")
 
 
 def run(args, directory, expected=None):
@@ -823,6 +831,7 @@ def run(args, directory, expected=None):
             restored, candidate = plan(after, rows, root, uid)
             if restored != before:
                 raise ValueError("备份或当前内容不符")
+            _verify_repair_audit(directory, after, before)
         action = "rollback"
         if inject:
             check_kernel(disk, candidate)

@@ -670,6 +670,35 @@ class CopyEfiRollback(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), self.good)
         self.assertEqual(len(self.events()), 2)
 
+    def test_ext4_rollback_needs_completed_repair_and_original_uuid(self):
+        self.efi.update(fs="ext4", uuid="22222222-2222-2222-2222-222222222222", label="BOOT")
+        old = b"33333333-3333-3333-3333-333333333333"
+        self.bad = self.bad.splitlines(keepends=True)[0] + b"UUID=" + old + b" /boot ext4 defaults 0 2\n"
+        self.good = self.bad.replace(old, self.efi["uuid"].encode())
+        self.config.write_bytes(self.bad)
+        backup = self.apply()
+        log = self.case / "audit.jsonl"
+        complete = log.read_bytes()
+        self.assertEqual(self.cli("--rollback"), 0)
+        with self.assertRaisesRegex(ValueError, "取消"):
+            self.cli("--rollback", "--apply", answer="")
+        self.assertEqual(self.config.read_bytes(), self.good)
+        for invalid in (complete.splitlines(keepends=True)[0], b"{invalid}", b""):
+            log.write_bytes(invalid)
+            with self.assertRaisesRegex(ValueError, "审计"):
+                self.cli("--rollback", "--apply")
+            self.assertEqual(self.config.read_bytes(), self.good)
+        log.write_bytes(complete)
+        backup.write_bytes(self.bad.replace(old, b"44444444-4444-4444-4444-444444444444"))
+        with self.assertRaisesRegex(ValueError, "审计"):
+            self.cli("--rollback", "--apply")
+        self.assertEqual(self.config.read_bytes(), self.good)
+        self.assertEqual(log.read_bytes(), complete)
+        backup.write_bytes(self.bad)
+        self.assertEqual(self.cli("--rollback", "--apply"), 0)
+        self.assertEqual(self.config.read_bytes(), self.bad)
+        self.assertEqual(self.events()[-1]["action"], "rollback")
+
     def test_separate_boot_preserved_and_ambiguous_efi_refused(self):
         self.rows.append(dict(self.efi, device="8:3", path="p3", uuid="aaaa", fs="ext4"))
         self.bad += b"UUID=aaaa /boot ext4 defaults 0 2\n"

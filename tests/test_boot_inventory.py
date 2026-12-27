@@ -248,3 +248,38 @@ class BcdHeaderTests(unittest.TestCase):
             self.assertNotIn("PRIVATE", output.getvalue())
             self.assertFalse(report["authorized"])
             self.assertEqual(file.read_bytes(), original)
+
+
+class MacVersionTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / boot.MACOS["version_plist"][0]
+        self.path.parent.mkdir(parents=True)
+
+    def test_only_requested_values_and_no_system_upgrade(self):
+        import plistlib
+        raw = plistlib.dumps(dict(ProductVersion="15.1.2", ProductBuildVersion="24B83", Private="SECRET"))
+        self.path.write_bytes(raw)
+        with patch.object(boot, "mac_version", wraps=boot.mac_version) as read:
+            self.assertNotIn("macos_version", boot.inspect_root(self.root, architecture=True))
+            read.assert_not_called()
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                boot.main([str(self.root), "--macos-version", "--json"])
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["macos_version"], dict(status="reported", version="15.1.2", build="24B83"))
+            self.assertEqual(result["system"], "unknown")
+            self.assertFalse(result["authorized"])
+            self.assertNotIn("SECRET", out.getvalue())
+            self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_bad_plists_are_inconclusive(self):
+        pair = b"<key>ProductVersion</key><string>15.2</string>"
+        xml = b"<plist><dict>" + pair + b"</dict></plist>"
+        self.path.write_bytes(xml)
+        self.assertIsNone(boot.mac_version(self.root)["build"])
+        for raw in (xml.replace(pair, pair * 2), xml[:-1], xml.replace(b"15.2", b"15.2&#10;fake"),
+                    xml.ljust(4096), b"bplist00", b"\xff", xml.replace(b"15.2", b"15x2"),
+                    b'<!DOCTYPE plist [<!ENTITY x "15.2">]>' + xml.replace(b"15.2", b"&x;"),
+                    xml.replace(pair, pair + b"<key>ProductBuildVersion</key><string>invalid</string>")):
+            self.path.write_bytes(raw)
+            self.assertEqual(boot.mac_version(self.root), {"status": "unconfirmed"})

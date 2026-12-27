@@ -189,7 +189,50 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
     return result
 
 
-def inspect_root(root, efi=None, *, architecture=False, bcd=False):
+def mac_version(root):
+    """只接受有界的扁平 XML 字典，不处理自定义实体或导出其他字段。"""
+    import re
+    from xml.etree import ElementTree
+
+    unknown = {"status": "unconfirmed"}
+    accessor = make_dir_accessor(root)
+    path = MACOS["version_plist"][0]
+    size = accessor["file_size"](path)
+    if not size or size >= 4096:
+        return unknown
+    data = accessor["read_prefix"](path, size + 1)
+    if not data or len(data) != size:
+        return unknown
+    try:
+        text = data.decode("utf-8-sig")
+        standard = '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        if "\x00" in text or "<!" in text.replace(standard, "", 1):
+            return unknown
+        plist = ElementTree.fromstring(text)
+    except (UnicodeError, ElementTree.ParseError, ValueError):
+        return unknown
+    if (plist.tag != "plist" or len(plist) != 1 or plist[0].tag != "dict"
+            or len(plist[0]) % 2 or (plist.text or "").strip()
+            or (plist[0].text or "").strip() or (plist[0].tail or "").strip()):
+        return unknown
+    fields = {}
+    pairs = iter(plist[0])
+    for key, value in zip(pairs, pairs):
+        if (key.tag != "key" or not key.text or key.text in fields or len(key) or len(value)
+                or value.tag != "string" or key.attrib or value.attrib
+                or (key.tail or "").strip() or (value.tail or "").strip()):
+            return unknown
+        fields[key.text] = value.text or ""
+    version = fields.get("ProductVersion", "")
+    build = fields.get("ProductBuildVersion", "")
+    if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){1,2}", version):
+        return unknown
+    if "ProductBuildVersion" in fields and not re.fullmatch(r"[0-9]{1,3}[A-Z][0-9]{1,6}[a-z]?", build):
+        return unknown
+    return dict(status="reported", version=version, build=build or None)
+
+
+def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False):
     details = {"system": {}, "efi": {}} if architecture else {}
     win = inspect_files(root, WINDOWS, ignore_case=True, architectures=details.get("system"))
     mac = inspect_files(root, MACOS, architectures=details.get("system"))
@@ -208,6 +251,8 @@ def inspect_root(root, efi=None, *, architecture=False, bcd=False):
         system = "unknown"
     report = dict(schema="syst.boot_files/1", read_only=True, authorized=False,
                   system=system, candidates=candidates, windows_efi=None)
+    if version:
+        report["macos_version"] = mac_version(root)
     if efi is not None:
         report["windows_efi"] = inspect_files(
             efi, EFI, ignore_case=True, architectures=details.get("efi"), header=report if bcd else None)
@@ -224,6 +269,7 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="syst boot-files", allow_abbrev=False, description="只读检查 Windows / macOS 目录中的系统文件标识")
     parser.add_argument("root", type=Path, help="已挂载的系统根目录或副本")
     parser.add_argument("--efi", type=Path, help="单独提供 Windows EFI 分区根目录")
+    parser.add_argument("--macos-version", action="store_true", help="核对 SystemVersion.plist 的版本与构建号")
     parser.add_argument("--bcd-header", action="store_true", help="仅核对 EFI 分区 BCD 前 512 字节及文件大小")
     parser.add_argument("--architecture", action="store_true", help="只读核对 Windows、EFI 与 macOS 文件头架构")
     parser.add_argument("--json", action="store_true")
@@ -234,7 +280,8 @@ def main(argv):
         if path is not None and (not path.is_dir() or path.is_symlink()
                                  or getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
             parser.error("需要可访问的真实目录，请勿使用链接或重解析点")
-    report = inspect_root(args.root, args.efi, architecture=args.architecture, bcd=args.bcd_header)
+    report = inspect_root(args.root, args.efi, architecture=args.architecture,
+                          bcd=args.bcd_header, version=args.macos_version)
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
@@ -251,6 +298,9 @@ def main(argv):
             if key in DETAILS and all(part in rows for part in DETAILS[key]):
                 continue
             print("  ", key, labels[state])
+    if args.macos_version:
+        info = report["macos_version"]
+        print("版本文件声明 ", info.get("version", "未确认"), "构建号", info.get("build") or "未确认")
     if args.bcd_header:
         print("BCD 文件头 ", BCD_LABELS[report["bcd_header"]])
     if args.architecture:

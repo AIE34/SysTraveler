@@ -284,6 +284,10 @@ node local_router.mjs qwen.gguf
 
 macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)或[通用二进制切片表](https://github.com/apple-oss-distributions/cctools/blob/main/include/mach-o/fat.h)。例如 `aarch64+x86_64` 表示文件声明包含两类架构，不能据此确定原机型号。最多核对 32 个切片的范围与对齐，不读取切片正文。
 
+### macOS 版本文件
+
+`syst boot-files /Volumes/SystemCopy --macos-version --json` 从系统目录的 `System/Library/CoreServices/SystemVersion.plist` 读取版本声明。只接受小于 4096 字节的 UTF-8 XML 平面字符串字典，可带标准 Apple plist 声明。不读取外部资源。二进制 plist、重复键、自定义实体、异常值或读取失败时，`macos_version.status` 为 `unconfirmed`。结果为 `reported` 时可查看 `version` 和可选的 `build`。请另行核对系统卷归属，版本文件本身不能确认 APFS 卷组、系统签名或启动状态。
+
 ### Windows BCD 文件头
 
 `syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --json` 只在明确要求时读取 EFI 副本中 `EFI/Microsoft/Boot/BCD` 的前 512 字节，检查 REGF 标识、头部校验、写入序号、根偏移和声明的数据长度。不会输出内嵌文件名。先独立确认系统卷和 EFI 分区的归属。

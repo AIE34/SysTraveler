@@ -19,7 +19,7 @@ CARDS = (
     card("mac.volume", "", "macOS 系统卷与版本标识",
          "APFS 卷组不明确，SystemVersion.plist 未确认，找不到启动磁盘",
          "仅挂载数据卷、加密卷未解锁或缺少读取权限都可能导致系统文件不可见",
-         "用 boot-files 核对所选目录的版本文件、内核和 launchd，记录实际挂载的卷",
+         "用 boot-files --macos-version 核对版本号、构建号、内核和 launchd，记录实际挂载的卷",
          user_phrases=("接上 Mac 硬盘只看到个人文件",),
          questions=("当前看到的是系统卷、数据卷还是不完整的目录副本？",),
          route="在原生恢复环境确认卷组归属，未确认前保持只读，不修改受保护卷"),

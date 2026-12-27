@@ -357,9 +357,11 @@ syst scripts preview scripts.json --json
 ```sh
 syst cards template my-card.json
 syst cards import my-card.json
-syst cards import my-card.json --apply
+syst cards import my-card.json --apply --expect-sha256 <预览显示的摘要>
 syst cards export my-backup.json
 ```
+
+预览会打印可追加的参数。核对内容后，把示例中的占位符替换为预览摘要。核对覆盖整个文件，连换行变化也会阻止写入。原有 `--apply` 仍可单用，此时按当前文件导入。导入请选择普通文件，不接受符号链接或重解析点。摘要不能证明来源可信。
 
 每次生成模板都会分配新编号。保留编号便于检查重复。已有编号会阻止整批写入，导出也不会覆盖已有文件。文件上限为 4 MiB。导出只含新增的个人卡，不含内置卡修改、隐藏记录、设置或密钥。分享前请检查自己填写的文本。默认 `code` 为 `null`，只供手动检索。卡片不执行脚本。
 

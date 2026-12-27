@@ -49,6 +49,35 @@ class CardExchange(unittest.TestCase):
         context["arch"] = "amd64"
         self.assertEqual(library.overlay((), context, False, library.changes()), ())
 
+    def test_preview_digest_binds_exact_bytes_before_writing(self):
+        import hashlib
+        data = self.path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        args = ["import", str(self.path)]
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(card_io.main(args), 0)
+            self.assertIn("--apply --expect-sha256 " + digest, output.getvalue())
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            card_io.main(args + ["--expect-sha256", digest])
+        self.path.write_bytes(data + b" ")
+        with patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(card_io.main(args + ["--apply", "--expect-sha256", digest]), 1)
+        self.assertFalse(self.db.exists())
+        self.path.write_bytes(data)
+        self.assertEqual(card_io.main(args + ["--apply", "--expect-sha256", digest.upper()]), 0)
+        self.assertEqual(library.changes(), self.cards)
+
+    def test_import_refuses_symlink(self):
+        link = self.path.with_name("link.json")
+        try:
+            link.symlink_to(self.path)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        for apply in (False, True):
+            with self.assertRaises(ValueError):
+                card_io.import_file(link, apply)
+        self.assertFalse(self.db.exists())
+
     def test_conflict_is_atomic(self):
         other = "user." + "0" * 32
         library.change(self.key, self.row)

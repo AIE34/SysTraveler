@@ -1,13 +1,17 @@
 """个人知识卡 JSON 交换。只处理数据，绝不加载脚本或覆盖现有记录。"""
 import argparse
 from contextlib import closing
+import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 import sqlite3
 import sys
 from uuid import uuid4
 
 import library
+from i18n import tr
 
 SCHEMA = "syst.cards/1"
 LIMIT = 4 * 1024 * 1024
@@ -57,11 +61,33 @@ def write_file(path, cards):
         stream.write(data)
 
 
-def import_file(path, apply):
-    if not path.is_file():
+def read_snapshot(path):
+    """只对同一次有界读取计算摘要和解析卡片。"""
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
         raise ValueError("请选择常规 JSON 文件")
-    with path.open("rb") as stream:
-        cards = parse(stream.read(LIMIT + 1))
+    flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+             | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before):
+            raise ValueError("文件已变化，请重新预览")
+        if before.st_size > LIMIT:
+            raise ValueError("文件超过 4 MiB，请分批导入")
+        raw = stream.read(LIMIT + 1)
+        after = os.fstat(stream.fileno())
+        if (len(raw) != before.st_size or after.st_size != before.st_size
+                or after.st_mtime_ns != before.st_mtime_ns or not os.path.samestat(after, path.lstat())):
+            raise ValueError("文件已变化，请重新预览")
+        return raw
+
+
+def import_file(path, apply, expected=None):
+    raw = read_snapshot(path)
+    digest = hashlib.sha256(raw).hexdigest()
+    if expected is not None and digest != expected.lower():
+        raise ValueError(tr("个人卡文件摘要不符，请重新预览"))
+    cards = parse(raw)
     conflicts = cards.keys() & library.changes().keys()
     if conflicts:
         raise ValueError(f"已有 {len(conflicts)} 个相同编号，整批取消。首个冲突 {min(conflicts)}")
@@ -75,7 +101,8 @@ def import_file(path, apply):
             print("  关联证据  " + (row.get("code") or "仅手动检索"))
             for field, label in zip(library.FIELDS[1:], library.LABELS[1:]):
                 print(f"  {label}  {row[field]}")
-        print(f"预览 {len(cards)} 张，未写入。确认后加 --apply。")
+        print(f"预览 {len(cards)} 张，未写入。")
+        print(tr("确认此版本时追加"), "--apply --expect-sha256", digest)
         return
     if cards:
         db_path = library.location()
@@ -92,12 +119,15 @@ def main(argv):
     parser.add_argument("action", choices=("template", "export", "import"))
     parser.add_argument("file", type=Path)
     parser.add_argument("--apply", action="store_true", help="确认写入导入的个人卡")
+    parser.add_argument("--expect-sha256", metavar="SHA256", help=tr("导入前核对预览时的文件摘要"))
     args = parser.parse_args(argv)
+    if args.expect_sha256 is not None and (args.action != "import" or not args.apply):
+        parser.error(tr("--expect-sha256 需要 import --apply"))
     if args.apply and args.action != "import":
         parser.error("--apply 仅用于 import")
     try:
         if args.action == "import":
-            import_file(args.file, args.apply)
+            import_file(args.file, args.apply, args.expect_sha256)
         else:
             if args.action == "template":
                 cards = {"user." + uuid4().hex: dict(

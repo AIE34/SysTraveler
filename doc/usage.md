@@ -1,4 +1,4 @@
-# syst 使用手册 · v3.2.7
+# syst 使用手册 · 3.x
 
 [环境与运行方式](#系统设置) · [新增工具入口](#30-新增入口) · [选择系统](#选择系统) · [状态评估](#状态评估) · [专项诊断](#专项诊断) · [模拟启动](#模拟启动) · [修复](#独立副本修复) · [迁移与重装](#数据迁移与系统重装) · [空盘安装](#空盘安装)
 
@@ -8,12 +8,14 @@
 
 | 任务 | 命令 | 如何理解结果 |
 |---|---|---|
-| 确认版本 | `syst --version` | 最新编号为 `3.2.7`，旧包见[对照表](versions.md) |
+| 确认版本 | `syst --version` | 核对[最新标签](https://github.com/AIE34/SysTraveler/tags)，旧包见[对照表](versions.md) |
 | 查看主机和目标 | `syst capabilities --brief` | 自动候选仅供参考，使用 `--target` 指定路径 |
 | 查看 Linux 引导证据 | `syst capabilities --target /mnt/linux --json` | `unknown` 表示证据不足，`clear` 只说明静态核对通过 |
 | 查看 Windows 启动文件 | `syst boot-files /mnt/windows --efi /mnt/esp` | EFI 目录可省略。只检查文件大小，不修改 BCD |
 | 查看 macOS 目录 | `syst boot-files /Volumes/System --json` | 只核对系统标识、内核和 launchd，不自动挂载 APFS |
 | 检查 AI 配置 | `syst settings --status --json` | 分开报告向量与对话密钥是否存在，不联网验证，也不输出密钥 |
+
+缺少依赖时，先看主机架构。现有隔离启动需要 x86_64 Linux。检查 QEMU、qemu-img 和 setpriv 时，请在救援机上核对工具，UEFI 还需 OVMF_CODE 和 OVMF_VARS 模板。缺少虚拟机工具时仍可检查已挂载的目录。自检不会自动安装软件。
 
 将示例路径换成已挂载目录或副本。`boot-files` 返回 `empty` 表示空文件，`unconfirmed` 可能由权限或目录布局引起，`present` 只表示文件非空。个人知识卡操作见[管理本地诊断卡](#管理本地诊断卡)。
 

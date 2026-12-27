@@ -473,15 +473,15 @@ def _build_capabilities(
             "未检测到 uefi_lab.run_isolated_boot UEFI 验证接口（OVMF 未就绪）"
         )
 
+    for tool, label in (("qemu", "qemu-system-x86_64/qemu-kvm"),
+                        ("qemu_img", "qemu-img"), ("setpriv", "setpriv")):
+        if not host_tools.get(tool):
+            host_gaps.append("缺少 " + label)
     qemu_missing = host_gaps.copy()
     if not code_caps.get("qemu_seabios_wired"):
         qemu_missing.append("缺少 simulation.command SeaBIOS 启动接口")
-    if not host_tools.get("qemu"):
-        qemu_missing.append("缺少 qemu-system-x86_64/qemu-kvm")
-    if not host_tools.get("qemu_img"):
-        qemu_missing.append("缺少 qemu-img")
-    if not host_tools.get("setpriv"):
-        qemu_missing.append("缺少 setpriv")
+    if is_block and is_ext and not can_read_offline:
+        qemu_missing.append(read_reason)
     if not (is_block and is_ext and has_stable_id and not is_mounted):
         qemu_missing.append(
             f"需要未挂载、带稳定 UUID/PARTUUID 的离线 {'/'.join(code_caps['qemu_seabios_fs'])} 分区"
@@ -516,12 +516,6 @@ def _build_capabilities(
     uefi_missing = host_gaps.copy()
     if not uefi_lab_wired:
         uefi_missing.append("缺少 uefi_lab.run_isolated_boot 等可调用接口")
-    if not host_tools.get("qemu"):
-        uefi_missing.append("缺少 qemu-system-x86_64/qemu-kvm")
-    if not host_tools.get("qemu_img"):
-        uefi_missing.append("缺少 qemu-img")
-    if not host_tools.get("setpriv"):
-        uefi_missing.append("缺少 setpriv")
     if not uefi_code_present:
         uefi_missing.append("缺少只读 OVMF_CODE 固件模板")
     if not uefi_vars_present:
@@ -866,6 +860,7 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
         "host": {
             "os": host.get("os"),
             "architecture": host.get("architecture"),
+            "runtime": sys.platform,
             "firmware": host.get("firmware"),
             "tools": detected_tools,
         },
@@ -920,10 +915,25 @@ def format_brief(report, *, explicit=False):
             lines.append("引导检查  " + (health.get("summary") or "证据不足"))
         else:
             lines.append("离线诊断  " + read["reason"])
-    for key, label in (("simulation.qemu", "SeaBIOS"), ("simulation.uefi_lab", "UEFI")):
-        item = caps[key]
-        state = "前提满足，尚未启动" if item["allowed"] else item["reason"].split("；")[0]
-        lines.append(f"{label}  {state or '前提不足'}")
+    if host.get("runtime") != "linux" or host.get("architecture") != "x86_64":
+        lines.append("隔离启动  需要 x86_64 Linux，仍可检查已挂载目录")
+    else:
+        tools = host["tools"]
+        missing = [label for key, label in (("qemu", "qemu-system-x86_64 或 qemu-kvm"),
+                   ("qemu_img", "qemu-img"), ("setpriv", "setpriv")) if not tools.get(key)]
+        if missing:
+            lines.append("救援机缺少  " + "、".join(missing))
+        firmware = [label for key, label in (("ovmf_firmware", "OVMF_CODE"),
+                    ("ovmf_vars", "OVMF_VARS")) if not tools.get(key)]
+        if firmware:
+            lines.append("UEFI 缺少  " + "、".join(firmware))
+        if not missing:
+            for key, label in (("simulation.qemu", "SeaBIOS"), ("simulation.uefi_lab", "UEFI")):
+                if key == "simulation.uefi_lab" and firmware:
+                    continue
+                item = caps[key]
+                state = "前提满足，尚未启动" if item["allowed"] else item["reason"].split("；")[0]
+                lines.append(f"{label}  {state or '前提不足'}")
     lines.append("完整报告  syst capabilities" + (" --target <原路径>" if explicit else ""))
     return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
 
@@ -948,7 +958,7 @@ def format_report(report):
             f"UEFI={code_caps.get('uefi_lab_wired', False)} (uefi_lab.run_isolated_boot)  |  "
             f"OVMF_CODE={bool(tools.get('ovmf_firmware'))} OVMF_VARS={bool(tools.get('ovmf_vars'))}"
         ),
-        "修复边界：当前不适配 Windows（仅只读识别保护）；VMware 独立实验不等于直接修复。",
+        "修复边界：Windows 和 macOS 目标只提供目录检查，不支持写入修复；VMware 独立实验不等于直接修复。",
         f"设备枚举：{report['discovery']['device_count']} 项（可选 {report['discovery']['selectable_count']} 项）",
         f"引导健康（boot_health）：{bh.get('status', 'unknown')} · {bh.get('summary', '未运行')}",
     ]

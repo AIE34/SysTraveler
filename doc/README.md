@@ -1,4 +1,4 @@
-# SysTraveler v3.2.7 · 文档导航
+# SysTraveler 3.x · 文档导航
 
 | 文档 | 内容与职责 |
 |---|---|

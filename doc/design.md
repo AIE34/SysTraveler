@@ -1,6 +1,6 @@
 # SysTraveler（系统旅人）设计文档
 
-> **项目名称**：SysTraveler · 系统旅人（`v3.2.7`）
+> **项目名称**：SysTraveler · 系统旅人（3.x）
 > **开源协议**：源码采用木兰宽松许可证第 2 版（MulanPSL-2.0），文档采用 CC BY-SA 4.0
 > **托管仓库**：<https://github.com/AIE34/SysTraveler>
 

@@ -5,6 +5,7 @@ import struct
 from functools import lru_cache
 from pathlib import Path
 
+from i18n import tr
 from platform_matrix import make_dir_accessor
 
 WINDOWS = {
@@ -273,20 +274,20 @@ def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="syst boot-files", allow_abbrev=False, description="只读检查 Windows / macOS 目录中的系统文件标识")
-    parser.add_argument("root", type=Path, help="已挂载的系统根目录或副本")
-    parser.add_argument("--efi", type=Path, help="单独提供 Windows EFI 分区根目录")
-    parser.add_argument("--macos-version", action="store_true", help="核对 SystemVersion.plist 的版本与构建号")
-    parser.add_argument("--bcd-header", action="store_true", help="仅核对 EFI 分区 BCD 前 512 字节及文件大小")
-    parser.add_argument("--architecture", action="store_true", help="只读核对 Windows、EFI 与 macOS 文件头架构")
+    parser = argparse.ArgumentParser(prog="syst boot-files", allow_abbrev=False, description=tr("只读检查 Windows / macOS 目录中的系统文件标识"))
+    parser.add_argument("root", type=Path, help=tr("已挂载的系统根目录或副本"))
+    parser.add_argument("--efi", type=Path, help=tr("单独提供 Windows EFI 分区根目录"))
+    parser.add_argument("--macos-version", action="store_true", help=tr("核对 SystemVersion.plist 的版本与构建号"))
+    parser.add_argument("--bcd-header", action="store_true", help=tr("仅核对 EFI 分区 BCD 前 512 字节及文件大小"))
+    parser.add_argument("--architecture", action="store_true", help=tr("只读核对 Windows、EFI 与 macOS 文件头架构"))
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if args.bcd_header and args.efi is None:
-        parser.error("--bcd-header 需要 --efi")
+        parser.error(tr("--bcd-header 需要 --efi"))
     for path in (args.root, args.efi):
         if path is not None and (not path.is_dir() or path.is_symlink()
                                  or getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
-            parser.error("需要可访问的真实目录，请勿使用链接或重解析点")
+            parser.error(tr("需要可访问的真实目录，请勿使用链接或重解析点"))
     report = inspect_root(args.root, args.efi, architecture=args.architecture,
                           bcd=args.bcd_header, version=args.macos_version)
     if args.json:
@@ -295,7 +296,7 @@ def main(argv):
     names = {"unknown": "证据不足", "ambiguous": "同时存在多种系统标识",
              "windows": "Windows", "macos": "macOS"}
     labels = {"present": "非空", "empty": "空文件，需核实", "unconfirmed": "未确认"}
-    print("系统标识  " + names[report["system"]])
+    print(tr("系统标识"), tr(names[report["system"]]), sep="  ")
     groups = dict(report["candidates"])
     if report["windows_efi"] is not None:
         groups["Windows EFI"] = report["windows_efi"]
@@ -307,9 +308,9 @@ def main(argv):
             print("  ", key, labels[state])
     if args.macos_version:
         info = report["macos_version"]
-        print("版本文件声明 ", info.get("version", "未确认"), "构建号", info.get("build") or "未确认")
+        print(tr("版本文件声明"), info.get("version", "未确认"), "构建号", info.get("build") or "未确认")
     if args.bcd_header:
-        print("BCD 文件头 ", BCD_LABELS[report["bcd_header"]])
+        print(tr("BCD 文件头"), tr(BCD_LABELS[report["bcd_header"]]))
     if args.architecture:
         print("文件头架构  未验证签名或可启动性")
         for source, files in report["architectures"].items():
@@ -317,10 +318,10 @@ def main(argv):
                 print("  ", source, path, arch)
         for check in report.get("removable_checks", []):
             if check["status"] == "mismatch":
-                print("  文件名与架构不符", check["path"], "应为", check["expected"],
-                      f'(0x{check["expected_machine"]:04x})，实际 0x{check["machine"]:04x}')
+                print("  ", tr("文件名与架构不符"), check["path"], "应为", check["expected"],
+                      f'(0x{check["expected_machine"]:04x})', tr("实际"), f'0x{check["machine"]:04x}')
         if not any(report["architectures"].values()):
-            print("  未找到可核对的非空文件")
+            print("  ", tr("未找到可核对的非空文件"))
     print("未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
     if report["system"] == "ambiguous":
         print("下一步  请先核对目录归属。")

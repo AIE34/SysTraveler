@@ -310,6 +310,34 @@ class TestCLIIntegration(unittest.TestCase):
         self.assertNotIn("sandbox", out)
         self.assertNotIn("\\u", out)
 
+    def test_portable_commands_use_readable_help_and_stable_json(self):
+        import tempfile
+
+        def output(lang, *args):
+            buf = io.StringIO()
+            with mock.patch.object(sys, "argv", ["syst", "--lang", lang, *args]), \
+                    mock.patch.object(sys, "stdout", buf):
+                try:
+                    cli.main()
+                except SystemExit as exc:
+                    self.assertEqual(exc.code, 0)
+            return buf.getvalue()
+
+        with tempfile.TemporaryDirectory() as folder:
+            args = ["boot-files", folder, "--efi", folder, "--architecture", "--macos-version", "--bcd-header"]
+            baseline = json.loads(output("zh", *args, "--json"))
+            for lang in ("ascii", "en"):
+                for command in ("boot-files", "boot-lab", "scripts"):
+                    help_text = output(lang, command, "--help")
+                    self.assertTrue(help_text.isascii(), help_text)
+                    self.assertNotIn("\\u", help_text)
+                text = output(lang, *args)
+                self.assertIn("System evidence", text)
+                self.assertIn("BCD header", text)
+                self.assertNotIn("\\u", text)
+                self.assertTrue(text.isascii())
+                self.assertEqual(json.loads(output(lang, *args, "--json")), baseline)
+
     def test_cli_ascii_scan_simulation(self):
         fake_report = {
             "devices": [],

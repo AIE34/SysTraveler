@@ -593,3 +593,5 @@ syst search --arch loongarch64 BOOTLOONGARCH64.EFI
 ```
 
 这些卡片仅供手动排查。包事务锁要在原机核对持有者，不能凭副本中的文件删除锁。EFI 文件名须结合原机架构和启动路径判断。
+
+在只支持 ASCII 的终端可运行 `syst --lang ascii boot-files --help`、`syst --lang ascii boot-lab --help` 或 `syst --lang ascii scripts --help`。语言选项放在子命令前。启动检查的 JSON 状态值在各语言下保持一致。

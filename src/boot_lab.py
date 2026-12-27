@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 import sys
 
@@ -17,11 +18,45 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _bcd_layout(data):
+    """仅在通过基块检查的限长副本中沿 HBIN 与 cell 边界前进，不跟随记录指针。"""
+    root, total = struct.unpack_from("<II", data, 36)
+    offset = 0
+    found = False
+    while offset < total:
+        start = 4096 + offset
+        signature, relative, length = struct.unpack_from("<4sII", data, start)
+        if (signature != b"hbin" or relative != offset or not length
+                or length % 4096 or length > total - offset):
+            return False
+        pos = start + 32
+        end = start + length
+        while pos < end:
+            signed, = struct.unpack_from("<i", data, pos)
+            size = abs(signed)
+            if size < 8 or size % 8 or size > end - pos:
+                return False
+            if pos == 4096 + root:
+                # 必须是已分配的 NK 单元，固定字段和名字均须位于同一单元。
+                if signed > 0 or size < 80 or data[pos + 4:pos + 6] != b"nk":
+                    return False
+                name_size, = struct.unpack_from("<H", data, pos + 76)
+                if name_size > size - 80:
+                    return False
+                found = True
+            pos += size
+        offset += length
+    return found
+
+
 def state(kind, data):
     if not data:
         return "empty"
     if kind == "bcd":
-        return bcd_header(data[:512], len(data))
+        status = bcd_header(data[:512], len(data))
+        if status == "consistent_header" and not _bcd_layout(data):
+            return "unexpected_layout"
+        return status
     return parse_mac_version(bytes(data))["status"]
 
 

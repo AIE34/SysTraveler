@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import struct
 import sys
 import tempfile
 import unittest
@@ -19,8 +20,36 @@ class BootLabTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         (self.root / "broken").mkdir()
         (self.root / "reference").mkdir()
-        self.bcd = inventory.BcdHeaderTests.header().ljust(8192, b"X")
+        self.bcd = self.hive()
         self.plist = plistlib.dumps(dict(ProductVersion="15.0", Secret="PRIVATE"))
+
+    @staticmethod
+    def hive(root=32, bins=4096):
+        data = bytearray(inventory.BcdHeaderTests.header(root=root, bins=bins).ljust(4096 + bins, b"\0"))
+        for start in range(4096, len(data), 4096):
+            struct.pack_into("<4sII", data, start, b"hbin", start - 4096, 4096)
+            struct.pack_into("<i2s", data, start + 32, -88, b"nk")
+            struct.pack_into("<i", data, start + 120, 4096 - 120)
+        return bytes(data)
+
+    def test_reference_requires_complete_bins_and_allocated_root_cell(self):
+        valid = self.hive(root=4128, bins=8192)
+        self.assertEqual(lab.state("bcd", valid), "consistent_header")
+        bad = [self.hive(root=40), self.hive(root=120), self.hive(root=4096, bins=8192),
+               inventory.BcdHeaderTests.header().ljust(8192, b"X")]
+        for offset, fmt, value in ((4096, "4s", b"bad!"), (4100, "I", 8), (4104, "I", 0),
+                                   (4104, "I", 4097), (4104, "I", 8192), (4128, "i", 88),
+                                   (4128, "i", -8), (4132, "2s", b"vk"), (4204, "H", 9),
+                                   (4216, "i", 0), (4216, "i", 9), (4216, "i", -4096)):
+            data = bytearray(self.bcd)
+            struct.pack_into("<" + fmt, data, offset, value)
+            bad.append(bytes(data))
+        for data in bad:
+            with self.subTest(digest=lab.sha(data)):
+                self.samples("bcd", b"regf", data)
+                self.assertEqual(lab.state("bcd", data), "unexpected_layout")
+                with self.assertRaises(ValueError):
+                    lab.rehearse(self.root, "bcd", lab.sha(data))
 
     def samples(self, kind, original, good):
         self.source, self.reference = (self.root / folder / lab.FILES[kind] for folder in ("broken", "reference"))

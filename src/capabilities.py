@@ -808,13 +808,10 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
     host_platform_report["evidence_scope"] = "rescue_host"
 
     if resolved_target_accessor is not None:
-        platform_report = probe_platform(resolved_target_accessor, target_os or host_os)
+        platform_report = probe_platform(resolved_target_accessor, target_os)
         platform_report["evidence_scope"] = "offline_target"
-    elif target_path and target_error:
-        # 显式指定了无效/受阻目标时，绝不用救援机根目录冒充目标证据。
-        platform_report = probe_platform(None, target_os)
-        platform_report["evidence_scope"] = "none"
-    elif target_path and selected_target and is_target_dir is False:
+    elif target_error or selected_target is not None:
+        # 自动候选和手选目标都需要独立访问器，不能按候选发行版筛选宿主机文件。
         platform_report = probe_platform(None, target_os)
         platform_report["evidence_scope"] = "none"
     else:
@@ -834,7 +831,7 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
     )
 
     dispatch = dispatch_profile(
-        target_os or (None if target_error else host_os),
+        target_os or (host_os if platform_report["evidence_scope"] == "rescue_host" else None),
         platform_report,
         code_capabilities=code_caps,
     )

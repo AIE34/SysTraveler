@@ -540,3 +540,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 | macos | version_plist、launchd、kernel_file、kernel_collection |
 
 `--json` 预览输出 `confirmation`。确认码绑定登记摘要、规则编号和报告原始字节，相同输入可复用，不会自动执行。比较成功与否由 `matched` 表示，退出码 0 表示命令正常完成。报告可能过期或被编辑，结果只供参考。规则不能指定命令、路径或网络地址。程序不执行 Python、Shell 或 PowerShell 文件，也不更改目标或授予修复权限。
+
+### 自检中的工具证据
+
+查看 `syst capabilities --target /mnt/linux-copy --json` 的 `platform.evidence_scope`。只有 `offline_target` 代表离线目标的文件证据。发现候选分区但未读取其内容时为 `none`，救援环境的结果单列在 `host_platform`。读取目录副本时，包管理器、网络、GRUB 和 initramfs 的 `present_tools` 仅计非空普通文件。即使标为 `detected`，也未确认工具可执行或适用于修复。

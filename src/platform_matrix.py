@@ -654,6 +654,7 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         "is_dir": is_dir,
         "list_dir": list_dir,
         "file_size": file_size,
+        "tool_present": lambda path: bool(file_size(path)),
         "read_text": read_text,
         "read_prefix": read_prefix,
         "source": str(root),
@@ -716,6 +717,11 @@ def make_memory_accessor(entries, files=None, *, sizes=None, source="memory"):
         "file_size": file_size,
         "read_text": read_text,
         "source": source,
+        # 旧路径集合仅表示预设存在。显式提供尺寸、文本或子路径时按文件类型核对。
+        "tool_present": lambda path: path not in dirs and (
+            bool(file_size(path)) if path in normalized_sizes or path in normalized_files
+            else path in normalized_entries
+        ),
     }
 
 
@@ -723,7 +729,7 @@ def _collect_paths(candidates, exists):
     return [p for p in candidates if exists(p)]
 
 
-def _probe_package_manager(distro_spec, exists, source):
+def _probe_package_manager(distro_spec, exists, source, tool_present):
     """按真实工具、配置文件和状态库探测包管理器，不将文件存在等同可修复。"""
     if distro_spec:
         candidates = distro_spec["package_manager"]["candidates"]
@@ -734,7 +740,7 @@ def _probe_package_manager(distro_spec, exists, source):
 
     matched = []
     for item in candidates:
-        tools = _collect_paths(item.get("tools", ()), exists)
+        tools = _collect_paths(item.get("tools", ()), tool_present)
         configs = _collect_paths(item.get("configs", ()), exists)
         state = _collect_paths(item.get("state", ()), exists)
         keyrings = _collect_paths(item.get("keyrings", ()), exists)
@@ -780,11 +786,11 @@ def _probe_package_manager(distro_spec, exists, source):
     }
 
 
-def _probe_network(distro_spec, exists, source):
+def _probe_network(distro_spec, exists, source, tool_present):
     """按真实工具与配置探测网络栈，不主动联网、不读取私钥或口令。"""
     detected = []
     for stack_id, spec in NETWORK_STACKS.items():
-        tools = _collect_paths(spec["tools"], exists)
+        tools = _collect_paths(spec["tools"], tool_present)
         configs = _collect_paths(spec["configs"], exists)
         if tools or configs:
             status = "detected" if (tools and configs) or (not spec["tools"] and configs) else "partial"
@@ -823,7 +829,7 @@ def _probe_network(distro_spec, exists, source):
     }
 
 
-def _probe_grub(distro_spec, exists, source):
+def _probe_grub(distro_spec, exists, source, tool_present):
     """区分 grub 与 grub2 工具/配置/EFI 路径，绝不执行 grub-mkconfig。"""
     variants = (
         {distro_spec["grub"]["variant"]: distro_spec["grub"]}
@@ -832,7 +838,7 @@ def _probe_grub(distro_spec, exists, source):
     )
     detected = []
     for variant, spec in variants.items():
-        tools = _collect_paths(spec["tools"], exists)
+        tools = _collect_paths(spec["tools"], tool_present)
         configs = _collect_paths(spec["configs"], exists)
         efi_paths = _collect_paths(spec.get("efi_paths", ("boot/efi/EFI",)), exists)
         if tools or configs or efi_paths:
@@ -873,11 +879,11 @@ def _probe_grub(distro_spec, exists, source):
     }
 
 
-def _probe_initramfs(distro_spec, exists, source):
+def _probe_initramfs(distro_spec, exists, source, tool_present):
     """按真实工具与配置探测 initramfs 体系，不执行重构命令。"""
     detected = []
     for stack_id, spec in INITRAMFS_STACKS.items():
-        tools = _collect_paths(spec["tools"], exists)
+        tools = _collect_paths(spec["tools"], tool_present)
         configs = _collect_paths(spec["configs"], exists)
         if tools or configs:
             status = "detected" if (tools and configs) else "partial"
@@ -942,15 +948,16 @@ def probe_platform(accessor, os_info=None):
         }
 
     exists = accessor["exists"]
+    tool_present = accessor.get("tool_present", exists)
     source = accessor.get("source", "unknown")
     distro_id = normalize_distro_id(os_info)
     distro_spec = MATRIX.get(distro_id)
 
     components = {
-        "package_manager": _probe_package_manager(distro_spec, exists, source),
-        "network": _probe_network(distro_spec, exists, source),
-        "grub": _probe_grub(distro_spec, exists, source),
-        "initramfs": _probe_initramfs(distro_spec, exists, source),
+        "package_manager": _probe_package_manager(distro_spec, exists, source, tool_present),
+        "network": _probe_network(distro_spec, exists, source, tool_present),
+        "grub": _probe_grub(distro_spec, exists, source, tool_present),
+        "initramfs": _probe_initramfs(distro_spec, exists, source, tool_present),
     }
     return {
         "schema": SCHEMA_VERSION,

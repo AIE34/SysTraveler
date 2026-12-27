@@ -301,6 +301,28 @@ class PlatformMatrixTests(unittest.TestCase):
             run_mock.assert_not_called()
             popen_mock.assert_not_called()
 
+    def test_tool_evidence_requires_nonempty_regular_files(self):
+        paths = ("usr/bin/dnf", "usr/bin/nmcli", "usr/sbin/grub2-mkconfig", "usr/bin/dracut")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in paths:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).mkdir()
+            def found(access):
+                report = pm.probe_platform(access, {"id": "fedora"})
+                return {tool for comp in report["components"].values()
+                        for item in comp["detected"] for tool in item["present_tools"]}
+            self.assertFalse(found(pm.make_dir_accessor(root)))
+            for name in paths:
+                (root / name).rmdir()
+                (root / name).touch()
+            self.assertFalse(found(pm.make_dir_accessor(root)))
+            self.assertFalse(found(pm.make_memory_accessor(paths, sizes=dict.fromkeys(paths, 0))))
+            self.assertFalse(found(pm.make_memory_accessor([name + "/child" for name in paths])))
+            for name in paths:
+                (root / name).write_bytes(b"fixture")
+            self.assertEqual(found(pm.make_dir_accessor(root)), set(paths))
+
     def test_dir_accessor_rejects_symlinks_and_parent_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -308,7 +330,7 @@ class PlatformMatrixTests(unittest.TestCase):
             target.parent.mkdir(parents=True)
             target.write_text("[options]\n", encoding="utf-8")
             (root / "usr" / "bin").mkdir(parents=True)
-            (root / "usr" / "bin" / "pacman").write_bytes(b"")
+            (root / "usr" / "bin" / "pacman").write_bytes(b"fixture")
             (root / "etc" / "pacman.d").mkdir(parents=True)
             (root / "etc" / "pacman.d" / "mirrorlist").write_text("", encoding="utf-8")
             (root / "var" / "lib" / "pacman" / "local").mkdir(parents=True)
@@ -453,6 +475,12 @@ class CapabilitiesCliTests(unittest.TestCase):
             self.assertFalse(by_id[write_id]["authorized"])
             self.assertEqual(by_id[write_id]["status"], "blocked")
 
+        self.assertEqual(report["platform"]["evidence_scope"], "none")
+        self.assertEqual(report["platform"]["source"], "none")
+        self.assertEqual(report["platform"]["distro_id"], "ubuntu")
+        self.assertEqual(report["host_platform"]["distro_id"], "openeuler")
+        self.assertEqual(by_id["platform.package_manager"]["status"], "blocked")
+
         # 未提供 target_accessor 时不得将救援机根目录误判为离线目标 boot_health。
         self.assertEqual(report["boot_health"]["evidence_scope"], "none")
         self.assertEqual(report["boot_health"]["status"], "unknown")
@@ -476,14 +504,14 @@ class CapabilitiesCliTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (target / "usr" / "bin").mkdir(parents=True)
-            (target / "usr" / "bin" / "pacman").write_bytes(b"")
+            (target / "usr" / "bin" / "pacman").write_bytes(b"fixture")
             (target / "etc" / "pacman.conf").write_text("", encoding="utf-8")
             (target / "var" / "lib" / "pacman" / "local").mkdir(parents=True)
 
             # 救援机为 openEuler（拥有 dnf，没有 pacman）
             (rescue / "usr" / "bin").mkdir(parents=True)
-            (rescue / "usr" / "bin" / "dnf").write_bytes(b"")
-            (rescue / "usr" / "bin" / "rpm").write_bytes(b"")
+            (rescue / "usr" / "bin" / "dnf").write_bytes(b"fixture")
+            (rescue / "usr" / "bin" / "rpm").write_bytes(b"fixture")
             (rescue / "etc" / "yum.repos.d").mkdir(parents=True)
             (rescue / "var" / "lib" / "rpm").mkdir(parents=True)
 
@@ -640,6 +668,15 @@ class CapabilitiesCliTests(unittest.TestCase):
             }
             self.assertEqual(before_snapshot, after_snapshot)
 
+    def test_unidentified_target_accessor_does_not_inherit_host(self):
+        report = capabilities.inspect_capabilities(
+            devices=[], host_info={"os": {"id": "ubuntu"}},
+            accessor=pm.make_memory_accessor(DISTRO_FIXTURES["ubuntu"][0]),
+            target_accessor=pm.make_memory_accessor({"usr/bin/pacman", "etc/pacman.conf"}))
+        self.assertEqual(report["platform"]["distro_id"], "unknown")
+        self.assertEqual(report["host_platform"]["distro_id"], "ubuntu")
+        self.assertEqual(report["platform"]["components"]["package_manager"]["detected"][0]["id"], "pacman")
+
     def test_rescue_sample_does_not_inherit_runner_distro(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -657,8 +694,8 @@ class CapabilitiesCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "usr" / "bin").mkdir(parents=True)
-            (root / "usr" / "bin" / "dnf").write_bytes(b"")
-            (root / "usr" / "bin" / "rpm").write_bytes(b"")
+            (root / "usr" / "bin" / "dnf").write_bytes(b"fixture")
+            (root / "usr" / "bin" / "rpm").write_bytes(b"fixture")
             (root / "etc" / "yum.repos.d").mkdir(parents=True)
             (root / "var" / "lib" / "rpm").mkdir(parents=True)
 

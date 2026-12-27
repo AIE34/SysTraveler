@@ -566,7 +566,8 @@ def _is_unsafe_meta(meta, base_dev):
 
 def _safe_resolve(root, relative):
     """逐级校验相对路径，拒绝绝对路径、父目录跳转、符号链接与跨设备访问。"""
-    if relative is None or relative.startswith("/") or "\\" in relative:
+    if (not isinstance(relative, str) or relative.startswith("/") or "\\" in relative
+            or ":" in relative or "\0" in relative):
         return None
     parts = [p for p in relative.split("/") if p]
     if any(p in (".", "..") for p in parts):
@@ -588,6 +589,33 @@ def _safe_resolve(root, relative):
         if _is_unsafe_meta(meta, base_dev):
             return None
     return current
+
+
+_CAN_OPEN_BELOW = (os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW")
+                   and hasattr(os, "O_DIRECTORY"))
+
+
+def _open_below(root, target, flags, base):
+    """在支持 dir_fd 的平台逐级固定父目录，返回由调用方关闭的文件描述符。"""
+    if not _CAN_OPEN_BELOW:
+        return os.open(target, flags)
+    parts = target.relative_to(root).parts
+    if not parts:
+        raise OSError("需要目标根目录下的普通文件")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(root, directory_flags)
+    try:
+        if not os.path.samestat(base, os.fstat(parent)):
+            raise OSError("目标根目录已变化")
+        for part in parts[:-1]:
+            child = os.open(part, directory_flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+            if _is_unsafe_meta(os.fstat(parent), base.st_dev):
+                raise OSError("拒绝跨设备路径")
+        return os.open(parts[-1], flags, dir_fd=parent)
+    finally:
+        os.close(parent)
 
 
 def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRIES):
@@ -661,26 +689,30 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         if target is None:
             return None
         try:
+            base = root.lstat()
             meta = target.lstat()
             if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
                 return None
             flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
                      | getattr(os, "O_NONBLOCK", 0))
-            fd = os.open(target, flags)
+            fd = _open_below(root, target, flags, base)
             try:
                 actual = os.fstat(fd)
                 if (not os.path.samestat(meta, actual) or not stat.S_ISREG(actual.st_mode)
                         or actual.st_nlink != 1 or _is_unsafe_meta(actual, root.lstat().st_dev)):
                     return None
-                if not whole:
-                    return os.read(fd, limit)
-                if actual.st_size >= limit:
+                if whole and actual.st_size >= limit:
                     return None
-                with os.fdopen(fd, "rb", closefd=False) as stream:
-                    raw = stream.read(limit)
+                if whole:
+                    with os.fdopen(fd, "rb", closefd=False) as stream:
+                        raw = stream.read(limit)
+                else:
+                    raw = os.read(fd, limit)
                 after = os.fstat(fd)
-                if (actual.st_size == len(raw) == after.st_size and after.st_nlink == 1
-                        and actual.st_mtime_ns == after.st_mtime_ns):
+                if (meta.st_size == actual.st_size == after.st_size and after.st_nlink == 1
+                        and meta.st_mtime_ns == actual.st_mtime_ns == after.st_mtime_ns
+                        and len(raw) == min(limit, after.st_size)
+                        and os.path.samestat(base, root.lstat()) and os.path.samestat(after, target.lstat())):
                     return raw
                 return None
             finally:
@@ -689,17 +721,11 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
             return None
 
     def read_text(relative):
-        target = _safe_resolve(root, relative)
-        if target is None:
+        # 与二进制头复用防链接、非阻塞打开及读前读后身份检查。
+        if not 0 < max_bytes <= 131072:
             return None
-        try:
-            meta = target.lstat()
-            if not stat.S_ISREG(meta.st_mode):
-                return None
-            with target.open("rb") as stream:
-                return stream.read(max_bytes).decode("utf-8", errors="replace")
-        except OSError:
-            return None
+        data = read_bytes(relative, max_bytes)
+        return None if data is None else data.decode("utf-8", errors="replace")
 
     return {
         "exists": exists,

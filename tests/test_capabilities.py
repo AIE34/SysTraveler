@@ -376,6 +376,43 @@ class PlatformMatrixTests(unittest.TestCase):
                 (root / name).write_bytes(b"fixture")
             self.assertEqual(found(pm.make_dir_accessor(root)), set(paths))
 
+    def test_directory_text_rejects_aliases_and_special_paths(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cfg = root / "grub.cfg"
+        cfg.write_bytes(b"1234567890")
+        access = pm.make_dir_accessor(root, max_bytes=4)
+        self.assertEqual(access["read_text"]("grub.cfg"), "1234")
+        for path in ("C:/grub.cfg", "grub.cfg:stream", "grub.cfg\x00", "../grub.cfg", "/grub.cfg"):
+            self.assertIsNone(access["read_text"](path))
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(root / "pipe")
+            self.assertIsNone(access["read_text"]("pipe"))
+        try:
+            os.link(cfg, root / "alias")
+        except OSError:
+            self.skipTest("hard links unavailable")
+        self.assertIsNone(access["read_text"]("grub.cfg"))
+        self.assertIsNone(access["read_prefix"]("alias"))
+
+    @unittest.skipUnless(pm._CAN_OPEN_BELOW, "requires POSIX dir_fd")
+    def test_text_replacement_during_read_discards_result(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "boot").mkdir()
+        cfg = root / "boot/grub.cfg"
+        cfg.write_bytes(b"original")
+        other = root / "new.cfg"
+        other.write_bytes(b"changed")
+        original_read = os.read
+
+        def replace(fd, limit):
+            data = original_read(fd, limit)
+            other.replace(cfg)
+            return data
+
+        with patch("platform_matrix.os.read", side_effect=replace):
+            self.assertIsNone(pm.make_dir_accessor(root)["read_text"]("boot/grub.cfg"))
+        self.assertEqual(pm.make_dir_accessor(root)["read_text"]("boot/grub.cfg"), "changed")
+
     def test_dir_accessor_rejects_symlinks_and_parent_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

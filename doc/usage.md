@@ -615,3 +615,5 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 `syst capabilities --target /mnt/linux-copy --json` 按 `os-release` 的实际 ID 选择规则。`raspbian`、`kali` 可核对 APT 与 dpkg，`manjaro` 可核对 pacman。均不套用 Ubuntu 软件源修复。单独缺少 GRUB 配置时不建议重建。
 
 对于 `raspbian`，`boot_health.raspberry_pi_files` 分列 `boot` 与 `boot/firmware` 中发现的配置文件和内核镜像。只检查固定文件名及大小，不读取启动参数。请核对板型和[固件实际选择规则](https://www.raspberrypi.com/documentation/computers/config_txt.html#kernel)，不同目录的文件不能拼成一套启动证据。独立启动分区未挂载或跨设备时可能看不到文件。仅有 Debian 标识时不会按文件名猜测设备是树莓派。
+
+目录自检读取配置文本时最多读取 128 KiB。若文件是多重硬链接、特殊文件，或读取前后发现文件被替换、大小或修改时间发生变化，会放弃这份内容。支持 `dir_fd` 与 `O_NOFOLLOW` 的平台会逐层打开目录。请使用稳定的只读副本，避免在采集期间同步或更新文件。

@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.8.9`
+> **项目名称**：SysTraveler（系统旅人） · `v3.8.10`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -12,7 +12,7 @@
 
 [设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md)
 
-**当前版本** `v3.8.9` · [启动文件恢复演练](doc/usage.md#启动文件恢复演练) · [自定义报告规则](doc/usage.md#自定义报告规则) · [脚本清单预览](doc/usage.md#预览个人脚本清单) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
+**当前版本** `v3.8.10` · [启动文件恢复演练](doc/usage.md#启动文件恢复演练) · [自定义报告规则](doc/usage.md#自定义报告规则) · [脚本清单预览](doc/usage.md#预览个人脚本清单) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
 
 ## 完成情况
 

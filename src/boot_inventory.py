@@ -70,7 +70,7 @@ def inspect_root(root, efi=None):
     candidates = {}
     if any(state != "unconfirmed" for state in win.values()):
         candidates["windows"] = win
-    if mac["version_plist"] != "unconfirmed":
+    if any(state != "unconfirmed" for state in mac.values()):
         candidates["macos"] = mac
     if len(candidates) > 1:
         system = "ambiguous"

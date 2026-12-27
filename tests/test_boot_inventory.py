@@ -71,6 +71,23 @@ class BootInventory(unittest.TestCase):
         self.assertIn("winload_efi 空文件", out.getvalue())
         self.assertIn("kernel_collection 空文件", out.getvalue())
 
+    def test_partial_macos_without_version_plist(self):
+        self.put(boot.MACOS["kernel"][1])
+        self.put(boot.MACOS["launchd"][0], b"")
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(boot.main([str(self.root), "--json"]), 0)
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["system"], "unknown")
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["authorized"])
+        mac = report["candidates"]["macos"]
+        self.assertEqual(mac["version_plist"], "unconfirmed")
+        self.assertEqual(mac["kernel_collection"], "present")
+        self.assertEqual(mac["launchd"], "empty")
+        self.put(boot.WINDOWS["kernel"][0])
+        self.put(boot.WINDOWS["loader"][0])
+        self.assertEqual(boot.inspect_root(self.root)["system"], "ambiguous")
+
     def test_macos_and_mixed_markers(self):
         self.put(boot.MACOS["version_plist"][0])
         self.assertEqual(boot.inspect_root(self.root)["system"], "unknown")

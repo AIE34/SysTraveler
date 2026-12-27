@@ -19,7 +19,7 @@
 
 从 v3.2.13 起，Windows 的 `loader` 仍汇总两种加载器，另列 `winload_efi` 和 `winload_exe`。macOS 的 `kernel` 仍汇总两种内核文件，另列 `kernel_file` 和 `kernel_collection`。某个文件为空时请核对目标实际使用的路径，不应仅凭另一文件非空就判定启动正常。
 
-将示例路径换成已挂载目录或副本。`boot-files` 返回 `empty` 表示空文件，`unconfirmed` 可能由权限或目录布局引起，`present` 只表示文件非空。个人知识卡操作见[管理本地诊断卡](#管理本地诊断卡)。
+将示例路径换成已挂载目录或副本。`boot-files` 返回 `empty` 表示空文件，`unconfirmed` 可能由权限或目录布局引起，`present` 只表示文件非空。缺少 SystemVersion.plist 时仍列出发现的 macOS 内核或 launchd，单凭这些文件不确认系统。若同时发现 Windows 标识，结果为 `ambiguous`，请重新核对根目录。个人知识卡操作见[管理本地诊断卡](#管理本地诊断卡)。
 
 ## 命令速查
 

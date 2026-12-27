@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,35 @@ class BootInventory(unittest.TestCase):
         except OSError as error:
             self.skipTest(str(error))
         self.assertFalse(boot.inspect_root(self.root, architecture=True)["architectures"]["system"])
+
+    def test_macho_thin_and_universal_files(self):
+        arm, intel = 0x0100000C, 0x01000007
+        thin = struct.pack("<II", 0xFEEDFACF, arm) + bytes(24)
+        self.put(boot.MACOS["launchd"][0], thin)
+        self.put(boot.MACOS["version_plist"][0], b"sample")
+        fat = struct.pack(">II", 0xCAFEBABE, 2)
+        fat += struct.pack(">IIIII", intel, 0, 64, 32, 4)
+        fat += struct.pack(">IIIII", arm, 0, 96, 32, 4)
+        self.put(boot.MACOS["kernel"][1], fat + bytes(80))
+        report = boot.inspect_root(self.root, architecture=True)
+        self.assertEqual(report["system"], "macos")
+        self.assertEqual(report["architectures"]["system"], {
+            "sbin/launchd": "aarch64", boot.MACOS["kernel"][1]: "aarch64+x86_64"})
+        self.assertFalse(report["authorized"])
+        wide = struct.pack(">IIIIQQII", 0xCAFEBABF, 1, intel, 0, 4096, 8192, 12, 0)
+        self.assertEqual(boot.macho_architecture(wide, 12288), "x86_64")
+
+    def test_macho_truncated_unknown_misaligned_or_overlapping(self):
+        cpu = 0x0100000C
+        header = struct.pack(">II", 0xCAFEBABE, 2)
+        row = struct.pack(">IIIII", cpu, 0, 64, 64, 4)
+        for data in (None, header, header + row, header + row + row,
+                     header + row + struct.pack(">IIIII", cpu, 0, 129, 32, 4),
+                     header + row + struct.pack(">IIIII", cpu, 0, 240, 32, 4),
+                     struct.pack("<II", 0xFEEDFACF, cpu),
+                     struct.pack("<II", 0xFEEDFACE, cpu) + bytes(32),
+                     struct.pack("<II", 0xFEEDFACF, 0x010000FF) + bytes(32)):
+            self.assertEqual(boot.macho_architecture(data, 256), "unconfirmed")
 
     def test_mixed_case_windows_and_efi_paths(self):
         self.put("WINDOWS/system32/WinLoad.EFI")

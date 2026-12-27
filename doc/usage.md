@@ -280,6 +280,8 @@ node local_router.mjs qwen.gguf
 
 Windows 只核对内核、加载器、微软 EFI 启动管理器和可移动介质标准启动文件的 [PE/COFF Machine 字段](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)。不读取 BCD 或注册表内容。相同 EFI 分区可能有多个架构的启动文件，需结合原机固件与启动路径核对，不能按救援机的 CPU 推断。
 
+macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)或[通用二进制切片表](https://github.com/apple-oss-distributions/cctools/blob/main/include/mach-o/fat.h)。例如 `aarch64+x86_64` 表示文件声明包含两类架构，不能据此确定原机型号。最多核对 32 个切片的范围与对齐，不读取切片正文。
+
 ### Windows 和 macOS 启动文件排查
 
 `syst boot-files` 只读取目录样本。看到 Windows 加载器、EFI 文件、macOS 版本标识或内核集合线索后，可以限定系统手动查卡。系统标识混杂时先确认目录归属。

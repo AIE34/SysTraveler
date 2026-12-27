@@ -1,6 +1,7 @@
 """只检查已提供的目录。引导文件存在不代表引导链完整或可启动。"""
 import argparse
 import json
+import struct
 from functools import lru_cache
 from pathlib import Path
 
@@ -55,6 +56,44 @@ def pe_architecture(data):
     return PE_MACHINES.get(machine, "unconfirmed")
 
 
+MACH_CPUS = {7: "x86", 12: "arm", 0x01000007: "x86_64", 0x0100000C: "aarch64"}
+
+
+def macho_architecture(data, size):
+    """读取 Mach-O 或通用二进制的架构声明，切片内容不作验证。"""
+    if not data or len(data) < 8:
+        return "unconfirmed"
+    for order in ("little", "big"):
+        magic = int.from_bytes(data[:4], order)
+        if magic in (0xFEEDFACE, 0xFEEDFACF):
+            cpu = int.from_bytes(data[4:8], order)
+            wide = magic == 0xFEEDFACF
+            if len(data) < (32 if wide else 28) or wide != bool(cpu & 0x01000000):
+                return "unconfirmed"
+            return MACH_CPUS.get(cpu, "unconfirmed")
+
+    # 通用二进制的切片表固定使用大端字节序。拒绝截断、越界及重叠区间。
+    width = {0xCAFEBABE: 20, 0xCAFEBABF: 32}.get(int.from_bytes(data[:4], "big"))
+    count = int.from_bytes(data[4:8], "big")
+    if not width or not 1 <= count <= 32 or 8 + width * count > len(data):
+        return "unconfirmed"
+    names, intervals = set(), []
+    for i in range(count):
+        start = 8 + width * i
+        fmt = ">IIIII" if width == 20 else ">IIQQI"
+        cpu, _, offset, length, align = struct.unpack_from(fmt, data, start)
+        if (cpu not in MACH_CPUS or align > 31 or offset % (1 << align)
+                or offset < 8 + width * count or length < (32 if cpu & 0x01000000 else 28)
+                or offset + length > size):
+            return "unconfirmed"
+        intervals.append((offset, offset + length))
+        names.add(MACH_CPUS[cpu])
+    intervals.sort()
+    if any(a[1] > b[0] for a, b in zip(intervals, intervals[1:])):
+        return "unconfirmed"
+    return "+".join(sorted(names))
+
+
 def inspect_files(root, spec, *, ignore_case=False, architectures=None):
     access = make_dir_accessor(root)
     listing = lru_cache(maxsize=32)(access["list_dir"])
@@ -85,6 +124,8 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None):
                 # 固定白名单，不读取注册表、BCD、配置或用户指定的任意文件。
                 if value and path.lower().endswith((".exe", ".efi")):
                     architectures[path] = pe_architecture(access["read_prefix"](path))
+                elif value and path in MACOS["kernel"] + MACOS["launchd"]:
+                    architectures[path] = macho_architecture(access["read_prefix"](path), value)
         result[key] = _state(max((n for n in sizes if n is not None), default=None))
         # config/SYSTEM 等大小写别名表示同一个文件，不能拆成独立证据。
         if len(paths) > 1 and key in DETAILS:
@@ -96,7 +137,7 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None):
 def inspect_root(root, efi=None, *, architecture=False):
     details = {"system": {}, "efi": {}} if architecture else {}
     win = inspect_files(root, WINDOWS, ignore_case=True, architectures=details.get("system"))
-    mac = inspect_files(root, MACOS)
+    mac = inspect_files(root, MACOS, architectures=details.get("system"))
     candidates = {}
     if any(state != "unconfirmed" for state in win.values()):
         candidates["windows"] = win
@@ -125,7 +166,7 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="syst boot-files", description="只读检查 Windows / macOS 目录中的系统文件标识")
     parser.add_argument("root", type=Path, help="已挂载的系统根目录或副本")
     parser.add_argument("--efi", type=Path, help="单独提供 Windows EFI 分区根目录")
-    parser.add_argument("--architecture", action="store_true", help="只读核对 Windows 与 EFI 文件头架构")
+    parser.add_argument("--architecture", action="store_true", help="只读核对 Windows、EFI 与 macOS 文件头架构")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     for path in (args.root, args.efi):

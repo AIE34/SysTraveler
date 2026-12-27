@@ -2,6 +2,7 @@
 
 import re
 
+from boot_args import boot_args, root_reference
 from .core import Finding, Skill
 
 
@@ -12,7 +13,7 @@ def inspect(facts):
         return Finding("unknown", facts.get("gap", "缺少启动文件"), [], "核对固件、独立启动分区和引导器")
     refs, problems, gaps = [], [], []
     for line, raw in enumerate(data["text"].splitlines(), 1):
-        parts = raw.split()
+        parts = boot_args(raw)
         if not parts or parts[0] not in ("linux", "linuxefi", "linux16", "initrd", "initrdefi", "initrd16"):
             continue
         kernel = parts[0].startswith("linux")
@@ -33,14 +34,11 @@ def inspect(facts):
             if not ref["bytes"]:
                 problems.append(f"L{line} {name} 未见普通文件或文件为空")
             if kernel:
-                root = next((a[5:] for a in parts[2:] if a.startswith("root=")), "")
-                key, _, value = root.partition("=")
-                expected = data["root"].get(key.lower())
-                if not expected or not value or "$" in value:
+                root = root_reference(parts[2:], data["root"])
+                if not root:
                     gaps.append(line)
                 else:
-                    ref["root_match"] = (expected.lower() == value.lower() if key.endswith("UUID")
-                                         else expected == value)
+                    ref["root_match"] = root["match"]
                     if not ref["root_match"]:
                         problems.append(f"L{line} root 引用与目标根分区不同")
             refs.append(ref)

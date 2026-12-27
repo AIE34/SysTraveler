@@ -332,10 +332,13 @@ def inspect_grub(data, mount_root, rows, root, *, _verify=True):
             unresolved += 1
             continue
         kernel_arg = tokens[1]
+        # 写入预览只接受可原位定位的简单字面量。引号、命令拼接和变量可能隐藏额外根参数。
         root_tokens = []
         for tok in tokens[2:]:
             if tok.startswith("#"):
                 break
+            if tok == "--" or any(c in tok for c in '\'"\\;`') or ("$" in tok and not tok.startswith("root=")):
+                return "ambiguous", "启动参数含引号、转义或动态表达式，请人工核对", None
             if tok.startswith("root="):
                 root_tokens.append(tok)
         if not root_tokens:
@@ -365,6 +368,8 @@ def inspect_grub(data, mount_root, rows, root, *, _verify=True):
         if matched_count > 0 or not unresolved:
             return "clear", "未发现失效的 GRUB root=UUID 引用", None
         return "no_root_uuid", "未发现可核对的字面 root=UUID 启动项", None
+    if unresolved:
+        return "ambiguous", "同时存在未核实的根引用，拒绝自动替换", None
     if bad_search_uuids:
         return "ambiguous", "GRUB search --fs-uuid 同样指向未知 UUID，请人工核对", None
     distinct_bad = {val.lower() for _, val in mismatches}

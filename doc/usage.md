@@ -601,3 +601,7 @@ syst search --arch loongarch64 BOOTLOONGARCH64.EFI
 ### 容器内无法获取设备清单
 
 Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用当前用户权限获取设备清单，不自动提权。若 `lsblk` 缺失、超时或无法读取设备信息，目标选择会停止。仅需查看目录副本的历史日志时，可使用 `syst probes probe.offline_logs --root /mnt/linux-copy --run --json`。该探针不挂载设备，也不替代完整的离线评估。
+
+### GRUB 根参数核对
+
+`syst probes probe.offline_boot --root /mnt/linux-copy --run --json` 可查看根参数是否已核对。目录副本缺少设备清单时不能确认 UUID 归属。行尾注释中的旧参数不参与判断。重复的 `root=`、动态变量、复杂引号、转义及 `--` 后的参数都可能影响实际启动结果，请在原机核实生效条目。修复预览只处理能唯一定位的简单字面量，存在歧义时不生成替换内容。

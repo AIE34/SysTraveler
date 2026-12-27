@@ -187,6 +187,20 @@ class TestGrubRepair(unittest.TestCase):
             self.assertEqual(repair.inspect_grub(b"linux\x00", d3, rows3, root3)[0], "read_error")
             self.assertEqual(repair.inspect_grub(b"a" * (262144 + 1), d3, rows3, root3)[0], "read_error")
 
+    def test_hidden_or_dynamic_root_alternatives_block_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for extra in ('"root=UUID=other"', "$kernelopts", 'root="UUID=other"', "-- init",
+                          "\nlinux /boot/vmlinuz-6.8.0-generic root=$rootdev"):
+                with self.subTest(extra=extra):
+                    cfg = _grub_doc(f"linux /boot/vmlinuz-6.8.0-generic root=UUID={BAD_UUID} {extra}")
+                    root, rows = _make_root(folder, cfg)
+                    with patch("repair.private_file", side_effect=lambda p: p):
+                        status, _, replacement = repair.inspect_grub(cfg.encode(), folder, rows, root)
+                    self.assertEqual(status, "ambiguous")
+                    self.assertIsNone(replacement)
+                    self.assertEqual((folder / "boot/grub/grub.cfg").read_bytes(), cfg.encode())
+
     def test_cancel_apply_backup_audit_and_rollback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp) / "root"

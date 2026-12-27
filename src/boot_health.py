@@ -8,6 +8,7 @@
 """
 import re
 
+from boot_args import boot_args as _boot_args, root_reference as _root_reference
 from platform_matrix import (
     INITRAMFS_STACKS,
     MATRIX,
@@ -237,35 +238,6 @@ def _scan_module_dirs(accessor):
             found_any_root = True
             modules.update(entries)
     return modules if found_any_root else None
-
-
-def _boot_args(line):
-    """仅接受完整包裹单个参数的引号。不展开变量或执行脚本。"""
-    args = []
-    for token in line.split():
-        if token.startswith("#"):
-            break
-        if len(token) >= 2 and token[0] in ("'", '"') and token[-1] == token[0]:
-            token = token[1:-1]
-        args.append(token)
-    return args
-
-
-def _root_reference(args, root_info):
-    """只比较唯一、可核实的静态根标识。None 表示未提供，空字典表示无法核实。"""
-    refs = [arg[5:] for arg in args if arg.startswith("root=")]
-    if not refs:
-        return None
-    if len(refs) != 1 or "$" in refs[0]:
-        return {}
-    key, _, value = refs[0].partition("=")
-    if key not in ("UUID", "PARTUUID", "LABEL", "PARTLABEL") or not value:
-        return {}
-    expected = (root_info or {}).get(key.lower())
-    if not expected:
-        return {}
-    same = expected.lower() == value.lower() if key.endswith("UUID") else expected == value
-    return {"match": same, "reference": refs[0], "expected": f"{key}={expected}"}
 
 
 def _parse_grub_cfg(text, boot_file_map, root_info=None):

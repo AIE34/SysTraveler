@@ -220,6 +220,33 @@ class BootHealthTests(unittest.TestCase):
             self.assertTrue(parsed["unresolved"])
             self.assertFalse(parsed["root_mismatches"])
 
+    def test_grub_root_is_consistent_across_read_only_entry_points(self):
+        from skills.boot import inspect
+        from skills.probe_ops import _grub_references
+        root = dict(uuid="abc", path="/dev/sample")
+        files = {"vmlinuz": 100, "initrd": 150}
+        for args, expected in (
+            ("root=UUID=ABC # root=UUID=old", True),
+            ('"root=UUID=abc" ro', True),
+            ("root=UUID=old", False),
+            ("root=UUID=old root=UUID=abc", None),
+            ('root=UUID=old "root=UUID=abc"', None),
+            ("root=UUID=old $kernelopts", None),
+            ("root=UUID=old' ro", None),
+            ("-- root=UUID=old", None),
+        ):
+            with self.subTest(args=args):
+                text = f"linux /vmlinuz {args}\ninitrd /initrd # /absent\n"
+                cfg = bh._parse_grub_cfg(text, files, root)
+                self.assertIs(cfg["entries"][0].get("root_match"), expected)
+                self.assertEqual(bool(cfg["root_mismatches"]), expected is False)
+                probe = _grub_references(text, [root], root["path"])
+                self.assertEqual(bool(probe["unverified"]), expected is None)
+                self.assertEqual(bool(probe["mismatched"]), expected is False)
+                result = inspect(dict(artifacts=dict(text=text, files=files, root=root,
+                                                     source="fixture", config="grub.cfg")))
+                self.assertEqual(result.status, {True: "clear", False: "risk", None: "unknown"}[expected])
+
     def test_dracut_rescue_pairs_by_full_id_without_module_directory(self):
         sample = EIGHT_DISTRO_BOOT_SAMPLES["openeuler"]
         kernel = "boot/vmlinuz-0-rescue-abcdef"

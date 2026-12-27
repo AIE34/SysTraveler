@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import boot_inventory as boot
+import i18n
 
 
 class BootInventory(unittest.TestCase):
@@ -68,10 +69,18 @@ class BootInventory(unittest.TestCase):
         self.assertEqual(checks["BOOTIA32"]["status"], "unconfirmed")
         self.assertEqual(report["system"], "unknown")
         self.assertFalse(report["authorized"])
-        with patch("sys.stdout", new_callable=io.StringIO) as out:
-            boot.main(args + ["--architecture"])
-        self.assertIn("文件名与架构不符", out.getvalue())
-        self.assertNotIn("syst search --system windows", out.getvalue())
+        for mode in ("zh", "en", "ascii"):
+            with self.subTest(mode=mode), patch("i18n.get_mode", return_value=mode), \
+                    patch("sys.stdout", new_callable=io.StringIO) as out, i18n.terminal_io():
+                boot.main(args + ["--architecture"])
+                text = out.getvalue()
+                self.assertIn("文件名与架构不符" if mode == "zh" else "Architecture mismatch for filename", text)
+                self.assertIn("0xaa64", text)
+                self.assertIn("0x8664", text)
+                self.assertNotIn("syst search --system windows", text)
+                if mode == "ascii":
+                    self.assertTrue(text.isascii())
+                    self.assertNotIn("\\u", text)
 
     def test_pe_cli_explicit_only_and_per_file(self):
         self.put("Windows/System32/ntoskrnl.exe", self.pe(0xAA64))

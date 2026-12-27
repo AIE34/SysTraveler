@@ -6,6 +6,8 @@ import subprocess
 import time
 from typing import Callable
 
+from boot_args import boot_args, root_reference
+
 
 @dataclass(frozen=True)
 class StaticTarget:
@@ -1072,22 +1074,6 @@ def _target_row(rows, target):
     return hits[0] if len(hits) == 1 else None
 
 
-def _root_match(value, rows, target):
-    """按 boot.grub 规则核对 root=；缺少目标标识、动态变量或未知引用类型时返回 None。"""
-    if not value or "$" in value:
-        return None
-    key, _, uid = value.partition("=")
-    if key not in ("UUID", "PARTUUID", "LABEL", "PARTLABEL") or not uid:
-        return None
-    row = _target_row(rows, target)
-    if row is None:
-        return None
-    expected = row.get(key.lower()) or ""
-    if not expected:
-        return None
-    return expected.lower() == uid.lower() if key.endswith("UUID") else expected == uid
-
-
 def _device_visible(value, rows):
     """核对 resume= 等设备引用是否在本次清单中；无法判断时返回 None。"""
     key, _, uid = value.partition("=")
@@ -1102,7 +1088,7 @@ def _grub_references(text, rows, target):
     kernels, initrds, unresolved, mismatched, unverified = [], [], [], [], []
     root_seen = 0
     for number, raw in enumerate(text.splitlines(), 1):
-        parts = raw.split()
+        parts = boot_args(raw)
         if not parts or parts[0] not in ("linux", "linuxefi", "linux16",
                                          "initrd", "initrdefi", "initrd16"):
             continue
@@ -1120,17 +1106,12 @@ def _grub_references(text, rows, target):
             (kernels if kernel else initrds).append(match[1])
         if not kernel:
             continue
-        roots = [token[5:] for token in parts[2:] if token.startswith("root=")]
-        if not roots:
+        root_seen += sum(token.startswith("root=") for token in parts[2:])
+        root = root_reference(parts[2:], _target_row(rows, target))
+        if not root:
             unverified.append(number)
-            continue
-        for value in roots:
-            root_seen += 1
-            matched = _root_match(value, rows, target)
-            if matched is False:
-                mismatched.append(number)
-            elif matched is None:
-                unverified.append(number)
+        elif not root["match"]:
+            mismatched.append(number)
     return {"kernels": kernels, "initrds": initrds, "unresolved": sorted(set(unresolved)),
             "mismatched": sorted(set(mismatched)), "unverified": sorted(set(unverified)),
             "root_seen": root_seen}
@@ -1164,6 +1145,8 @@ def _default_grub(text):
 def _cmdline_checks(values, rows, target):
     """检查默认启动参数中的 root=/resume=/console=；只返回问题，不返回参数原值。"""
     issues, root_mismatch, unverified, seen = [], False, 0, 0
+    combined = [arg for _, value in values.values() if value for arg in value.split()]
+    root = root_reference(combined, _target_row(rows, target))
     for key in ("GRUB_CMDLINE_LINUX", "GRUB_CMDLINE_LINUX_DEFAULT"):
         entry = values.get(key)
         if not entry or entry[1] is None:
@@ -1175,7 +1158,7 @@ def _cmdline_checks(values, rows, target):
                 continue
             if name == "root":
                 seen += 1
-                matched = _root_match(arg, rows, target)
+                matched = root["match"] if root else None
                 if matched is False:
                     root_mismatch = True
                     issues.append({"line": line, "issue": key + " 的 root= 与目标根分区不一致"})

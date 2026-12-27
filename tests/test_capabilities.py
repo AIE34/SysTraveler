@@ -24,6 +24,12 @@ EXPECTED_DIMENSIONS = {
 }
 
 DISTRO_FIXTURES = {
+    "alpine": (
+        {"sbin/apk", "etc/apk/repositories", "etc/apk/world", "sbin/ifup",
+         "etc/network/interfaces", "usr/sbin/grub-mkconfig", "boot/grub/grub.cfg",
+         "sbin/mkinitfs", "etc/mkinitfs/mkinitfs.conf"},
+        "apk", "ifupdown", "grub", "mkinitfs",
+    ),
     "ubuntu": (
         {
             "usr/bin/apt",
@@ -223,9 +229,9 @@ def _fake_block_tree():
 
 
 class PlatformMatrixTests(unittest.TestCase):
-    """验证八大发行版矩阵、探测安全性与机器验证接口。"""
+    """验证发行版矩阵、探测安全性与机器验证接口。"""
 
-    def test_supported_distros_covers_all_eight_and_returns_copy(self):
+    def test_supported_distros_covers_all_fixtures_and_returns_copy(self):
         distros = pm.supported_distros()
         ids = {d["id"] for d in distros}
         self.assertEqual(ids, set(DISTRO_FIXTURES.keys()))
@@ -239,7 +245,7 @@ class PlatformMatrixTests(unittest.TestCase):
         self.assertEqual(pm.normalize_distro_id({"id": "unknownos"}), "unknownos")
         self.assertEqual(pm.normalize_distro_id(None), "unknown")
 
-    def test_probe_all_eight_distros_without_executing_programs(self):
+    def test_probe_all_distros_without_executing_programs(self):
         with (
             patch("subprocess.run", side_effect=AssertionError("禁止执行目标程序")) as run_mock,
             patch("subprocess.Popen", side_effect=AssertionError("禁止启动子进程")) as popen_mock,

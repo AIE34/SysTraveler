@@ -1,6 +1,6 @@
 # <img src="doc/brand/avatar.png" alt="" width="42" align="absmiddle"> SysTraveler · 系统旅人
 
-> **项目名称**：SysTraveler（系统旅人） · `v3.2.8`
+> **项目名称**：SysTraveler（系统旅人） · `v3.2.9`
 >
 > **适用故障**：针对 `x86_64` Linux 无法开机（如 `fstab` UUID 失配掉入 `emergency mode`、`grub.cfg` `root=UUID=` 失配停在 `(initramfs)`、引导配对异常）、服务多分支依赖冲突、离线配置错配等故障。
 >
@@ -12,7 +12,7 @@
 
 [设计文档](doc/design.md)　[使用手册](doc/usage.md)　[实测与对比](doc/evaluation.md)　[更新日志](CHANGELOG.md)　[维护计划](doc/roadmap.md)
 
-**当前版本** [v3.2.8](https://github.com/AIE34/SysTraveler/tree/v3.2.8) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
+**当前版本** [v3.2.9](https://github.com/AIE34/SysTraveler/tree/v3.2.9) · [旧版本对照](doc/versions.md) · [个人卡导入导出](doc/usage.md#管理本地诊断卡)
 
 ## 完成情况
 
@@ -26,7 +26,7 @@
 | 通用受控修复与回退 | 已完成 | 证据独立推导（不读注入答案）；支持 `registered` 整盘校验与 `direct` 离线单文件备份修复；原子替换与条件回退 |
 | 多文件系统与挂载规划 | 已实现 | 新增 XFS、Btrfs（含子卷/`@`）、单盘线性已激活 LVM 的只读发现与禁回放挂载；离线挂载引用规划器 `src/mount_plan.py`（已接入 `syst mount-plan`，要求可信绑定证据） |
 | QEMU 隔离验证与终端 | 已完成 | 降权只读基础盘 + 临时 QCOW2 写层（无网卡、退出丢弃）；`[13]` `pty` 交互串口终端与 `[8]` 依赖环演示；新增 `uefi_lab.py`（OVMF 独立变量副本启动封装）；独立 `sandbox_lab` 已移除，统一走专业模式独立副本流程 |
-| 跨发行版自检与兼容矩阵 | 已实现 | 新增八大发行版只读探测、六维度能力自检（`syst capabilities`）、离线引导配对诊断 `boot_health.py` 与双表分离回归脚本 `scripts/compat_matrix.py` |
+| 跨发行版自检与兼容矩阵 | 已实现 | 九个发行版的只读探测（含 Alpine 样本）、六维度能力自检（`syst capabilities`）、离线引导配对诊断 `boot_health.py` 与双表分离回归脚本 `scripts/compat_matrix.py` |
 | Windows / macOS | 部分支持 | 通用包提供基础自检、个人卡管理和已挂载目录检查。尚未支持目标系统写入修复 |
 | 多语言与 ASCII 降级 | 已实现 | 新增 `--lang`（`auto`/`zh`/`en`/`ascii`）与系统设置内语言切换；Linux 虚拟控制台保守降级纯 ASCII，不改动 JSON、路径与确认令牌 |
 | 混合 RAG 与受限选路 | 已完成 | 内置故障卡（与修复指引物理分离）；BM25 + 可选向量缓存；规则控停止与安全，模型仅在歧义处选编号与追问 |

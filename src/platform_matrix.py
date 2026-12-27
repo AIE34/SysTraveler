@@ -15,8 +15,9 @@ from linuxfs import DIRECT_FS
 SCHEMA_VERSION = "syst.platform_matrix/1"
 MAX_LIST_ENTRIES = 1024
 
-# 八大目标发行版规范标识及其在 os-release 中常见的 ID 别名。
+# 目标发行版规范标识及其在 os-release 中常见的 ID 别名。
 DISTRO_ALIASES = {
+    "alpine": "alpine",
     "ubuntu": "ubuntu",
     "debian": "debian",
     "openeuler": "openeuler",
@@ -32,6 +33,29 @@ DISTRO_ALIASES = {
 
 # 跨发行版真实工具与配置探测规范（路径均相对于目标根目录，不含前导斜杠）。
 MATRIX = {
+    "alpine": {
+        "id": "alpine", "name": "Alpine Linux", "family": "alpine",
+        "tested_level": "untested",
+        "tested_note": "仅验证只读合成样本，未实测启动或写入修复。",
+        "package_manager": {
+            "primary": "apk",
+            "candidates": ({
+                "id": "apk", "tools": ("sbin/apk", "usr/sbin/apk"),
+                "configs": ("etc/apk/repositories", "etc/apk/repositories.d"),
+                "state": ("etc/apk/world", "lib/apk/db/installed"),
+                "keyrings": ("etc/apk/keys",),
+            },),
+            "repair_policy": "read_only_diagnose",
+        },
+        "network": {"preferred": ("ifupdown",), "repair_policy": "read_only_diagnose"},
+        "grub": {
+            "variant": "grub", "tools": ("usr/sbin/grub-mkconfig", "usr/bin/grub-mkconfig"),
+            "configs": ("boot/grub/grub.cfg", "etc/default/grub", "etc/grub.d"),
+            "efi_paths": ("boot/efi/EFI/alpine", "boot/efi/EFI"),
+            "repair_policy": "static_check_only",
+        },
+        "initramfs": {"preferred": ("mkinitfs",), "repair_policy": "read_only_diagnose"},
+    },
     "ubuntu": {
         "id": "ubuntu",
         "name": "Ubuntu",
@@ -397,6 +421,10 @@ NETWORK_STACKS = {
 
 # 通用 initramfs 工具探测规则。
 INITRAMFS_STACKS = {
+    "mkinitfs": {
+        "tools": ("sbin/mkinitfs", "usr/sbin/mkinitfs"),
+        "configs": ("etc/mkinitfs/mkinitfs.conf", "etc/mkinitfs/features.d"),
+    },
     "initramfs-tools": {
         "tools": ("usr/sbin/update-initramfs", "usr/sbin/mkinitramfs"),
         "configs": ("etc/initramfs-tools/initramfs.conf", "etc/initramfs-tools/modules"),
@@ -463,7 +491,7 @@ GENERIC_PACKAGE_MANAGERS = (
 
 
 def supported_distros():
-    """返回八大发行版兼容矩阵副本，防止调用方修改内部静态定义。"""
+    """返回发行版兼容矩阵副本，防止调用方修改内部静态定义。"""
     return deepcopy(list(MATRIX.values()))
 
 
@@ -895,7 +923,7 @@ def probe_platform(accessor, os_info=None):
         "executed_target_programs": False,
         "components": components,
         "tested_level": distro_spec["tested_level"] if distro_spec else "untested",
-        "tested_note": distro_spec["tested_note"] if distro_spec else "未知发行版，不在八大兼容矩阵内。",
+        "tested_note": distro_spec["tested_note"] if distro_spec else "未知发行版，不在兼容矩阵内。",
     }
 
 
@@ -928,7 +956,7 @@ def dispatch_profile(os_info, probed=None, *, code_capabilities=None):
         "in_matrix": distro_spec is not None,
         "authorization": "never_granted_by_matrix",
         "tested_level": "unverified_in_current_run",
-        "matrix_reference_note": distro_spec["tested_note"] if distro_spec else "未知发行版，不在八大兼容矩阵内。",
+        "matrix_reference_note": distro_spec["tested_note"] if distro_spec else "未知发行版，不在兼容矩阵内。",
         "supported_direct_fs": supported_direct_fs,
         "read_probes": {
             "package_manager": {"status": component_mode("package_manager"), "supported": True},

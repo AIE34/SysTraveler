@@ -57,7 +57,13 @@ syst stop          # 停止后台监测
 ### 能力自检与跨发行版矩阵（`syst capabilities`）
 
 - 交互界面可在 **`[3] 系统设置` → `8 能力自检`** 运行只读自检（专业模式选盘后仍保留带 `--target` 的快捷 `[C]` 入口）。支持：`--json`、`--target <PATH>`、`--distro <ID>`、`--rescue-root <DIR>`。
-- 输出六维度能力模型（定位/读取/诊断/注入/可修复前提/实测状态）、八大发行版探测矩阵与离线 `boot_health` 引导配对诊断，严格隔离目标证据与救援机证据，且**绝不报告授权**。
+- 输出六维度能力模型（定位/读取/诊断/注入/可修复前提/实测状态）、九个发行版的探测矩阵与离线 `boot_health` 引导配对诊断，严格隔离目标证据与救援机证据，且**绝不报告授权**。
+
+### Alpine 离线目录
+
+使用 `syst capabilities --target /mnt/alpine --json`，先确认 `platform.distro_id` 为 `alpine`，再检查包管理、网络和引导证据。APK、ifupdown、mkinitfs 和 GRUB 按实际路径探测。对 `vmlinuz-lts` 与 `initramfs-lts`、`vmlinuz-virt` 与 `initramfs-virt` 分别配对。使用其他引导方式或未挂载独立 boot 分区时，缺少 GRUB 配置只表示证据不足。仅用合成目录验证，未开放 Alpine 专用写入。
+
+路径参考 [Alpine APK 手册](https://docs.alpinelinux.org/user-handbook/latest/Working/apk.html) 和 [mkinitfs 文件清单](https://pkgs.alpinelinux.org/contents?arch=x86&branch=edge&name=mkinitfs&repo=main)。
 
 ### Windows 适配说明
 

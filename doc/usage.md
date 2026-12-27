@@ -17,6 +17,8 @@
 
 缺少依赖时，先看主机架构。现有隔离启动需要 x86_64 Linux。检查 QEMU、qemu-img 和 setpriv 时，请在救援机上核对工具，UEFI 还需 OVMF_CODE 和 OVMF_VARS 模板。缺少虚拟机工具时仍可检查已挂载的目录。自检不会自动安装软件。
 
+从 v3.2.13 起，Windows 的 `loader` 仍汇总两种加载器，另列 `winload_efi` 和 `winload_exe`。macOS 的 `kernel` 仍汇总两种内核文件，另列 `kernel_file` 和 `kernel_collection`。某个文件为空时请核对目标实际使用的路径，不应仅凭另一文件非空就判定启动正常。
+
 将示例路径换成已挂载目录或副本。`boot-files` 返回 `empty` 表示空文件，`unconfirmed` 可能由权限或目录布局引起，`present` 只表示文件非空。个人知识卡操作见[管理本地诊断卡](#管理本地诊断卡)。
 
 ## 命令速查

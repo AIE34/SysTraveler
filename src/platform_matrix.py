@@ -391,6 +391,22 @@ MATRIX = {
     },
 }
 
+
+def _enterprise_rpm(distro_id, name):
+    """复用同系的静态路径规则，保留独立系统 ID 与验证状态。"""
+    spec = deepcopy(MATRIX["rocky"])
+    spec.update(id=distro_id, name=name, tested_level="untested",
+                tested_note="仅验证发行版标识样本与模拟路径，未实测启动或写入修复。")
+    candidate = spec["package_manager"]["candidates"][0]
+    candidate["tools"] = ("usr/bin/dnf", "usr/bin/dnf5", "usr/bin/yum", "usr/bin/rpm")
+    candidate["state"] = ("var/lib/rpm", "usr/lib/sysimage/rpm")
+    spec["grub"]["efi_paths"] = (f"boot/efi/EFI/{distro_id}", "boot/efi/EFI")
+    return spec
+
+
+MATRIX["almalinux"] = _enterprise_rpm("almalinux", "AlmaLinux")
+MATRIX["centos"] = _enterprise_rpm("centos", "CentOS / CentOS Stream")
+
 # 通用网络栈探测规则（按实际工具和配置探测，而非仅凭发行版名称猜测）。
 NETWORK_STACKS = {
     "netplan": {

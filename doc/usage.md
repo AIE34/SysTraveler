@@ -274,6 +274,20 @@ node local_router.mjs qwen.gguf
 
 ## 故障知识库
 
+### Windows 和 macOS 启动文件排查
+
+`syst boot-files` 只读取目录样本。看到 Windows 加载器、EFI 文件、macOS 版本标识或内核集合线索后，可以限定系统手动查卡。系统标识混杂时先确认目录归属。
+
+```sh
+syst search --system windows BCD
+syst search --system windows winload.efi
+syst search --system macos APFS
+syst search --system macos BootKernelExtensions.kc
+syst search --system macos --plan mac.volume
+```
+
+这些卡片没有执行入口。Windows 目录探测不解析 BCD，macOS 目录探测不检查 APFS 卷组完整性。需要原生恢复时先保存独立备份、核对权限并制定回滚方案，参阅 [Microsoft 启动修复](https://support.microsoft.com/en-gb/windows/experience/startup-boot/startup-repair) 和 [Apple 按机型进入 macOS 恢复](https://support.apple.com/en-us/102518)。
+
 ### 预览个人脚本清单
 
 在自己的工作目录创建独立清单。模板只写入新文件，不覆盖现有文件。

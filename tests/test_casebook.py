@@ -85,7 +85,8 @@ class Cases(unittest.TestCase):
     def test_unknown_target(self):
         self.assertNotIn("arm.dtb", ids(mode="offline"))
         self.assertNotIn("config.updates", ids(system="ubuntu", mode="offline"))
-        self.assertFalse(ids(system="windows"))
+        self.assertEqual(ids(system="windows"), {"win.bcd", "win.loader"})
+        self.assertFalse(ids(system="windows", mode="live"))
         self.assertFalse(ids(mode="other"))
 
     def test_non_linux_aliases_exclude_linux_cards_and_plans(self):
@@ -96,6 +97,24 @@ class Cases(unittest.TestCase):
                     self.assertFalse(search("dpkg was interrupted", system=name)["options"])
                     with self.assertRaises(ValueError):
                         lookup("disk.changed", system=name)
+
+    @patch("library.changes", return_value={})
+    def test_manual_boot_file_cards(self, _changes):
+        for system, phrase, expected in (("win32", "BCD", "win.bcd"),
+                                         ("windows", "winload.exe", "win.loader"),
+                                         ("darwin", "APFS", "mac.volume"),
+                                         ("macOS", "BootKernelExtensions.kc", "mac.kernel")):
+            with self.subTest(system=system):
+                row = search(phrase, system=system, mode="offline")["options"][0]
+                self.assertEqual(row["id"], expected)
+                self.assertFalse(row["auto"])
+                plan = lookup(expected, system=system)
+                self.assertTrue(plan["advisory_only"])
+                self.assertIsNone(plan["related_skill"])
+                self.assertNotIn(expected, ids(system="ubuntu", browse=True))
+                with self.assertRaises(ValueError):
+                    lookup(expected, system="ubuntu")
+                self.assertFalse(ids(mode="simulation", system=system))
 
     def test_platform(self):
         ctx = release("ID=ubuntu\nVERSION_ID=24.04\nNAME=Ubuntu\nARCHITECTURE=arm64")

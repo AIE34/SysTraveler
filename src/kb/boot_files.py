@@ -1,0 +1,33 @@
+"""Windows 和 macOS 离线目录线索。只供手动查询，不绑定 Linux 信号或脚本。"""
+from .model import card
+
+CARDS = (
+    card("win.bcd", "", "Windows 启动配置与 EFI 分区",
+         "BCD 启动配置错误，找不到 bootmgfw.efi，无法进入 Windows",
+         "没有单独提供 EFI 分区、卷被锁定或路径不可读时，未确认不代表丢失",
+         "用 boot-files 分别核对系统卷与 --efi 指定的同盘 EFI 副本，记录 BCD 与启动管理器状态",
+         user_phrases=("开机提示启动配置数据丢失",),
+         questions=("是否已经确认系统卷和 EFI 分区属于同一个目标？",),
+         route="先排除卷选择和访问权限问题。BCD 非空也不能证明内容有效，不自动重建"),
+    card("win.loader", "", "Windows 系统加载器与内核",
+         "winload.efi 或 winload.exe 报错，ntoskrnl.exe 无法加载",
+         "不同启动方式使用的加载器可能不同，单个文件未确认不足以判断损坏",
+         "核对启动方式、系统目录和 SYSTEM 注册表文件，逐项记录文件状态",
+         user_phrases=("启动时提示系统加载器文件缺失",),
+         questions=("提示中具体是 winload.efi 还是 winload.exe？",),
+         route="保留原错误码和系统版本，先确认目录与启动模式，不跨版本复制加载器"),
+    card("mac.volume", "", "macOS 系统卷与版本标识",
+         "APFS 卷组不明确，SystemVersion.plist 未确认，找不到启动磁盘",
+         "仅挂载数据卷、加密卷未解锁或缺少读取权限都可能导致系统文件不可见",
+         "用 boot-files 核对所选目录的版本文件、内核和 launchd，记录实际挂载的卷",
+         user_phrases=("接上 Mac 硬盘只看到个人文件",),
+         questions=("当前看到的是系统卷、数据卷还是不完整的目录副本？",),
+         route="在原生恢复环境确认卷组归属，未确认前保持只读，不修改受保护卷"),
+    card("mac.kernel", "", "macOS 内核集合与启动文件",
+         "BootKernelExtensions.kc、kernel 或 launchd 未确认，系统启动中断",
+         "目录布局随系统版本而异，传统内核文件和内核集合不一定同时存在",
+         "分别核对 kernel_file、kernel_collection 和 launchd，保留版本及机型线索",
+         user_phrases=("Mac 更新后无法正常启动",),
+         questions=("设备是 Intel 机型还是 Apple 芯片机型？",),
+         route="区分空文件与无法读取，按机型进入 macOS 恢复，不从其他系统移植内核"),
+)

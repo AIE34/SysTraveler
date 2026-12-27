@@ -2,11 +2,11 @@
 
 修复、适配和优化只升修订号，明确新增独立功能才升次版本号。每次验收后同步推送代码与版本标签。
 
-当前为 v3.2.16，见[版本对照](versions.md)。每行可拆成多个提交，每次推送同步更新状态和验证范围。主机能运行、能读取目标、能修复目标分别验收。未实测的平台保持未验证。
+当前为 v3.2.17，见[版本对照](versions.md)。每行可拆成多个提交，每次推送同步更新状态和验证范围。主机能运行、能读取目标、能修复目标分别验收。未实测的平台保持未验证。
 
 | 顺序 | 工作 | 本阶段验收 | 进度 |
 |---|---|---|---|
-| 01 | 跨平台运行基线 | Windows、macOS、Linux x64 和 ARM64 在 CI 跑版本、自检和离线卡片路由，标出受限能力 | 已修正 ARM 等主机的启动能力误报，已接入 Linux x64/ARM64、Windows x64、macOS CI，运行结果见 [Actions](https://github.com/AIE34/SysTraveler/actions/workflows/portable.yml)。v3.2.16 受限 Linux 环境中枚举失败仍可做目录自检 |
+| 01 | 跨平台运行基线 | Windows、macOS、Linux x64 和 ARM64 在 CI 跑版本、自检和离线卡片路由，标出受限能力 | 已修正 ARM 等主机的启动能力误报，已接入 Linux x64/ARM64、Windows x64、macOS CI，运行结果见 [Actions](https://github.com/AIE34/SysTraveler/actions/workflows/portable.yml)。v3.2.16 受限 Linux 环境中枚举失败仍可做目录自检。v3.2.17 补充普通用户测试和目录权限反例 |
 | 02 | 通用发行包 | 纯 Python 包与架构相关工具分离，验证各平台启动、中文路径、缺依赖提示及校验和 | v3.1.1 增加通用包及 SHA-256，CI 共用同一份产物，v3.2.8 自检区分平台限制、缺失工具和固件 |
 | 03 | Linux 目标诊断 | 按 Debian/Ubuntu、Fedora/RHEL/Rocky/openEuler、Arch、openSUSE 分组验证包管理、网络、引导，补充 Alpine 和其他发行版样本 | 已隔离 --rescue-root 样本与实际主机的发行版信息，防止漏检包管理器。v3.1.2 修复指定无效目标时的候选串用。v3.2.4 校正 dracut 救援镜像配对。v3.2.5–3.2.7 修正 GRUB 和 BLS 引用解析与配置截断误判。v3.2.9 已验证 Alpine 模拟目录，未验证真机 |
 | 04 | Linux 修复与 ARM 启动 | 先做 fstab、EFI、initramfs，按架构和发行版在独立副本验证备份、回滚、重启，ARM64 单独验收固件 | v3.2.10 已用临时副本样本核对 EFI 与 ext4 探测分流。v3.2.11 统一排除空内核文件。v3.2.12 核对启动候选的磁盘归属和占用状态，未做真机启动 |
@@ -30,3 +30,5 @@
 | E | 04–07 | 隔离修复演练 | 分别以 Linux fstab、Windows BCD 和 macOS 原生恢复指引为起点。记录目标和证据，先预览、审批、备份，再在隔离副本演练，验证回滚及重启。缺少前置条件时保留只读路径 |
 
 基线 [v3.2.14 的第 24 次检查](https://github.com/AIE34/SysTraveler/actions/runs/51972569044)中，打包、Windows x64、Linux x64 和 ARM64 通过。macOS 15 任务取消，未取得测试结果。
+
+[3.2.16 维护分支检查](https://github.com/AIE34/SysTraveler/actions/runs/52000343643)的同包测试已在 Windows 2022、macOS 15、Ubuntu 24.04 x64 和 ARM64 通过。仅覆盖主机运行与样本检查，不能据此推断 APFS 访问、真机启动或目标修复能力。

@@ -25,6 +25,8 @@ class TestCompatMatrix(unittest.TestCase):
 
     def _make_raw_image(self, path: Path, payload: bytes = b"synthetic-raw-image-" * 64) -> str:
         path.write_bytes(payload)
+        if sys.platform != "win32":
+            path.chmod(0o444)
         return hashlib.sha256(payload).hexdigest()
 
     def _efi_meta(self) -> dict:
@@ -214,6 +216,13 @@ class TestCompatMatrix(unittest.TestCase):
             }
             manifest_file.write_text(json.dumps(manifest_data), encoding="utf-8")
             entries = cm.load_manifest(manifest_file)
+
+            if sys.platform != "win32":
+                img.chmod(0o600)
+                valid, reason = cm._validate_manifest_entry(entries[-1])
+                self.assertFalse(valid)
+                self.assertIn("写权限", reason)
+                img.chmod(0o444)
 
             # 1) 未显式 opt-in 时必须保持 not_run，不创建副本
             rows_no_optin = cm.run_manifest_entries(entries, base / "w1", 10.0)

@@ -74,13 +74,21 @@ def search(query, online=False, evidence=None, **context):
                 from embedding import similarity_local
                 from preferences import load as load_prefs
                 cfg = load_prefs()
-                vectors = dict(zip((c.key for c in public), similarity_local(query, [c.text for c in public], cfg)))
+                scores = similarity_local(query, [c.text for c in public], cfg)
                 backend = "bm25+" + (cfg.get("local_embed_model") or "local-embed")
             else:
                 from embedding import similarity, model_name
-                vectors = dict(zip((c.key for c in public), similarity(query, [c.text for c in public])))
+                scores = similarity(query, [c.text for c in public])
                 backend = "bm25+" + model_name()
+            # 只在整批分数及模型信息有效时启用重排，容忍单位向量点积的舍入误差。
+            if len(scores) != len(public) or any(
+                type(x) not in (float, int) or not math.isfinite(x) or abs(x) > 1 + 1e-9
+                for x in scores
+            ):
+                raise ValueError("invalid similarity scores")
+            vectors = {card.key: value for card, value in zip(public, scores)}
         except Exception:
+            vectors = None
             backend = "bm25-fallback"
     high = max(lexical) or 1
     options = []

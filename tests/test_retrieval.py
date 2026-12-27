@@ -29,6 +29,19 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(data["backend"], "bm25-fallback")
         self.assertEqual(data["options"], search("inode")["options"])
 
+    def test_invalid_reranking_discards_whole_batch(self):
+        for backend, func in ((True, "similarity"), ("local", "similarity_local")):
+            for tail in ([], [1, 1], [True], [float("nan")], [float("inf")], [-1.5], ["1"]):
+                with self.subTest(backend=backend, tail=tail), patch(
+                    "embedding." + func, side_effect=lambda q, texts, *cfg: [1] * (len(texts) - 1) + tail
+                ):
+                    result = search("zzznomatch", backend)
+                    self.assertEqual(result["backend"], "bm25-fallback")
+                    self.assertEqual(result["options"], [])
+        with patch("embedding.similarity", side_effect=lambda q, texts: [1] * len(texts)), \
+                patch("embedding.model_name", side_effect=ValueError):
+            self.assertEqual(search("inode", True)["options"], search("inode")["options"])
+
     def test_vector_reranking_is_not_confidence(self):
         with patch("embedding.similarity", return_value=[0.1]*(len(CARDS)-1)+[.99]):
             result = search("zzznomatch", True)
@@ -104,3 +117,16 @@ class RetrievalTests(unittest.TestCase):
             response.read.return_value = b'{"data":[]}'
             with self.assertRaises(ValueError):
                 embedding.request(["a"], "test", 1)
+
+    def test_bad_indices_and_oversized_response(self):
+        vec = [1.0] + [0.0]*1023
+        with patch("embedding.preferences.key_for", return_value="mock"), patch(
+            "embedding.http.client.HTTPSConnection"
+        ) as cli:
+            response = cli.return_value.getresponse.return_value
+            response.status = 200
+            for idx in (False, 0.0, "0", None, -1, 1, 0):
+                raw = json.dumps(dict(data=[dict(index=idx, embedding=vec)])).encode()
+                response.read.return_value = raw.ljust(2_000_001) if type(idx) is int and idx == 0 else raw
+                with self.subTest(index=idx), self.assertRaises(ValueError):
+                    embedding.request(["x"], "test", 1)

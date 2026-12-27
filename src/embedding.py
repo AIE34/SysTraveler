@@ -59,10 +59,18 @@ def request(batch, host, timeout):
         response = conn.getresponse()
         if response.status != 200:
             raise RuntimeError("HTTP " + str(response.status))
-        data = json.loads(response.read(2_000_000))
+        raw = response.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError("response too large")
+        data = json.loads(raw)
         if not cfg["url"] and not local_http and data.get("model", cfg["model"]) != cfg["model"]:
             raise ValueError("model mismatch")
-        rows = sorted(data["data"], key=lambda row: row["index"])
+        rows = data["data"]
+        if not isinstance(rows, list) or len(rows) != len(batch) or any(
+            not isinstance(row, dict) or type(row.get("index")) is not int for row in rows
+        ):
+            raise ValueError("invalid batch")
+        rows.sort(key=lambda row: row["index"])
         if [r["index"] for r in rows] != list(range(len(batch))):
             raise ValueError("index mismatch")
         return [normalize(r["embedding"]) for r in rows]

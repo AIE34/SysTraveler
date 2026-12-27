@@ -310,6 +310,21 @@ class BootHealthTests(unittest.TestCase):
         for name in ("empty.img", "missing.img"):
             self.assertEqual(inspect(valid + "initrd /" + name)["status"], "risk")
 
+    def test_missing_grub_config_or_bls_only_does_not_prompt_regeneration(self):
+        for distro in pm.MATRIX:
+            for acc in (None, pm.make_memory_accessor(set())):
+                result = bh.diagnose_boot_health(acc, {"id": distro})
+                self.assertEqual([s["id"] for s in result["suggestions"]], ["boot.collect_missing_evidence"])
+        for grub in (None, "blscfg", "linux /absent"):
+            files = {"boot/loader/entries/other.conf": "linux /other\ninitrd /missing.img"}
+            if grub:
+                files["boot/grub2/grub.cfg"] = grub
+            report = bh.diagnose_boot_health(pm.make_memory_accessor(set(), files=files), {"id": "fedora"})
+            actions = {s["id"] for s in report["suggestions"]}
+            self.assertIn("boot.review_bls_files", actions)
+            self.assertEqual("boot.regenerate_grub" in actions, grub == "linux /absent")
+            self.assertTrue(all(s["approval_required"] and not s["auto_execute"] for s in report["suggestions"]))
+
     def test_raspbian_firmware_keeps_layouts_separate_and_does_not_assume_grub(self):
         sizes = {"boot/config.txt": 0, "boot/firmware/kernel8.img": 1234,
                  "boot/firmware/kernel_2712.img": 0, "boot/secret.img": 100}

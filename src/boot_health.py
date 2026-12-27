@@ -471,14 +471,21 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "核对实际选择的启动项、根分区标识与 /etc/kernel/cmdline",
             "条目可能属于另一套系统，确认归属前不改写配置",
         )
-    if (pairing["missing_grub_targets"] or any("file" not in ref for ref in pairing["root_mismatches"])
-            or (not grub_info.get("config") and distro_id not in ("alpine", "raspbian", "kali", "manjaro", "sles"))):
+    # BLS 可由多种引导器使用，不将其文件引用归因于 GRUB 主配置。
+    if any("file" in ref for ref in pairing["missing_grub_targets"]):
+        add_suggestion(
+            "boot.review_bls_files", "核对 BLS 条目与启动分区",
+            "只读比对实际选择的条目、启动分区和内核镜像路径",
+            "BLS 引用的文件未找到，不能据此判断 GRUB 主配置错误",
+        )
+    if grub_info.get("config") and any(
+            "file" not in ref for key in ("missing_grub_targets", "root_mismatches") for ref in pairing[key]):
         cmd = plan["grub_cmd"] if plan else f"按发行版手工生成 {grub_cfg_path}"
         add_suggestion(
             "boot.regenerate_grub",
             "人工核对后重新生成或修正 GRUB 配置",
             cmd,
-            "存在 GRUB 引用缺失、root= 不匹配或主配置缺失；不执行目标程序、不自动写入",
+            "已读取的 GRUB 配置引用缺失文件或 root= 不匹配。先核实实际启动项，不自动写入",
         )
 
     if pairing["missing_modules"]:

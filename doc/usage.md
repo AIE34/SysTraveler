@@ -621,6 +621,8 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 
 ### GRUB 根参数核对
 
+未读到主配置时，先确认实际引导器与独立启动分区。`boot_health.pairing.missing_grub_targets` 兼容保留两类引用，带 `file` 的来自 BLS 条目。仅 BLS 文件缺失时提示 `boot.review_bls_files`。只有已读取的 GRUB 主配置本身存在缺失引用或根标识冲突时，才建议人工核对是否需要重建。
+
 `syst probes probe.offline_boot --root /mnt/linux-copy --run --json` 可查看根参数是否已核对。目录副本缺少设备清单时不能确认 UUID 归属。行尾注释中的旧参数不参与判断。重复的 `root=`、动态变量、复杂引号、转义及 `--` 后的参数都可能影响实际启动结果，请在原机核实生效条目。修复预览只处理能唯一定位的简单字面量，存在歧义时不生成替换内容。
 
 ### SUSE Linux Enterprise Server

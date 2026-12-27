@@ -85,6 +85,32 @@ jobs:
           report = json.loads(subprocess.check_output(cli + ["capabilities", "--json"]))
           assert report["read_only"] and not report["authorized"]
           assert report["host"]["architecture"] == platform.machine()
+
+          import plistlib
+          import tempfile
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp).resolve() / "演练 copy"
+              broken = root / "broken" / "SystemVersion.plist"
+              reference = root / "reference" / "SystemVersion.plist"
+              broken.parent.mkdir(parents=True)
+              reference.parent.mkdir()
+              broken.write_bytes(b"")
+              good = plistlib.dumps({"ProductVersion": "15.1"})
+              reference.write_bytes(good)
+              args = cli + ["boot-lab", "macos-version", str(root),
+                            "--reference-sha256", hashlib.sha256(good).hexdigest(), "--json"]
+              preview = json.loads(subprocess.check_output(args))
+              assert not preview["simulated"] and not preview["authorized"]
+              result = json.loads(subprocess.check_output(args + ["--confirm", preview["confirmation"]]))
+              assert result["rolled_back"] and result["scope"] == "memory" and not result["authorized"]
+              assert result["restored_sha256"] == hashlib.sha256(b"").hexdigest()
+              assert broken.read_bytes() == b"" and reference.read_bytes() == good
+
+          for system, query, key in (("windows", "BCD", "win.bcd"),
+                                     ("macos", "APFS", "mac.volume"),
+                                     ("alpine", "APKINDEX.tar.gz", "apk.index")):
+              result = json.loads(subprocess.check_output(cli + ["search", "--system", system, "--json", query]))
+              assert result["options"][0]["id"] == key
       - name: Test platform detection
         run: python -m unittest discover -s tests -p test_capabilities.py
       - name: Test Windows and macOS directory samples
@@ -97,3 +123,9 @@ jobs:
         run: python -m unittest discover -s tests -p test_expanded_signals.py
       - name: Test personal card exchange
         run: python -m unittest discover -s tests -p test_card_io.py
+      - name: Test boot sample rollback
+        run: python -m unittest discover -s tests -p test_boot_lab.py
+      - name: Test disabled scripts and report checks
+        run: python -m unittest discover -s tests -p "test_script*.py"
+      - name: Evaluate offline retrieval and fallback
+        run: python tests/offline_retrieval.py

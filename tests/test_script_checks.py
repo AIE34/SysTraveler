@@ -96,6 +96,29 @@ class CheckCLI(unittest.TestCase):
         self.report.write_text(json.dumps(dict(report, authorized=True)))
         self.cli(*self.args, ok=False)
 
+    def test_register_validates_whole_batch_and_displays_conditions(self):
+        native = dict(id="user.native", file="other.py", purpose="check", permission="read", enabled=False)
+        (self.root / "other.py").write_text("raise RuntimeError()")
+        entry = dict(native, id="user.boot", file="sample.syst")
+        (self.root / "manifest.json").write_text(json.dumps(dict(schema="syst.scripts/1", scripts=[native, entry])))
+        args = ["scripts", "register", "manifest.json"]
+        valid = json.dumps(dict(schema="syst.check/1", system="windows", all={"kernel": "empty"})).encode()
+        self.rule.write_bytes(valid.ljust(8192))
+        preview = self.cli(*args)
+        self.assertEqual(preview["rules"], {"user.boot": {"system": "windows", "expected": {"kernel": "empty"}}})
+        self.assertFalse(preview["authorized"])
+        for raw in (valid.ljust(8193), b"{}", valid.replace(b"kernel", b"command"), b"[" * 1500):
+            self.rule.write_bytes(raw)
+            self.cli(*args, ok=False)
+            self.cli(*args, "--confirm", preview["digest"], ok=False)
+        self.assertFalse(self.cli("scripts", "status")["registered"])
+        self.rule.write_bytes(valid.ljust(8192))
+        self.cli(*args, "--confirm", preview["digest"])
+        self.rule.write_bytes(b"{}")
+        self.cli("scripts", "status", "manifest.json", ok=False)
+        token = self.cli("scripts", "unregister")["confirmation"]
+        self.assertFalse(self.cli("scripts", "unregister", "--confirm", token)["registered"])
+
     def test_windows_confirmation_binds_both_files(self):
         self.prepare("windows")
         before = self.report.read_bytes()

@@ -4,7 +4,8 @@ import json
 
 from card_io import unique
 from platform_matrix import MATRIX, normalize_distro_id
-from script_registry import digest, inspect_registry, read_file, trusted
+
+RULE_LIMIT = 8192
 
 FIELDS = {
     "windows": ("kernel", "loader", "system_hive", "winload_efi", "winload_exe"),
@@ -85,6 +86,7 @@ def observations(raw, system):
 
 
 def check(path, key, report_path, confirm=None):
+    from script_registry import digest, inspect_registry, read_file, trusted
     registered = inspect_registry(path)
     if not registered.get("matches"):
         raise ValueError("需要先登记并核对同一份清单")
@@ -92,7 +94,7 @@ def check(path, key, report_path, confirm=None):
     if not row or not row["file"].lower().endswith(".syst"):
         raise ValueError("只能选择已登记的 .syst 声明式规则")
     # 使用重新核对过摘要的同一份字节，确认后不再打开文件。
-    rule = read_file(path.absolute().parent / row["file"], 8192)
+    rule = read_file(path.absolute().parent / row["file"], RULE_LIMIT)
     if hashlib.sha256(rule).hexdigest() != row["sha256"]:
         raise ValueError("规则已变化")
     system, expected = conditions(rule)

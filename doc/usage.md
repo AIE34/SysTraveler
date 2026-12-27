@@ -333,7 +333,7 @@ syst scripts preview scripts.json --json
 
 在支持 POSIX 属主和防链接检查的系统上，可以登记一份禁用清单。Windows 暂只提供模板和预览。先在自己的私有目录创建清单与脚本，检查脚本来源和实际代码，再执行以下步骤。
 
-1. 运行 `syst scripts register scripts.json` 核对来源、用途、权限和每个文件的 SHA-256。该命令读取文件计算摘要，不保存登记。追加 `--json` 可读取 `digest`。
+1. 运行 `syst scripts register scripts.json` 核对来源、用途、权限和每个文件的 SHA-256。该命令读取文件计算摘要，不保存登记。追加 `--json` 可读取 `digest`。对 `.syst` 还会按比较时相同的 8192 字节上限和字段白名单校验，在 `rules` 中按编号显示系统和预期值。任一规则无效则整批拒绝，不生成确认摘要。
 2. 确认后再次运行 `syst scripts register scripts.json --confirm <上一步的摘要>`，将占位符替换为核实过的摘要。目录、清单条目或脚本内容发生变化时需要重新核对。
 3. 登记只保存来源、条目和摘要，不复制代码，不授予执行权限。登记文件与个人卡数据库同目录，名为 `registered-scripts.json`，权限为 0600。已有文件时整批拒绝覆盖。
 

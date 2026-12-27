@@ -8,6 +8,7 @@ import stat
 import tempfile
 
 import library
+from script_checks import RULE_LIMIT, conditions
 from script_manifest import LIMIT, SCHEMA, parse
 
 SCRIPT_LIMIT = 1024 * 1024
@@ -61,12 +62,17 @@ def snapshot(path):
     trusted(path.parent)
     manifest = parse(read_file(path, LIMIT), path)
     rows = []
+    rules = {}
     for row in manifest:
         if row["permission"] != "read":
             raise ValueError("仅允许登记声明只读的脚本")
-        raw = read_file(path.parent / row["file"], SCRIPT_LIMIT)
+        rule = row["file"].lower().endswith(".syst")
+        raw = read_file(path.parent / row["file"], RULE_LIMIT if rule else SCRIPT_LIMIT)
+        if rule:
+            system, expected = conditions(raw)
+            rules[row["id"]] = dict(system=system, expected=expected)
         rows.append(dict(row, sha256=hashlib.sha256(raw).hexdigest()))
-    return dict(schema="syst.scripts.registry/1", directory=str(path.parent), scripts=rows)
+    return dict(schema="syst.scripts.registry/1", directory=str(path.parent), scripts=rows), rules
 
 
 def save(data):
@@ -94,13 +100,13 @@ def save(data):
 
 
 def register(path, confirm):
-    data = snapshot(path)
+    data, rules = snapshot(path)
     token = digest(data)
     if confirm is not None:
         if token != confirm:
             raise ValueError("确认摘要不符，请重新预览")
         save(data)
-    return dict(data, digest=token, registered=confirm is not None,
+    return dict(data, rules=rules, digest=token, registered=confirm is not None,
                 authorized=False, read_only=confirm is None)
 
 
@@ -133,7 +139,8 @@ def inspect_registry(path=None, *, remove=False, confirm=None):
     token = digest(data)
     report = dict(data, digest=token, registered=True, authorized=False, read_only=True)
     if path is not None:
-        report["matches"] = snapshot(path) == data
+        current, _ = snapshot(path)
+        report["matches"] = current == data
     if remove:
         report["confirmation"] = "unregister-" + token
         if confirm is not None:

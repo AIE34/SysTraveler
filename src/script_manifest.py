@@ -180,6 +180,10 @@ def main(argv):
             access = "声明只读" if row["permission"] == "read" else "请求写入"
             print(row["id"], row["purpose"])
             print("  ", row["file"], states[row.get("state", "present")], access, "已禁用")
+            rule = report.get("rules", {}).get(row["id"])
+            if rule:
+                print("   ", rule["system"], ", ".join(
+                    f"{k}={v}" for k, v in sorted(rule["expected"].items())))
             if "sha256" in row:
                 print("   SHA-256", row["sha256"])
         if args.action == "register":

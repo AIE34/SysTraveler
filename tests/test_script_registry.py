@@ -47,6 +47,47 @@ class RegistrationTests(unittest.TestCase):
             registry.register(self.path, report["digest"])
         self.assertEqual(self.target.read_bytes(), raw)
 
+    def test_status_reads_only_requested_sources(self):
+        self.assertFalse(registry.inspect_registry()["registered"])
+        self.assertFalse(self.target.parent.exists())
+        registry.register(self.path, registry.register(self.path, None)["digest"])
+        self.assertTrue(registry.inspect_registry(self.path)["matches"])
+        self.script.write_bytes(b"changed")
+        self.assertFalse(registry.inspect_registry(self.path)["matches"])
+        with patch.object(registry, "snapshot", side_effect=AssertionError("不能隐式访问原目录")):
+            report = registry.inspect_registry()
+            self.assertNotIn("matches", report)
+            self.assertFalse(report["authorized"])
+            self.assertTrue(report["read_only"])
+
+    def test_remove_requires_its_own_confirmation_and_preserves_sources(self):
+        first = self.path.read_bytes(), self.script.read_bytes()
+        token = registry.register(self.path, None)["digest"]
+        registry.register(self.path, token)
+        request = registry.inspect_registry(remove=True)
+        self.assertTrue(request["read_only"])
+        with self.assertRaises(ValueError):
+            registry.inspect_registry(remove=True, confirm=token)
+        self.assertTrue(self.target.exists())
+        result = registry.inspect_registry(remove=True, confirm=request["confirmation"])
+        self.assertFalse(result["registered"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(first, (self.path.read_bytes(), self.script.read_bytes()))
+
+    def test_changed_metadata_cannot_use_old_confirmation(self):
+        registry.register(self.path, registry.register(self.path, None)["digest"])
+        token = registry.inspect_registry(remove=True)["confirmation"]
+        data = json.loads(self.target.read_bytes())
+        data["scripts"][0]["purpose"] = "changed"
+        self.target.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            registry.inspect_registry(remove=True, confirm=token)
+        data["scripts"][0]["enabled"] = True
+        self.target.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            registry.inspect_registry(remove=True, confirm=token)
+        self.assertTrue(self.target.exists())
+
     def test_change_invalidates_consent(self):
         digest = registry.register(self.path, None)["digest"]
         self.script.write_bytes(b"changed")

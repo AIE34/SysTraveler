@@ -143,6 +143,16 @@ class TestDeliveryZipapp(unittest.TestCase):
             self.assertEqual(saved.returncode, 0, saved.stderr)
             self.assertFalse(json.loads(saved.stdout)["authorized"])
             self.assertFalse(json.loads(target.read_text())["scripts"][0]["enabled"])
+            status = _run_pyz(self.archive, "scripts", "status", path, "--json", env=env)
+            self.assertTrue(json.loads(status.stdout)["matches"])
+            undo = ("scripts", "unregister", "--json")
+            plan = _run_pyz(self.archive, *undo, env=env)
+            self.assertTrue(target.exists())
+            code = json.loads(plan.stdout)["confirmation"]
+            removed = _run_pyz(self.archive, *undo, "--confirm", code, env=env)
+            self.assertFalse(json.loads(removed.stdout)["registered"])
+            self.assertFalse(target.exists())
+            self.assertTrue(script.exists())
 
     def test_narrow_ascii_brief_does_not_translate_json(self):
         env = {"COLUMNS": "38", "NO_COLOR": "1"}

@@ -3,11 +3,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 
 import library
-from script_manifest import LIMIT, parse
+from script_manifest import LIMIT, SCHEMA, parse
 
 SCRIPT_LIMIT = 1024 * 1024
 
@@ -101,3 +102,43 @@ def register(path, confirm):
         save(data)
     return dict(data, digest=token, registered=confirm is not None,
                 authorized=False, read_only=confirm is None)
+
+
+def inspect_registry(path=None, *, remove=False, confirm=None):
+    """只读取登记元数据。仅当用户另行提供清单时才对其文件重新计算摘要。"""
+    from card_io import unique
+    target = location()
+    try:
+        trusted(target.parent)
+        info = target.lstat()
+    except FileNotFoundError:
+        if remove:
+            raise ValueError("没有已登记的清单")
+        return dict(registered=False, authorized=False, read_only=True, scripts=[])
+    raw = read_file(target, 2 * 1024 * 1024)
+    data = json.loads(raw, object_pairs_hook=unique)
+    if (not isinstance(data, dict) or set(data) != {"schema", "scripts", "directory"}
+            or data["schema"] != "syst.scripts.registry/1" or not isinstance(data["directory"], str)
+            or not Path(data["directory"]).is_absolute() or not isinstance(data["scripts"], list)):
+        raise ValueError("登记记录格式异常")
+    manifest = []
+    for row in data["scripts"]:
+        if (not isinstance(row, dict) or row.get("permission") != "read"
+                or not isinstance(row.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"])):
+            raise ValueError("登记条目异常")
+        manifest.append({k: v for k, v in row.items() if k != "sha256"})
+    # 复用清单校验，不把保存的目录当作需要访问的路径。
+    parse(json.dumps({"schema": SCHEMA, "scripts": manifest}).encode(), target)
+    token = digest(data)
+    report = dict(data, digest=token, registered=True, authorized=False, read_only=True)
+    if path is not None:
+        report["matches"] = snapshot(path) == data
+    if remove:
+        report["confirmation"] = "unregister-" + token
+        if confirm is not None:
+            if confirm != report["confirmation"] or not os.path.samestat(info, target.lstat()):
+                raise ValueError("撤销确认不符或记录已变化")
+            target.unlink()
+            report.update(registered=False, read_only=False)
+    return report

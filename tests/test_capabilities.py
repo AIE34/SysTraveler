@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -368,6 +369,24 @@ class PlatformMatrixTests(unittest.TestCase):
 
 class CapabilitiesCliTests(unittest.TestCase):
     """验证能力自检报告结构、六维度区分与 capabilities.main CLI。"""
+
+    def test_inventory_failure_keeps_device_target_blocked(self):
+        for error, hint in ((subprocess.CalledProcessError(1, ["lsblk"]), "退出码 1"),
+                            (subprocess.TimeoutExpired(["lsblk"], 12), "超时")):
+            with self.subTest(hint=hint), patch.object(capabilities.sys, "platform", "linux"), \
+                    patch.object(capabilities, "inventory", side_effect=error), \
+                    patch.object(capabilities, "discover") as discover_mock:
+                with tempfile.TemporaryDirectory() as root:
+                    report = capabilities.inspect_capabilities(
+                        target_path="/dev/missing", rescue_root=root, host_info={}, host_tools={})
+                discover_mock.assert_not_called()
+                self.assertEqual(report["discovery"]["device_count"], 0)
+                self.assertIn(hint, report["discovery"]["gap"])
+                self.assertIn(hint, capabilities.format_brief(report, explicit=True))
+                self.assertIn("清单", report["discovery"]["target_error"])
+                self.assertIsNone(report["discovery"]["target"])
+                self.assertTrue(report["read_only"])
+                self.assertFalse(report["authorized"])
 
     def test_inspect_capabilities_with_discover_and_six_dimensions(self):
         def fake_reader(row):

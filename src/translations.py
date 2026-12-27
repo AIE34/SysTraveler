@@ -454,6 +454,10 @@ EXACT = {
     "条件不符": "Conditions differ",
     "仅供核对，不授权修复。": "For review only. No repair authorized.",
     "仅预览。确认后追加 --confirm": "Preview only. To confirm, append --confirm",
+    "无法获取设备清单，已停止目标选择。请检查 lsblk 和权限。目录副本可用 syst probes --help 查看只读探针。": (
+        "Device inventory unavailable. Target selection stopped. Check lsblk and permissions. "
+        "For directory copies see syst probes --help."
+    ),
     # CLI 帮助文本（argparse）
     "主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help": (
         "Host sensing & target discovery | see also: syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help"

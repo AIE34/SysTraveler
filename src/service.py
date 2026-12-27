@@ -67,15 +67,29 @@ def client_devices(target=None, *, live=None, unit=None, probe=None):
     from offline import assess
     if os.name == "nt":
         return None if live else []
-    with socket.socket(socket.AF_UNIX) as conn:
+
+    def local_read():
+        if live:
+            return None
+        try:
+            tree = inventory()
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+            from i18n import tr
+            raise RuntimeError(tr("无法获取设备清单，已停止目标选择。请检查 lsblk 和权限。目录副本可用 syst probes --help 查看只读探针。")) from error
+        rows = discover(tree)
+        return assess(target, rows, unit, probe=probe) if target else rows
+
+    try:
+        client = socket.socket(socket.AF_UNIX)
+    except PermissionError:
+        # 部分受限运行环境在创建套接字而非连接时拒绝。仍需完整清单与身份复核。
+        return local_read()
+    with client as conn:
         conn.settimeout(60)
         try:
             conn.connect(SOCKET)
         except (FileNotFoundError, ConnectionRefusedError, PermissionError):
-            if live:
-                return None
-            rows = discover(inventory())
-            return assess(target,rows,unit,probe=probe) if target else rows
+            return local_read()
         if live:
             conn.sendall(live)
         elif target:

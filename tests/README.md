@@ -295,3 +295,9 @@ v3.8.4 使用以下源码中的英文错误格式合成日志，替换镜像域�
 v3.8.8 分别提取 [Amazon Linux 2023](https://github.com/python-distro/distro/blob/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/amazon2023/etc/os-release) 和 [Oracle Linux 7.5](https://github.com/python-distro/distro/blob/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros/oracle7/etc/os-release) 到独立临时目录。实际运行 `capabilities --target ... --json`，两者均保留 ID 和版本，包管理器均为 absent，样本字节未变。工具、配置和排除路径使用合成样本，未运行真实发行版。离线评测扩至 21 个正例和 24 个回退场景。
 
 v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/distro/tree/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros) 的 raspbian8、kali、manjaro1512 三份 `etc/os-release` 跑目录自检，分别得到 raspbian 8、kali 2017.1 与 manjaro（无版本）。树莓派固件目录另用合成样本核对，未验证板上启动。离线检索回归有 24 个正例、3 个拒答、11 个排除及 27 个回退场景。
+
+### v3.8.25 离线检索复核
+
+运行 `python3 -B tests/offline_retrieval.py`。固定问题中首条命中 31/31，留空 3/3，平台禁入 15/15。模拟云端超时、本地超时及本地等分向量各 34/34，统计均含无可用候选的情况。
+
+另用 Debian、Oracle Linux、Alpine、Manjaro 和 SLES 的历史包管理故障，与当前存储 I/O 错误共同构造报告。给历史卡最高向量分数，给两种当前解释最低分。本地及云端两条模拟路径共 10/10 保留当前证据优先级，历史卡仍为待核实。没有访问网络或读取用户配置，结果不衡量真实模型准确率。

@@ -64,6 +64,36 @@ EXCLUSIONS = (
 )
 
 
+# 对历史日志给最高分、对本轮检查给最低分。检索分数不能替代证据。
+HISTORY = (
+    ("debian", "dpkg", "deb.dpkg"),
+    ("ol", "dnf", "rpm.repo"),
+    ("alpine", "apk_signature", "apk.index"),
+    ("manjaro", "pacman_lock", "pacman.lock"),
+    ("sles", "zypp_lock", "zypp.lock"),
+)
+
+
+def check_history(system, code, key, route, scorer):
+    cards = {c.key: c.text for c in CARDS}
+    evidence = [
+        dict(source="probe", scope="offline", codes=["io_error"], ref="current", status="risk"),
+        dict(source="log", scope="history", codes=[code], ref="old", status="risk"),
+    ]
+    scorer.reset_mock()
+    scorer.side_effect = lambda query, texts, *cfg: [1.0 if t == cards[key] else -1.0 for t in texts]
+    result = search(cards[key], route, evidence, system=system, mode="offline")
+    rows = result["options"]
+    current = {"disk.io", "disk.fs"}
+    return (result["backend"] == "bm25+fixture" and scorer.call_count == 1
+            and set(scorer.call_args.args[1]) == {cards[k] for k in current | {key}}
+            and len(rows) == 3 and {r["id"] for r in rows[:-1]} == current
+            and all(r["current"] and r["refs"] == ["current"] and r["confidence"] == "中"
+                    and r["relevance"] < rows[-1]["relevance"] for r in rows[:-1])
+            and rows[-1]["id"] == key and not rows[-1]["current"]
+            and rows[-1]["refs"] == ["old"] and rows[-1]["confidence"] == "待核实")
+
+
 def facts(rows):
     return [{k: v for k, v in row.items() if k != "relevance"} for row in rows]
 
@@ -72,8 +102,8 @@ def evaluate():
     failures = []
     positives = sum(key is not None for _, _, key in CASES)
     top1 = abstained = excluded = fallback = 0
-    local_fallback = local_ranked = 0
-    with (patch("preferences.load", return_value={"local_embed_model": "fixture"}),
+    local_fallback = local_ranked = protected = 0
+    with (patch("preferences.load", return_value={"local_embed_model": "fixture", "model": "fixture"}),
           patch("embedding.similarity_local", side_effect=TimeoutError) as local,
           patch("library.changes", return_value={}),
           patch("embedding.similarity", side_effect=TimeoutError) as cloud,
@@ -123,11 +153,20 @@ def evaluate():
             else:
                 excluded += 1
         cloud.assert_not_called()
+        for route, scorer, other in (("local", local, cloud), (True, cloud, local)):
+            other.reset_mock()
+            for system, code, key in HISTORY:
+                if check_history(system, code, key, route, scorer):
+                    protected += 1
+                else:
+                    failures.append([system, key, route, "history priority"])
+            other.assert_not_called()
         network.assert_not_called()
     return {"top1": [top1, positives], "abstained": [abstained, len(CASES) - positives],
             "excluded": [excluded, len(EXCLUSIONS)], "fallback_or_no_candidates": [fallback, len(CASES)],
             "local_fallback_or_no_candidates": [local_fallback, len(CASES)],
             "local_equal_scores_or_no_candidates": [local_ranked, len(CASES)],
+            "current_before_history": [protected, 2 * len(HISTORY)],
             "failures": failures}
 
 

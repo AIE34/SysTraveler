@@ -274,6 +274,20 @@ node local_router.mjs qwen.gguf
 
 ## 故障知识库
 
+### 预览个人脚本清单
+
+在自己的工作目录创建独立清单。模板只写入新文件，不覆盖现有文件。
+
+```sh
+syst scripts template scripts.json
+syst scripts preview scripts.json
+syst scripts preview scripts.json --json
+```
+
+将自己的 `check_boot.py` 放在清单旁，或修改模板中的 `file`。文件名只用英文字母、数字、下划线或短横线，扩展名为 `.py`、`.sh`、`.ps1`。每项填写唯一的 `user.` 开头的小写编号、用途 `purpose`、权限声明 `read` 或 `write`，保留 `enabled: false`。清单最多 128 项、128 KiB。文件名忽略大小写查重。
+
+预览仅检查清单与文件状态。缺失和空文件分别标注为 `missing`、`empty`，`present` 仅表示非空。权限由作者声明，不能据此判断脚本安全。当前不会读取脚本内容、注册或执行脚本，也不会把脚本随个人卡导入导出。
+
 ### 管理本地诊断卡
 
 可用 UTF-8 JSON 在不同机器间交换个人卡。先生成模板，编辑其中的标题、表现、反例和检查建议，再预览导入。

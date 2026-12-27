@@ -1,0 +1,72 @@
+"""临时清单与不可执行样本。"""
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import script_manifest as scripts
+
+
+class ScriptManifestTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.folder / "脚本.json"
+        self.row = scripts.EXAMPLE["scripts"][0]
+        self.script = self.folder / self.row["file"]
+
+    def write(self, *rows):
+        self.path.write_text(json.dumps(dict(schema=scripts.SCHEMA, scripts=rows)), encoding="utf-8")
+
+    def test_preview_never_loads_script(self):
+        self.write(dict(self.row, permission="write"))
+        for data, state in [(None, "missing"), (b"", "empty"), (b"raise Exception()", "present")]:
+            if data is not None:
+                self.script.write_bytes(data)
+            with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
+                report = scripts.preview(self.path)
+                opened.assert_called_once_with(self.path, "rb")
+            self.assertEqual(report["scripts"][0]["state"], state)
+            self.assertFalse(report["authorized"])
+            self.assertTrue(report["read_only"])
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(scripts.main(["preview", str(self.path)]), 0)
+        self.assertIn("请求写入", output.getvalue())
+        self.assertIn("已禁用", output.getvalue())
+
+    def test_reject_unsafe_entries_and_duplicates(self):
+        for name in ("../test.sh", "/test.sh", r"..\test.ps1", "con.py", "a:b.py", "a.py.exe"):
+            self.write(dict(self.row, file=name))
+            with self.assertRaises(ValueError):
+                scripts.preview(self.path)
+        for change in [dict(enabled=0), dict(enabled=True), dict(purpose="a\nb"),
+                       dict(command="run"), dict(id="builtin"), dict(permission="admin")]:
+            self.write(dict(self.row, **change))
+            with self.assertRaises(ValueError):
+                scripts.preview(self.path)
+        for change in [dict(file="other.sh"), dict(id="user.other", file="CHECK_BOOT.PY")]:
+            self.write(self.row, dict(self.row, **change))
+            with self.assertRaisesRegex(ValueError, "重复"):
+                scripts.preview(self.path)
+
+    def test_template_exclusive_and_bounds(self):
+        args = ["template", str(self.path)]
+        with patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(scripts.main(args), 0)
+            self.assertEqual(scripts.main(args), 1)
+        self.assertEqual(scripts.preview(self.path)["scripts"][0]["state"], "missing")
+        self.path.write_bytes(b" " * (scripts.LIMIT + 1))
+        with self.assertRaises(ValueError):
+            scripts.preview(self.path)
+
+    def test_link_rejected(self):
+        self.write(self.row)
+        try:
+            self.script.symlink_to(self.path)
+        except OSError as error:
+            self.skipTest(str(error))
+        with self.assertRaises(ValueError):
+            scripts.preview(self.path)

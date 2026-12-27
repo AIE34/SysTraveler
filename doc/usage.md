@@ -280,9 +280,22 @@ node local_router.mjs qwen.gguf
 
 可移动介质的非空标准文件按 [UEFI 2.10 §3.5.1.1](https://uefi.org/sites/default/files/resources/UEFI_Spec_2_10_Aug29.pdf#page=170) 核对。可同时放置 x86、x64、IA64、ARM、AArch64、RISC-V 和 LoongArch 文件。查看 `removable_checks` 中的 `status`，`match` 表示机器码符合文件名，`mismatch` 表示已识别的机器码不符，`unconfirmed` 表示头部无法识别。请先核对介质来源，勿直接重命名。
 
-Windows 只核对内核、加载器、微软 EFI 启动管理器和可移动介质标准启动文件的 [PE/COFF Machine 字段](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)。不读取 BCD 或注册表内容。相同 EFI 分区可能有多个架构的启动文件，需结合原机固件与启动路径核对，不能按救援机的 CPU 推断。
+`--architecture` 在 Windows 只核对内核、加载器、微软 EFI 启动管理器和可移动介质标准启动文件的 [PE/COFF Machine 字段](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)。不读取 BCD 或注册表内容。相同 EFI 分区可能有多个架构的启动文件，需结合原机固件与启动路径核对，不能按救援机的 CPU 推断。
 
 macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)或[通用二进制切片表](https://github.com/apple-oss-distributions/cctools/blob/main/include/mach-o/fat.h)。例如 `aarch64+x86_64` 表示文件声明包含两类架构，不能据此确定原机型号。最多核对 32 个切片的范围与对齐，不读取切片正文。
+
+### Windows BCD 文件头
+
+`syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --json` 只在明确要求时读取 EFI 副本中 `EFI/Microsoft/Boot/BCD` 的前 512 字节，检查 REGF 标识、头部校验、写入序号、根偏移和声明的数据长度。不会输出内嵌文件名。先独立确认系统卷和 EFI 分区的归属。
+
+| bcd_header | 如何处理 |
+| --- | --- |
+| consistent_header | 已查字段一致，启动项内容及其指向仍需单独核实 |
+| sequence_mismatch | 可能有未完成写入，保留 BCD 和同目录事务日志，勿单独替换 |
+| truncated、checksum_mismatch、unexpected_signature、unexpected_layout | 对照原始采集大小、路径和独立备份，核实副本是否完整 |
+| unconfirmed | 检查访问权限、文件类型和格式版本 |
+
+仅返回首个异常。该检查不确认文件一定是 BCD，不证明损坏原因，也不回放日志或更改卷。
 
 ### Windows 和 macOS 启动文件排查
 
@@ -296,7 +309,7 @@ syst search --system macos BootKernelExtensions.kc
 syst search --system macos --plan mac.volume
 ```
 
-这些卡片没有执行入口。Windows 目录探测不解析 BCD，macOS 目录探测不检查 APFS 卷组完整性。需要原生恢复时先保存独立备份、核对权限并制定回滚方案，参阅 [Microsoft 启动修复](https://support.microsoft.com/en-gb/windows/experience/startup-boot/startup-repair) 和 [Apple 按机型进入 macOS 恢复](https://support.apple.com/en-us/102518)。
+这些卡片没有执行入口。Windows 目录探测不解析 BCD 启动项，macOS 目录探测不检查 APFS 卷组完整性。需要原生恢复时先保存独立备份、核对权限并制定回滚方案，参阅 [Microsoft 启动修复](https://support.microsoft.com/en-gb/windows/experience/startup-boot/startup-repair) 和 [Apple 按机型进入 macOS 恢复](https://support.apple.com/en-us/102518)。
 
 ### 预览个人脚本清单
 

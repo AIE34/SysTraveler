@@ -98,7 +98,47 @@ def macho_architecture(data, size):
     return "+".join(sorted(names))
 
 
-def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=None):
+def bcd_header(data, size):
+    """核对 REGF 基块的公开结构字段。只返回状态，不披露内嵌文件名。"""
+    if data is None or size is None:
+        return "unconfirmed"
+    if size < 4096:
+        return "truncated"
+    if len(data) != 512:
+        return "unconfirmed"
+    if data[:4] != b"regf":
+        return "unexpected_signature"
+    words = struct.unpack("<128I", data)
+    checksum = 0
+    for value in words[:-1]:
+        checksum ^= value
+    checksum = {0: 1, 0xffffffff: 0xfffffffe}.get(checksum, checksum)
+    if checksum != words[-1]:
+        return "checksum_mismatch"
+    if words[1] != words[2]:
+        return "sequence_mismatch"
+    if words[5] != 1 or words[7] != 0 or words[8] != 1:
+        return "unconfirmed"
+    root_offset, bins_size = words[9:11]
+    if not bins_size or bins_size % 4096 or root_offset < 32 or root_offset >= bins_size or root_offset % 8:
+        return "unexpected_layout"
+    if 4096 + bins_size > size:
+        return "truncated"
+    return "consistent_header"
+
+
+BCD_LABELS = {
+    "unconfirmed": "未确认，请核对权限、文件类型与版本",
+    "truncated": "文件短于基块或声明的数据范围",
+    "unexpected_signature": "文件开头不是 REGF 标识",
+    "checksum_mismatch": "头部校验不符",
+    "sequence_mismatch": "写入序号不一致，请保留同目录事务日志",
+    "unexpected_layout": "根单元偏移或数据区长度异常",
+    "consistent_header": "已检查的头部字段一致，未验证启动项",
+}
+
+
+def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=None, header=None):
     access = make_dir_accessor(root)
     listing = lru_cache(maxsize=32)(access["list_dir"])
 
@@ -123,6 +163,10 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
     for key, paths in spec.items():
         found = [locate(p) for p in paths]
         sizes = [value for _, value in found]
+        if header is not None and key == "bcd" and spec is EFI:
+            path, size = found[0]
+            data = access["read_prefix"](path, 512) if size is not None else None
+            header["bcd_header"] = bcd_header(data, size)
         if architectures is not None:
             for path, value in found:
                 # 固定白名单，不读取注册表、BCD、配置或用户指定的任意文件。
@@ -145,7 +189,7 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
     return result
 
 
-def inspect_root(root, efi=None, *, architecture=False):
+def inspect_root(root, efi=None, *, architecture=False, bcd=False):
     details = {"system": {}, "efi": {}} if architecture else {}
     win = inspect_files(root, WINDOWS, ignore_case=True, architectures=details.get("system"))
     mac = inspect_files(root, MACOS, architectures=details.get("system"))
@@ -165,7 +209,8 @@ def inspect_root(root, efi=None, *, architecture=False):
     report = dict(schema="syst.boot_files/1", read_only=True, authorized=False,
                   system=system, candidates=candidates, windows_efi=None)
     if efi is not None:
-        report["windows_efi"] = inspect_files(efi, EFI, ignore_case=True, architectures=details.get("efi"))
+        report["windows_efi"] = inspect_files(
+            efi, EFI, ignore_case=True, architectures=details.get("efi"), header=report if bcd else None)
         if architecture:
             report["removable_checks"] = []
             inspect_files(efi, REMOVABLE, ignore_case=True, architectures=details["efi"],
@@ -176,17 +221,20 @@ def inspect_root(root, efi=None, *, architecture=False):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="syst boot-files", description="只读检查 Windows / macOS 目录中的系统文件标识")
+    parser = argparse.ArgumentParser(prog="syst boot-files", allow_abbrev=False, description="只读检查 Windows / macOS 目录中的系统文件标识")
     parser.add_argument("root", type=Path, help="已挂载的系统根目录或副本")
     parser.add_argument("--efi", type=Path, help="单独提供 Windows EFI 分区根目录")
+    parser.add_argument("--bcd-header", action="store_true", help="仅核对 EFI 分区 BCD 前 512 字节及文件大小")
     parser.add_argument("--architecture", action="store_true", help="只读核对 Windows、EFI 与 macOS 文件头架构")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.bcd_header and args.efi is None:
+        parser.error("--bcd-header 需要 --efi")
     for path in (args.root, args.efi):
         if path is not None and (not path.is_dir() or path.is_symlink()
                                  or getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
             parser.error("需要可访问的真实目录，请勿使用链接或重解析点")
-    report = inspect_root(args.root, args.efi, architecture=args.architecture)
+    report = inspect_root(args.root, args.efi, architecture=args.architecture, bcd=args.bcd_header)
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
@@ -203,6 +251,8 @@ def main(argv):
             if key in DETAILS and all(part in rows for part in DETAILS[key]):
                 continue
             print("  ", key, labels[state])
+    if args.bcd_header:
+        print("BCD 文件头 ", BCD_LABELS[report["bcd_header"]])
     if args.architecture:
         print("文件头架构  未验证签名或可启动性")
         for source, files in report["architectures"].items():

@@ -200,3 +200,51 @@ class BootInventory(unittest.TestCase):
         report = boot.inspect_root(self.root)
         self.assertEqual(report["system"], "unknown")
         self.assertEqual(report["candidates"]["windows"]["kernel"], "empty")
+
+
+class BcdHeaderTests(unittest.TestCase):
+    @staticmethod
+    def header(**changes):
+        data = bytearray(512)
+        data[:4] = b"regf"
+        data[48:56] = b"PRIVATE!"
+        fields = dict(first=1, second=1, major=1, minor=5, kind=0, fmt=1, root=32, bins=4096)
+        fields.update(changes)
+        struct.pack_into("<II", data, 4, fields["first"], fields["second"])
+        struct.pack_into("<6I", data, 20, *list(fields.values())[2:])
+        for i in range(508):
+            data[508 + i % 4] ^= data[i]
+        return bytes(data)
+
+    def test_header_signals_do_not_verify_records(self):
+        valid = self.header()
+        for data, size, state in (
+            (valid, 8192, "consistent_header"), (None, 8192, "unconfirmed"),
+            (valid, 8191, "truncated"), (b"", 0, "truncated"),
+            (valid[:128], 8192, "unconfirmed"), (bytes(512), 8192, "unexpected_signature"),
+            (valid[:508] + bytes(4), 8192, "checksum_mismatch"),
+            (self.header(second=2), 8192, "sequence_mismatch"),
+            (self.header(root=4096), 8192, "unexpected_layout"),
+            (self.header(bins=1), 8192, "unexpected_layout"),
+            (self.header(kind=1), 8192, "unconfirmed"),
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(boot.bcd_header(data, size), state)
+
+    def test_opt_in_only_and_no_embedded_data_in_output(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        file = root / "efi/microsoft/boot/bcd"
+        file.parent.mkdir(parents=True)
+        original = self.header(second=2).ljust(8192, b"X")
+        file.write_bytes(original)
+        with patch.object(boot, "bcd_header", wraps=boot.bcd_header) as parse:
+            self.assertNotIn("bcd_header", boot.inspect_root(root, root, architecture=True))
+            parse.assert_not_called()
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                boot.main([str(root), "--efi", str(root), "--bcd-header", "--json"])
+            parse.assert_called_once_with(original[:512], 8192)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["bcd_header"], "sequence_mismatch")
+            self.assertNotIn("PRIVATE", output.getvalue())
+            self.assertFalse(report["authorized"])
+            self.assertEqual(file.read_bytes(), original)

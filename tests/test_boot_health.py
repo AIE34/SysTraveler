@@ -356,6 +356,31 @@ class BootHealthTests(unittest.TestCase):
         self.assertFalse(report["pairing"]["missing_grub_targets"])
         self.assertEqual(len(report["grub"]["entries"]), 1)
 
+    def test_incomplete_listing_never_proves_missing_grub_or_bls_files(self):
+        files = {"boot/grub/grub.cfg": "linux /vmlinuz-1\ninitrd /initrd.img-1\n",
+                 "boot/loader/entries/a.conf": "linux /vmlinuz-1\ninitrd /initrd.img-1\n",
+                 "boot/vmlinuz-1": "kernel", "boot/initrd.img-1": "image"}
+        def check(acc):
+            report = bh.diagnose_boot_health(acc, {"id": "ubuntu"})
+            self.assertEqual(report["status"], "unknown")
+            for key in ("missing_grub_targets", "missing_initramfs", "missing_modules"):
+                self.assertFalse(report["pairing"][key])
+            self.assertNotIn("boot.regenerate_grub", {s["id"] for s in report["suggestions"]})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body in files.items():
+                path = Path(tmp) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body)
+            self.assertEqual(len(pm.make_dir_accessor(tmp, max_entries=4)["list_dir"]("boot")), 4)
+            check(pm.make_dir_accessor(tmp, max_entries=3))
+        check(pm.make_memory_accessor({f"boot/extra{i}" for i in range(pm.MAX_LIST_ENTRIES)}, files=files))
+        acc = pm.make_memory_accessor(set(), files=files)
+        original = acc["list_dir"]
+        acc["list_dir"] = lambda name: (iter(str(i) for i in range(bh.MAX_DIR_ENTRIES + 1))
+                                          if name == "boot" else original(name))
+        check(acc)
+
     def test_missing_evidence_reports_unknown_not_clear(self):
         # 1. 无访问器
         none_res = bh.diagnose_boot_health(None, {"id": "ubuntu"})

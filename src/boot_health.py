@@ -6,6 +6,7 @@
 3. 严禁执行目标系统中的任何程序，也不自动执行任何宿主机修复命令。
 4. 仅产出适配发行版的修复前置条件与需人工审批建议，绝不混淆目标与救援机证据。
 """
+from itertools import islice
 import re
 
 from boot_args import boot_args as _boot_args, root_reference as _root_reference
@@ -103,11 +104,12 @@ def _safe_list_dir(accessor, relative):
         return None
     try:
         items = lister(relative)
+        if items is None:
+            return None
+        names = list(islice(items, MAX_DIR_ENTRIES + 1))
     except OSError:
         return None
-    if items is None:
-        return None
-    return sorted(items)[:MAX_DIR_ENTRIES]
+    return sorted(names) if len(names) <= MAX_DIR_ENTRIES else None
 
 
 def _safe_read_text(accessor, relative, max_bytes=MAX_CONFIG_BYTES):
@@ -234,6 +236,8 @@ def _scan_module_dirs(accessor):
     found_any_root = False
     for rel in ("usr/lib/modules", "lib/modules"):
         entries = _safe_list_dir(accessor, rel)
+        if entries is None and accessor.get("is_dir") and accessor["is_dir"](rel):
+            return None
         if entries is not None:
             found_any_root = True
             modules.update(entries)
@@ -272,6 +276,16 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
                 unresolved.append({"line": line_no, "reason": f"非常规或动态引用：{arg[:80]}"})
                 continue
             fname = m.group(1)
+            if is_kernel:
+                root = _root_reference(parts[2:], expected_root)
+                if root == {}:
+                    unresolved.append({"line": line_no, "reason": "root 引用未核实或重复"})
+                elif root and not root["match"]:
+                    root_mismatches.append({"line": line_no, "reference": root["reference"],
+                                            "expected": root["expected"]})
+            if boot_file_map is None:
+                unresolved.append({"line": line_no, "reason": "未能完整列举 boot/，无法核实引用"})
+                continue
             fsize = boot_file_map.get(fname)
             present = fname in boot_file_map
             ref = {
@@ -285,15 +299,8 @@ def _parse_grub_cfg(text, boot_file_map, root_info=None):
                 missing_targets.append({"line": line_no, "kind": ref["kind"], "name": fname})
             elif fsize == 0:
                 empty_targets.append({"line": line_no, "kind": ref["kind"], "name": fname})
-            if is_kernel:
-                root = _root_reference(parts[2:], expected_root)
-                if root == {}:
-                    unresolved.append({"line": line_no, "reason": "root 引用未核实或重复"})
-                elif root:
-                    ref["root_match"] = root["match"]
-                    if not root["match"]:
-                        root_mismatches.append({"line": line_no, "reference": root["reference"],
-                                                "expected": root["expected"]})
+            if is_kernel and root:
+                ref["root_match"] = root["match"]
             refs.append(ref)
         if len(refs) + len(unresolved) >= MAX_GRUB_ENTRIES:
             unresolved.append({"line": line_no, "reason": f"解析达到上限（{MAX_GRUB_ENTRIES} 条）"})
@@ -354,7 +361,9 @@ def _scan_bls_entries(accessor, boot_file_map, root_info=None):
                     continue
                 fname = match.group(1)
                 ref = {"file": rel, "kind": kind, "name": fname}
-                if fname not in boot_file_map:
+                if boot_file_map is None:
+                    uncertain = True
+                elif fname not in boot_file_map:
                     result["missing_targets"].append(ref)
                 elif boot_file_map[fname] == 0:
                     result["empty_targets"].append(ref)
@@ -572,11 +581,12 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         gaps.append("请确认原板固件与实际启动分区，固定文件名不能证明已选用的内核或 GRUB")
 
     boot_entries = _safe_list_dir(accessor, "boot")
-    boot_file_map = {}
     if boot_entries is None:
-        gaps.append("未找到或无法安全列举目标 boot/ 目录（可能为独立 /boot 分区、符号链接或缺失）")
+        boot_file_map = None
+        gaps.append("未找到或无法安全列举目标 boot/ 目录（可能超出条目上限、为独立 /boot 分区、符号链接或缺失）")
         kernels, initramfs = [], []
     else:
+        boot_file_map = {}
         for name in boot_entries:
             boot_file_map[name] = _safe_file_size(accessor, f"boot/{name}")
         kernels, initramfs = _classify_boot_files(accessor, boot_entries, distro_id)
@@ -589,7 +599,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
 
     module_dirs = _scan_module_dirs(accessor)
     if module_dirs is None:
-        gaps.append("目标根目录未见 lib/modules 或 usr/lib/modules，无法核对内核模块目录")
+        gaps.append("无法完整列举目标模块目录，请核对 lib/modules 或 usr/lib/modules")
 
     # 配对内核与 initramfs
     paired_kernels = []

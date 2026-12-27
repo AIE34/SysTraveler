@@ -645,13 +645,13 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
                 return None
             items = []
             with os.scandir(target) as it:
-                for entry in it:
-                    if len(items) >= max_entries:
-                        break
+                for index, entry in enumerate(it):
+                    if index >= max_entries:
+                        return None
                     try:
                         emeta = os.lstat(entry.path)
                     except OSError:
-                        continue
+                        return None
                     if _is_unsafe_meta(emeta, base_dev):
                         continue
                     if stat.S_ISREG(emeta.st_mode) or stat.S_ISDIR(emeta.st_mode):
@@ -774,7 +774,9 @@ def make_memory_accessor(entries, files=None, *, sizes=None, source="memory"):
             if not rest:
                 continue
             children.add(rest.split("/", 1)[0])
-        return sorted(children)[:MAX_LIST_ENTRIES]
+            if len(children) > MAX_LIST_ENTRIES:
+                return None
+        return sorted(children)
 
     def file_size(relative):
         clean = relative.strip("/")

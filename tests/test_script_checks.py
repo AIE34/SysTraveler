@@ -1,0 +1,93 @@
+"""经实际 CLI 生成报告，验证声明式检查的输入与登记边界。"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))
+from script_checks import conditions
+
+
+class RuleTests(unittest.TestCase):
+    def test_rejects_commands_unknown_fields_and_ambiguous_json(self):
+        for bad in ('{}', '{"../kernel":"present"}', '{"cmd":"echo"}',
+                    '{"kernel":true}', '{"kernel":"empty","kernel":"present"}',
+                    '{"kernel_file":"empty"}', '{"kernel":"*"}'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                conditions(('{"schema":"syst.check/1","system":"windows","all":' + bad + '}').encode())
+
+
+@unittest.skipUnless(os.name == "posix" and hasattr(os, "O_NOFOLLOW"), "POSIX ownership")
+class CheckCLI(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.report = self.root / "report.json"
+        self.rule = self.root / "sample.syst"
+        self.args = ["scripts", "check", "manifest.json", "--id", "user.boot", "--report", "report.json"]
+
+    def cli(self, *args, ok=True):
+        result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(SRC), *args, "--json"],
+                                cwd=self.root, env=dict(os.environ, XDG_CONFIG_HOME=str(self.root)),
+                                timeout=15, capture_output=True)
+        self.assertEqual(result.returncode, 0 if ok else 1, result.stderr.decode())
+        if ok:
+            return json.loads(result.stdout)
+        self.assertNotIn(b"Traceback", result.stderr)
+
+    def prepare(self, system, filename="sample.syst"):
+        paths = (["Windows/System32/ntoskrnl.exe", "Windows/System32/config/SYSTEM"]
+                 if system == "windows" else ["System/Library/CoreServices/SystemVersion.plist", "sbin/launchd"])
+        for name in paths:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        report = self.cli("boot-files", ".")
+        self.assertEqual(report["system"], system)
+        self.report.write_text(json.dumps(report))
+        self.rule = self.root / filename
+        self.rule.write_text(json.dumps(dict(schema="syst.check/1", system=system, all={"kernel": "present"})))
+        entry = dict(id="user.boot", file=filename, purpose="check", permission="read", enabled=False)
+        (self.root / "manifest.json").write_text(json.dumps(dict(schema="syst.scripts/1", scripts=[entry])))
+        self.cli(*self.args, ok=False)
+        register = ["scripts", "register", "manifest.json"]
+        token = self.cli(*register)["digest"]
+        self.cli(*register, "--confirm", token)
+        self.cli(*self.args, "--confirm", token, ok=False)
+
+    def test_windows_confirmation_binds_both_files(self):
+        self.prepare("windows")
+        before = self.report.read_bytes()
+        preview = self.cli(*self.args)
+        self.assertFalse(preview["evaluated"])
+        self.assertNotIn("matched", preview)
+        args = self.args + ["--confirm", preview["confirmation"]]
+        result = self.cli(*args)
+        self.assertTrue(result["matched"])
+        self.assertFalse(result["authorized"])
+        self.assertEqual(self.report.read_bytes(), before)
+        self.report.write_bytes(before + b" ")
+        self.cli(*args, ok=False)
+        self.report.write_bytes(before)
+        self.rule.write_bytes(self.rule.read_bytes() + b" ")
+        self.cli(*args, ok=False)
+
+    def test_mac_unconfirmed_is_not_present(self):
+        self.prepare("macos")
+        result = self.cli(*self.args, "--confirm", self.cli(*self.args)["confirmation"])
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["actual"], {"kernel": "unconfirmed"})
+        doc = json.loads(self.report.read_bytes())
+        for change in (dict(authorized=True), dict(system="ambiguous"), dict(candidates={})):
+            self.report.write_text(json.dumps(dict(doc, **change)))
+            self.cli(*self.args, ok=False)
+        self.report.unlink()
+        self.report.symlink_to(self.rule)
+        self.cli(*self.args, ok=False)
+
+    def test_native_extension_even_with_rule_bytes_is_refused(self):
+        self.prepare("windows", "native.py")
+        self.cli(*self.args, ok=False)

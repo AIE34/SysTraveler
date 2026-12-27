@@ -1,4 +1,4 @@
-"""个人脚本清单只做静态预览，不读取脚本内容、不注册、不执行。"""
+"""个人脚本清单、登记和报告规则入口，不加载原生脚本。"""
 import argparse
 import json
 from pathlib import Path
@@ -43,7 +43,7 @@ def parse(raw, path):
                 or len(row["purpose"]) > 120):
             raise ValueError(f"第 {i} 项格式无效，请对照模板，enabled 只能为 false")
         name = row["file"]
-        if (name.lower() == path.name.lower() or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.(?i:py|sh|ps1)", name)
+        if (name.lower() == path.name.lower() or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.(?i:py|sh|ps1|syst)", name)
                 or re.fullmatch(r"(?i:con|prn|aux|nul|com[0-9]|lpt[0-9])", name.split(".")[0])):
             raise ValueError(f"第 {i} 项仅允许同目录普通脚本文件名")
         if row["id"] in seen or name.lower() in files:
@@ -73,19 +73,40 @@ def preview(path):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("生成、预览或登记禁用清单，不执行脚本"))
-    parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister"))
+    parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("管理禁用清单，check 只比较报告字段"))
+    parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister", "check"))
     parser.add_argument("file", type=Path, nargs="?")
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出预览"))
     parser.add_argument("--confirm", help=tr("登记前核对并提供清单摘要"))
+    parser.add_argument("--id", help=tr("check 使用的规则编号"))
+    parser.add_argument("--report", type=Path, help=tr("boot-files 导出的 JSON 文件"))
     args = parser.parse_args(argv)
+    if args.action == "check":
+        if not args.file or not args.id or not args.report:
+            parser.error("check 需要清单文件、--id 和 --report")
+    elif args.id is not None or args.report is not None:
+        parser.error("--id 和 --report 仅用于 check")
     if args.action in ("template", "preview", "register") and args.file is None:
         parser.error("需要指定清单文件")
     if args.action == "unregister" and args.file is not None:
         parser.error("撤销登记不接受文件路径")
-    if args.confirm is not None and args.action not in ("register", "unregister"):
-        parser.error("--confirm 仅用于 register 或 unregister")
+    if args.confirm is not None and args.action not in ("register", "unregister", "check"):
+        parser.error("--confirm 仅用于 register、unregister 或 check")
     try:
+        if args.action == "check":
+            from script_checks import check
+            result = check(args.file, args.id, args.report, args.confirm)
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(result["id"], result["system"], "报告 SHA-256", result["report_sha256"])
+                for name, state in result["expected"].items():
+                    print(name, "预期", state, "实际", result.get("actual", {}).get(name, "未比较"))
+                if result["evaluated"]:
+                    print("条件吻合" if result["matched"] else "条件不符", "仅供核对，不授权修复。")
+                else:
+                    print("仅预览。确认后追加 --confirm", result["confirmation"])
+            return 0
         if args.action == "template":
             if args.json:
                 parser.error("--json 仅用于 preview")

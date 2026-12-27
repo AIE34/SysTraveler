@@ -308,9 +308,9 @@ syst scripts preview scripts.json
 syst scripts preview scripts.json --json
 ```
 
-将自己的 `check_boot.py` 放在清单旁，或修改模板中的 `file`。文件名只用英文字母、数字、下划线或短横线，扩展名为 `.py`、`.sh`、`.ps1`。每项填写唯一的 `user.` 开头的小写编号、用途 `purpose`、权限声明 `read` 或 `write`，保留 `enabled: false`。清单最多 128 项、128 KiB。文件名忽略大小写查重。
+将自己的 `check_boot.py` 放在清单旁，或修改模板中的 `file`。文件名只用英文字母、数字、下划线或短横线，扩展名为 `.py`、`.sh`、`.ps1` 或声明式规则 `.syst`。每项填写唯一的 `user.` 开头的小写编号、用途 `purpose`、权限声明 `read` 或 `write`，保留 `enabled: false`。清单最多 128 项、128 KiB。文件名忽略大小写查重。
 
-预览仅检查清单与文件状态。缺失和空文件分别标注为 `missing`、`empty`，`present` 仅表示非空。权限由作者声明，不能据此判断脚本安全。当前不会读取脚本内容、注册或执行脚本，也不会把脚本随个人卡导入导出。
+预览仅检查清单与文件状态。缺失和空文件分别标注为 `missing`、`empty`，`present` 仅表示非空。权限由作者声明，不能据此判断脚本安全。预览不会读取脚本内容、注册或执行脚本，也不会把脚本随个人卡导入导出。
 
 ### 登记禁用的脚本清单
 
@@ -515,3 +515,28 @@ syst repair --case demo --verify
 ### 向量重排失败时
 
 结果显示 `bm25-fallback` 时，整批结果只采用离线全文检索。向量接口必须为每条输入返回唯一的从零开始的整数索引，响应上限为 2,000,000 字节。缺项、非法分数或读取模型信息失败时都不保留部分向量排名。可用 `syst search --system windows BCD` 对照离线结果。
+
+### 自定义报告规则
+
+在满足上述登记条件的 POSIX 私有目录中，可对已有 Windows 或 macOS 报告做一次只读比较。先用 `syst scripts template scripts.json` 创建清单，将模板中 `user.boot` 的文件名改为 `boot.syst`，保留只读、禁用设置。在同目录创建以下 UTF-8 文件 `boot.syst`，核对 Windows 内核非空且 EFI 加载器为空的组合。
+
+```json
+{"schema":"syst.check/1","system":"windows","all":{"kernel":"present","winload_efi":"empty"}}
+```
+
+```sh
+syst boot-files /mnt/windows-copy --json > report.json
+syst scripts register scripts.json
+# 核对清单后，按提示使用登记摘要再次执行 register
+syst scripts check scripts.json --id user.boot --report report.json
+# 复核报告摘要与条件，再在上一条命令末尾追加 --confirm 和显示的 check- 确认码
+```
+
+报告须由当前用户持有且不超过 128 KiB。规则最多 8 KiB，`all` 中至少写一个条件，所有条件都相等才返回 `matched: true`。状态仅限 `present`、`empty`、`unconfirmed`。未确认不等于文件缺失。两个平台均可选 `kernel`，其他字段如下。
+
+| system | 可用的其他字段 |
+| --- | --- |
+| windows | loader、system_hive、winload_efi、winload_exe |
+| macos | version_plist、launchd、kernel_file、kernel_collection |
+
+`--json` 预览输出 `confirmation`。确认码绑定登记摘要、规则编号和报告原始字节，相同输入可复用，不会自动执行。比较成功与否由 `matched` 表示，退出码 0 表示命令正常完成。报告可能过期或被编辑，结果只供参考。规则不能指定命令、路径或网络地址。程序不执行 Python、Shell 或 PowerShell 文件，也不更改目标或授予修复权限。

@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from card_io import unique
+from platform_matrix import MATRIX, normalize_distro_id
 from script_registry import digest, inspect_registry, read_file, trusted
 
 FIELDS = {
@@ -10,6 +11,10 @@ FIELDS = {
     "macos": ("version_plist", "kernel", "launchd", "kernel_file", "kernel_collection"),
 }
 STATES = ("present", "empty", "unconfirmed")
+COMPONENTS = ("package_manager", "network", "grub", "initramfs")
+LINUX_FIELDS = {key: ("detected", "partial", "absent", "unknown") for key in COMPONENTS}
+LINUX_FIELDS["boot_health"] = ("clear", "risk", "clue", "unknown")
+LINUX_FIELDS["distro"] = tuple(MATRIX)
 
 
 def decode(raw):
@@ -23,16 +28,50 @@ def conditions(raw):
     rule = decode(raw)
     system = rule.get("system")
     expected = rule.get("all")
+    if not isinstance(system, str):
+        raise ValueError("规则必须指定系统")
+    allowed = LINUX_FIELDS if system == "linux" else {key: STATES for key in FIELDS.get(system, ())}
     if (set(rule) != {"schema", "system", "all"} or rule["schema"] != "syst.check/1"
-            or not isinstance(system, str) or system not in FIELDS
             or not isinstance(expected, dict) or not expected
-            or any(k not in FIELDS[system] or v not in STATES for k, v in expected.items())):
-        raise ValueError("需要 syst.check/1 规则和已知的启动文件状态")
+            or any(k not in allowed or v not in allowed[k] for k, v in expected.items())):
+        raise ValueError("需要 syst.check/1 规则和允许的报告状态")
     return system, expected
+
+
+def linux_states(report):
+    """只投影离线目录的状态和矩阵 ID。报告内的路径仅用于一致性核对。"""
+    try:
+        target = report["discovery"]["target"]
+        scope = report["evidence_separation"]
+        platform = report["platform"]
+        boot = report["boot_health"]
+        distro = platform["distro_id"]
+        path = target["path"]
+        if (report["schema"] != "syst.capabilities/1" or report["read_only"] is not True
+                or report["authorized"] is not False or report["executed_target_programs"] is not False
+                or report["discovery"]["target_error"] is not None or target["type"] != "root"
+                or target["protected"] is not False or report["boot_files"] is not None
+                or scope["mixed"] is not False or scope["target_scope"] != "offline_target"
+                or not isinstance(path, str) or not path or path != scope["target_source"]
+                or path == scope["rescue_source"] or normalize_distro_id(target["os"]) != distro
+                or boot["auto_execute"] is not False
+                or any(part["source"] != path or part["evidence_scope"] != "offline_target"
+                       or part["distro_id"] != distro or part["executed_target_programs"] is not False
+                       for part in (platform, boot))):
+            raise ValueError("需要独立且身份一致的 Linux 离线目录报告")
+        result = {k: platform["components"][k]["status"] for k in COMPONENTS}
+        result.update(distro=distro, boot_health=boot["status"])
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Linux 目录报告不完整") from exc
+    if any(v not in LINUX_FIELDS[k] for k, v in result.items()):
+        raise ValueError("发行版或组件状态不在允许范围内")
+    return result
 
 
 def observations(raw, system):
     report = decode(raw)
+    if system == "linux":
+        return linux_states(report)
     groups = report.get("candidates")
     if (report.get("schema") != "syst.boot_files/1" or report.get("read_only") is not True
             or report.get("authorized") is not False or report.get("system") != system

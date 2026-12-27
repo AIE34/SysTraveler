@@ -551,7 +551,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 # 复核报告摘要与条件，再在上一条命令末尾追加 --confirm 和显示的 check- 确认码
 ```
 
-报告须由当前用户持有且不超过 128 KiB。规则最多 8 KiB，`all` 中至少写一个条件，所有条件都相等才返回 `matched: true`。状态仅限 `present`、`empty`、`unconfirmed`。未确认不等于文件缺失。两个平台均可选 `kernel`，其他字段如下。
+报告须由当前用户持有且不超过 128 KiB。规则最多 8 KiB，`all` 中至少写一个条件，所有条件都相等才返回 `matched: true`。Windows 和 macOS 的文件状态仅限 `present`、`empty`、`unconfirmed`。未确认不等于文件缺失。两个平台均可选 `kernel`，其他字段如下。
 
 | system | 可用的其他字段 |
 | --- | --- |
@@ -617,3 +617,20 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 对于 `raspbian`，`boot_health.raspberry_pi_files` 分列 `boot` 与 `boot/firmware` 中发现的配置文件和内核镜像。只检查固定文件名及大小，不读取启动参数。请核对板型和[固件实际选择规则](https://www.raspberrypi.com/documentation/computers/config_txt.html#kernel)，不同目录的文件不能拼成一套启动证据。独立启动分区未挂载或跨设备时可能看不到文件。仅有 Debian 标识时不会按文件名猜测设备是树莓派。
 
 目录自检读取配置文本时最多读取 128 KiB。若文件是多重硬链接、特殊文件，或读取前后发现文件被替换、大小或修改时间发生变化，会放弃这份内容。支持 `dir_fd` 与 `O_NOFOLLOW` 的平台会逐层打开目录。请使用稳定的只读副本，避免在采集期间同步或更新文件。
+
+
+### Linux 目录报告规则
+
+在满足登记条件的 POSIX 私有目录中，用 `syst capabilities --target /mnt/linux-copy --json > report.json` 导出离线副本报告。按[自定义报告规则](#自定义报告规则)的步骤登记并预览，示例规则如下。
+
+```json
+{"schema":"syst.check/1","system":"linux","all":{"distro":"alpine","package_manager":"partial","boot_health":"unknown"}}
+```
+
+| 字段 | 可比较的值 |
+| --- | --- |
+| distro | 矩阵中的发行版 ID，例如 alpine、debian、ol |
+| package_manager、network、grub、initramfs | detected、partial、absent、unknown |
+| boot_health | clear、risk、clue、unknown |
+
+只接受目标目录、发行版与证据来源一致的只读自检报告。报告中的路径仅用于字符串核对，程序不会按报告路径打开文件。拒绝仅含救援机证据、混合来源、受保护目标和已授权的报告。结果不含主机信息或目标路径。报告可能被编辑，匹配不能授权修复。

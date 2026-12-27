@@ -79,7 +79,7 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果"))
     parser.add_argument("--confirm", help=tr("提供对应操作预览中的确认码"))
     parser.add_argument("--id", help=tr("check 使用的规则编号"))
-    parser.add_argument("--report", type=Path, help=tr("boot-files 导出的 JSON 文件"))
+    parser.add_argument("--report", type=Path, help=tr("boot-files 或 capabilities 导出的 JSON 文件"))
     args = parser.parse_args(argv)
     if args.action == "check":
         if not args.file or not args.id or not args.report:

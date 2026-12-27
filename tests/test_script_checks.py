@@ -9,10 +9,16 @@ import unittest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC))
-from script_checks import conditions
+from script_checks import conditions, observations
 
 
 class RuleTests(unittest.TestCase):
+    def test_linux_fields_are_enumerated(self):
+        for expected in ({"host": "detected"}, {"distro": "unknown"}, {"grub": True},
+                         {"boot_health": "present"}, {"kernel": "present"}, {"network": "risk"}):
+            with self.assertRaises(ValueError):
+                conditions(json.dumps(dict(schema="syst.check/1", system="linux", all=expected)).encode())
+
     def test_rejects_commands_unknown_fields_and_ambiguous_json(self):
         for bad in ('{}', '{"../kernel":"present"}', '{"cmd":"echo"}',
                     '{"kernel":true}', '{"kernel":"empty","kernel":"present"}',
@@ -50,6 +56,9 @@ class CheckCLI(unittest.TestCase):
         self.report.write_text(json.dumps(report))
         self.rule = self.root / filename
         self.rule.write_text(json.dumps(dict(schema="syst.check/1", system=system, all={"kernel": "present"})))
+        self.register(filename)
+
+    def register(self, filename):
         entry = dict(id="user.boot", file=filename, purpose="check", permission="read", enabled=False)
         (self.root / "manifest.json").write_text(json.dumps(dict(schema="syst.scripts/1", scripts=[entry])))
         self.cli(*self.args, ok=False)
@@ -57,6 +66,35 @@ class CheckCLI(unittest.TestCase):
         token = self.cli(*register)["digest"]
         self.cli(*register, "--confirm", token)
         self.cli(*self.args, "--confirm", token, ok=False)
+
+    def test_linux_cli_requires_consistent_target_evidence(self):
+        target = self.root / "private-target"
+        (target / "etc").mkdir(parents=True)
+        (target / "etc/os-release").write_text("ID=alpine\nNAME=Alpine\n")
+        (target / "sbin").mkdir()
+        (target / "sbin/apk").write_bytes(b"fixture")
+        report = self.cli("capabilities", "--target", str(target))
+        self.report.write_text(json.dumps(report))
+        expected = {"package_manager": "partial", "distro": "alpine", "boot_health": "unknown"}
+        self.rule.write_text(json.dumps(dict(schema="syst.check/1", system="linux", all=expected)))
+        self.register(self.rule.name)
+        result = self.cli(*self.args, "--confirm", self.cli(*self.args)["confirmation"])
+        self.assertTrue(result["matched"])
+        self.assertFalse(result["authorized"])
+        self.assertEqual(result["actual"], expected)
+        self.assertNotIn("private-target", json.dumps(result))
+        for section, field, value in (
+            ("platform", "evidence_scope", "rescue_host"), ("boot_health", "distro_id", "ubuntu"),
+            ("boot_health", "source", "/different"), ("boot_health", "auto_execute", True),
+            ("evidence_separation", "mixed", True), ("discovery", "target", None),
+            ("platform", "components", []), ("platform", "executed_target_programs", True),
+        ):
+            changed = dict(report)
+            changed[section] = {**report[section], field: value}
+            with self.assertRaises(ValueError):
+                observations(json.dumps(changed).encode(), "linux")
+        self.report.write_text(json.dumps(dict(report, authorized=True)))
+        self.cli(*self.args, ok=False)
 
     def test_windows_confirmation_binds_both_files(self):
         self.prepare("windows")

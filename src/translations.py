@@ -415,7 +415,7 @@ EXACT = {
     "提供对应操作预览中的确认码": "Confirmation from the preview for this action",
     "以 JSON 输出结果": "Show results as JSON",
     "check 使用的规则编号": "Rule ID for check",
-    "boot-files 导出的 JSON 文件": "JSON report exported by boot-files",
+    "boot-files 或 capabilities 导出的 JSON 文件": "JSON report exported by boot-files or capabilities",
     "只读检查 Windows / macOS 目录中的系统文件标识": "Inspect Windows or macOS files in a directory without modifying them",
     "已挂载的系统根目录或副本": "Mounted system root or directory copy",
     "单独提供 Windows EFI 分区根目录": "Separate root of the EFI system partition",

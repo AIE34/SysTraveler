@@ -581,3 +581,15 @@ syst boot-lab macos-version samples --reference-sha256 <独立参考摘要> --js
 复核两份摘要、模式和异常后，在对应命令末尾追加 `--confirm <confirmation 的值>`。程序重新读取样本，确认码只适用于相同模式和相同文件内容。内存备份后替换、复查，即使验证失败也尝试回滚。成功时 `rolled_back` 为真，`restored_sha256` 与 `source_sha256` 相同。
 
 缺失、超限、链接、BCD 写入序号不同或非空的未知版本文件均拒绝演练。保留原始事务日志。程序不写回文件、不导出替换件、不回放日志，也不改变 BCD 启动项、系统签名或 APFS 卷组。演练成功仅说明内存操作可逆，不能验证真实启动恢复。
+
+### 按发行版和架构查卡
+
+```sh
+syst search --system alpine APKINDEX.tar.gz
+syst search --system arch pacman db.lck
+syst search --system opensuse-tumbleweed zypper PackageKit
+syst search --arch riscv64 BOOTRISCV64.EFI
+syst search --arch loongarch64 BOOTLOONGARCH64.EFI
+```
+
+这些卡片仅供手动排查。包事务锁要在原机核对持有者，不能凭副本中的文件删除锁。EFI 文件名须结合原机架构和启动路径判断。

@@ -127,6 +127,7 @@ class Probes(unittest.TestCase):
         items = static_events(dict(mount_checks=[mount, dict(mount,line=3)]))
         for key in ("boot.esp","boot.overlay"):
             self.hit(key, mode="offline", extra_checks=items)
-        # 非 Linux 目录卡只供人工查询。禁止为通过覆盖检查而借用 Linux 事件。
+        # 手动查询卡不得借用其他平台的事件。
         self.assertEqual({c.key for c in CARDS if not c.signals},
-                         {"win.bcd", "win.loader", "mac.volume", "mac.kernel"})
+                         {"win.bcd", "win.loader", "mac.volume", "mac.kernel",
+                          "pacman.lock", "zypp.lock", "apk.index", "riscv.efi", "loong.efi"})

@@ -116,6 +116,25 @@ class Cases(unittest.TestCase):
                     lookup(expected, system="ubuntu")
                 self.assertFalse(ids(mode="simulation", system=system))
 
+    @patch("library.changes", return_value={})
+    def test_manual_platform_guides_are_not_auto_remedies(self, _changes):
+        for key, query, context in (
+            ("apk.index", "APKINDEX.tar.gz", {"system": "alpine"}),
+            ("pacman.lock", "pacman db.lck", {"system": "arch"}),
+            ("zypp.lock", "zypper PackageKit", {"system": "opensuse-tumbleweed"}),
+            ("loong.efi", "BOOTLOONGARCH64.EFI", {"arch": "loongarch64"}),
+            ("riscv.efi", "BOOTRISCV64.EFI", {"arch": "riscv64"}),
+        ):
+            with self.subTest(key=key):
+                result = search(query, mode="offline", **context)["options"][0]
+                self.assertEqual(result["id"], key)
+                self.assertFalse(result["auto"])
+                self.assertIsNone(lookup(key, mode="offline", **context)["related_skill"])
+                with self.assertRaises(ValueError):
+                    lookup(key, system="windows", arch="amd64")
+                if key.endswith(".efi"):
+                    self.assertNotIn(key, ids(mode="live", **context))
+
     def test_platform(self):
         ctx = release("ID=ubuntu\nVERSION_ID=24.04\nNAME=Ubuntu\nARCHITECTURE=arm64")
         result = ids(system=ctx["id"], version=ctx["version"], arch=ctx["arch"], mode="offline")

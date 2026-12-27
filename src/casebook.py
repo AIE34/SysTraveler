@@ -4,7 +4,7 @@ from kb import boot_files, common, platform, runtime, simulation, static
 LIVE = ("live", "check")
 STATIC = ("offline", "local_static")
 MODES = LIVE + STATIC + ("simulation",)
-ARCHES = {"amd64": "x86_64", "x86-64": "x86_64", "arm64": "aarch64"}
+ARCHES = {"amd64": "x86_64", "x86-64": "x86_64", "arm64": "aarch64", "loong64": "loongarch64"}
 RPM = ("openeuler", "fedora", "rhel", "rocky", "almalinux", "centos")
 DEB = ("ubuntu", "debian")
 WINDOWS = ("windows", "win32", "win64")
@@ -14,10 +14,12 @@ GROUPS = ((common.CARDS, MODES), (runtime.CARDS, LIVE), (static.CARDS, STATIC),
 CARDS = tuple(c for group, _ in GROUPS for c in group)
 SCENES = {c.key: modes for group, modes in GROUPS for c in group}
 SCENES.update({"config.updates": STATIC, "deb.lock": LIVE, "x86.grub": STATIC,
-               "arm.efi": STATIC, "rpm.dracut": ("offline", "simulation")})
-SYSTEMS = {"win": WINDOWS, "mac": MACOS, "deb": DEB, "ubuntu": ("ubuntu",), "rpm": RPM, "euler": ("openeuler",),
+               "arm.efi": STATIC, "riscv.efi": STATIC, "loong.efi": STATIC, "rpm.dracut": ("offline", "simulation")})
+SYSTEMS = {"apk": ("alpine",), "pacman": ("arch", "archlinux"),
+           "zypp": ("opensuse", "opensuse-leap", "opensuse-tumbleweed"),
+           "win": WINDOWS, "mac": MACOS, "deb": DEB, "ubuntu": ("ubuntu",), "rpm": RPM, "euler": ("openeuler",),
            "config.updates": ("ubuntu",)}
-ARCH = {"x86": "x86_64", "arm": "aarch64"}
+ARCH = {"x86": "x86_64", "arm": "aarch64", "riscv": "riscv64", "loong": "loongarch64"}
 VERSIONS = {"config.updates": ("22.04", "24.04")}
 RUNBOOKS = {
     "disk.inode": "nodefilesystemalmostoutoffiles", "disk.space": "nodefilesystemalmostoutofspace",

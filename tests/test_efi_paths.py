@@ -1,5 +1,6 @@
 """覆盖 ext4 根 + vfat EFI（无独立 /boot）场景 C707-7421 -> C707-7420 的统一校验与多入口反馈。"""
 from contextlib import nullcontext
+from types import SimpleNamespace
 import io
 from pathlib import Path
 import sys
@@ -572,6 +573,97 @@ class EfiEntrypointFeedbackTests(unittest.TestCase):
                             )
                         self.assertIsNone(res)
                         self.assertIn(keyword, buf.getvalue(), msg=f"{name} guided={guided}: {buf.getvalue()}")
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux repair CLI")
+class CopyEfiRollback(unittest.TestCase):
+    """只在临时目录走 repair.main；隔离设备、提权、挂载和 root 属主前提。"""
+
+    def setUp(self):
+        import json
+        self.events = lambda: [json.loads(line) for line in
+                               (self.case / "audit.jsonl").read_text().splitlines()]
+        self.case = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.disk = self.case / "copy.raw"
+        self.disk.write_bytes(b"fixture")
+        self.config = self.case / "etc/fstab"
+        self.config.parent.mkdir()
+        self.root, self.efi, self.bad, self.good = _efi_layout()
+        self.rows = [self.root, self.efi]
+        self.config.write_bytes(self.bad)
+        self.enterContext(patch("sys.stdout", new_callable=io.StringIO))
+        self.enterContext(patch("repair.os.geteuid", return_value=0))
+        self.enterContext(patch("repair.os.umask"))
+        self.enterContext(patch("repair.case_path", return_value=self.case))
+        self.enterContext(patch("repair.locked_case", return_value=nullcontext()))
+        self.enterContext(patch("repair.layout", return_value=(self.disk, self.rows, self.root)))
+        self.enterContext(patch("repair.private_file", side_effect=lambda path: path))
+        self.enterContext(patch("repair.mounted", side_effect=lambda *args: nullcontext(self.case)))
+        self.enterContext(patch("reports.export"))
+        self.probe = self.enterContext(patch("repair.check_boot_media"))
+        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("禁止外部进程")))
+
+    def cli(self, *args, answer="demo"):
+        with patch("builtins.input", return_value=answer):
+            return repair.main(["--case", "demo", *args])
+
+    def apply(self):
+        self.assertEqual(self.cli("--uuid", self.efi["uuid"], "--apply"), 0)
+        self.assertEqual(self.config.read_bytes(), self.good)
+        self.probe.assert_called_once_with(self.disk, self.efi)
+        backup = self.case / (repair.digest(self.good) + ".bak")
+        self.assertEqual(backup.read_bytes(), self.bad)
+        return backup
+
+    def test_repair_preview_cancel_and_restore(self):
+        self.assertEqual(self.cli("--uuid", self.efi["uuid"]), 0)
+        self.assertFalse(list(self.case.glob("*.bak")))
+        self.assertEqual(self.config.read_bytes(), self.bad)
+        self.probe.reset_mock()
+        backup = self.apply()
+        self.assertEqual(self.cli("--rollback"), 0)
+        self.assertEqual(self.config.read_bytes(), self.good)
+        with self.assertRaisesRegex(ValueError, "取消"):
+            self.cli("--rollback", "--apply", answer="wrong")
+        self.assertEqual(self.config.read_bytes(), self.good)
+        self.assertEqual(self.cli("--rollback", "--apply"), 0)
+        self.assertEqual(self.config.read_bytes(), self.bad)
+        self.assertEqual(backup.read_bytes(), self.bad)
+        self.assertEqual([e["action"] for e in self.events()],
+                         ["repair-begin", "repair", "rollback-cancelled", "rollback-begin", "rollback"])
+
+    def test_incomplete_audit_and_injection_cannot_authorize_restore(self):
+        self.apply()
+        with self.assertRaisesRegex(ValueError, "不支持注入"):
+            repair.run(SimpleNamespace(verify=False, rollback=True, inject=True,
+                                       case="demo", apply=True), self.case)
+        path = self.case / "audit.jsonl"
+        path.write_bytes(path.read_bytes().splitlines(keepends=True)[0])
+        with self.assertRaisesRegex(ValueError, "审计"):
+            self.cli("--rollback", "--apply")
+        self.assertEqual(self.config.read_bytes(), self.good)
+
+    def test_backup_uuid_tampering_stops_before_write(self):
+        backup = self.apply()
+        backup.write_bytes(self.bad.replace(b"C707-7421", b"C707-9999"))
+        with self.assertRaisesRegex(ValueError, "审计"):
+            self.cli("--rollback", "--apply")
+        self.assertEqual(self.config.read_bytes(), self.good)
+        self.assertEqual(len(self.events()), 2)
+
+    def test_separate_boot_preserved_and_ambiguous_efi_refused(self):
+        self.rows.append(dict(self.efi, device="8:3", path="p3", uuid="aaaa", fs="ext4"))
+        self.bad += b"UUID=aaaa /boot ext4 defaults 0 2\n"
+        self.good += b"UUID=aaaa /boot ext4 defaults 0 2\n"
+        self.config.write_bytes(self.bad)
+        self.apply()
+        self.rows.append(dict(self.efi, path="p4", device="8:4", uuid="ABCD-0001"))
+        with self.assertRaises(ValueError):
+            self.cli("--rollback", "--apply")
+        self.assertEqual(self.config.read_bytes(), self.good)
+        self.rows.pop()
+        self.assertEqual(self.cli("--rollback", "--apply"), 0)
+        self.assertEqual(self.config.read_bytes(), self.bad)
 
 
 if __name__ == "__main__":

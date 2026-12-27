@@ -296,8 +296,13 @@ def run(folder, rows, root, access, kernel, recheck, guided=False, preview=False
 
 
 def has_kernel(path):
-    return any(not f.is_symlink() and f.is_file() and f.stat().st_size > 0
-               for f in path.glob("vmlinuz-*"))
+    """仅将具有名称后缀的非空常规文件作为内核候选。"""
+    from stat import S_ISREG
+    for entry in path.glob("vmlinuz-?*"):
+        meta = entry.lstat()
+        if S_ISREG(meta.st_mode) and meta.st_size > 0 and not getattr(meta, "st_file_attributes", 0) & 0x400:
+            return True
+    return False
 
 
 def has_efi(path):

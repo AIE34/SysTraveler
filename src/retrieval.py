@@ -113,7 +113,7 @@ def search(query, online=False, evidence=None, **context):
         score = lexical[i]/high if vec is None else .45*lexical[i]/high + .55*vec
         options.append(dict(id=card.key, source="local" if card.key in data else reference(card.key), auto=bool(card.signals), title=card.title, symptoms=card.symptoms,
                             counter=card.counter, check=card.check, confidence=grade,
-                            refs=[r["ref"] for r in matches], relevance=round(score, 4),
+                            refs=[r["ref"] for r in matches], relevance=score,
                             current=bool(current), **card.hints(context.get("mode"))))
     priority = {"高": 3, "中": 2, "低": 1, "待核实": 0}
     # 先看本轮证据，再看可信程度。同一缺盘现象保留两种解释，不按相似度定因。
@@ -121,7 +121,11 @@ def search(query, online=False, evidence=None, **context):
     # 保留排在前五以外的当前可修复配置，让联合诊断可以覆盖同轮全部故障。
     extra = [o for o in options[5:] if evidence is not None and o["current"] and
              (o["id"].startswith("config.") or o["id"] == "disk.changed")]
-    return dict(backend=backend, options=options[:5]+extra, library_error=warning)
+    # 先按完整分数选出候选，避免四舍五入在第五名附近制造并列。
+    selected = options[:5] + extra
+    for option in selected:
+        option["relevance"] = round(option["relevance"], 4)
+    return dict(backend=backend, options=selected, library_error=warning)
 
 
 def explain(report, online=False):

@@ -449,6 +449,7 @@ EXACT = {
     "未找到可核对的非空文件": "No non-empty files to inspect",
     "未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。": "Permissions, paths or volume layout may hide files. Bootability remains unverified.",
     "下一步  请先核对目录归属。": "Next  Verify which system owns the directory.",
+    "手动排查  syst search --system windows sequence_mismatch": "Manual check  syst search --system windows sequence_mismatch",
     "手动排查  syst search --system windows BCD": "Manual check  syst search --system windows BCD",
     "手动排查  syst search --system macos APFS": "Manual check  syst search --system macos APFS",
     "报告 SHA-256": "Report SHA-256",

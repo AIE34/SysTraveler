@@ -310,6 +310,9 @@ macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.
 ```sh
 syst search --system windows BCD
 syst search --system windows winload.efi
+syst search --system windows sequence_mismatch
+syst search --system macos "Mac 开机出现禁止标志"
+syst search --system macos "闪烁问号文件夹"
 syst search --system macos APFS
 syst search --system macos BootKernelExtensions.kc
 syst search --system macos --plan mac.volume

@@ -22,6 +22,12 @@ CASES = (
     ("rpmdb open failed", {"system": "ol"}, "rpm.db"),
     ("dracut initqueue timeout", {"system": "amzn", "mode": "offline"}, "rpm.dracut"),
     ("rpmdb open failed", {"system": "centos"}, "rpm.db"),
+    ("sequence_mismatch", {"system": "win64"}, "win.sequence"),
+    ("BCD 写入序号不一致", {"system": "windows"}, "win.sequence"),
+    ("Mac 开机出现禁止标志", {"system": "darwin"}, "mac.prohibitory"),
+    ("闪烁问号文件夹", {"system": "macos"}, "mac.folder"),
+    ("flashing question mark folder", {"system": "osx"}, "mac.folder"),
+    ("prohibitory symbol", {"system": "osx"}, "mac.prohibitory"),
     ("bootmgfw.efi", {"system": "windows"}, "win.bcd"),
     ("winload.exe", {"system": "win32"}, "win.loader"),
     ("SystemVersion.plist", {"system": "darwin"}, "mac.volume"),
@@ -39,6 +45,9 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("闪烁问号文件夹", {"system": "win64"}, "mac.folder"),
+    ("sequence_mismatch", {"system": "darwin"}, "win.sequence"),
+    ("prohibitory symbol", {"system": "windows"}, "mac.prohibitory"),
     ("apt 更新失败", {"system": "raspbian", "version": "24.04"}, "config.updates"),
     ("apt 更新失败", {"system": "kali", "version": "24.04"}, "config.updates"),
     ("APKINDEX.tar.gz", {"system": "ubuntu"}, "apk.index"),

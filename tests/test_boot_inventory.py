@@ -284,6 +284,15 @@ class BcdHeaderTests(unittest.TestCase):
             self.assertNotIn("PRIVATE", output.getvalue())
             self.assertFalse(report["authorized"])
             self.assertEqual(file.read_bytes(), original)
+        for key in ("kernel", "loader"):
+            path = root / boot.WINDOWS[key][0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"sample")
+        for flags in ([], ["--brief"]):
+            with (patch("sys.stdout", new_callable=io.StringIO) as output,
+                  patch("shutil.get_terminal_size", return_value=os.terminal_size((80, 25)))):
+                boot.main([str(root), "--efi", str(root), "--bcd-header", *flags])
+                self.assertIn("syst search --system windows sequence_mismatch", output.getvalue())
 
 
 class MacVersionTests(unittest.TestCase):

@@ -110,7 +110,7 @@ class Cases(unittest.TestCase):
     def test_unknown_target(self):
         self.assertNotIn("arm.dtb", ids(mode="offline"))
         self.assertNotIn("config.updates", ids(system="ubuntu", mode="offline"))
-        self.assertEqual(ids(system="windows"), {"win.bcd", "win.loader"})
+        self.assertEqual(ids(system="windows"), {"win.bcd", "win.loader", "win.sequence"})
         self.assertFalse(ids(system="windows", mode="live"))
         self.assertFalse(ids(mode="other"))
 
@@ -126,6 +126,9 @@ class Cases(unittest.TestCase):
     @patch("library.changes", return_value={})
     def test_manual_boot_file_cards(self, _changes):
         for system, phrase, expected in (("win32", "BCD", "win.bcd"),
+                                         ("win64", "sequence_mismatch", "win.sequence"),
+                                         ("darwin", "闪烁问号文件夹", "mac.folder"),
+                                         ("osx", "开机出现禁止标志", "mac.prohibitory"),
                                          ("windows", "winload.exe", "win.loader"),
                                          ("darwin", "APFS", "mac.volume"),
                                          ("macOS", "BootKernelExtensions.kc", "mac.kernel")):

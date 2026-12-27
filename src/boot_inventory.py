@@ -324,6 +324,8 @@ def brief(report):
     lines.append(tr("只读检查，未验证可启动性。去掉 --brief 查看逐项状态。"))
     if system in ("windows", "macos"):
         topic = "BCD" if system == "windows" else "APFS"
+        if system == "windows" and report.get("bcd_header") == "sequence_mismatch":
+            topic = "sequence_mismatch"
         lines.extend([tr("下一步"), f"syst search --system {system} {topic}"])
     return wrap_brief("\n".join(lines), max(2, shutil.get_terminal_size().columns))
 
@@ -389,7 +391,10 @@ def main(argv):
         print("下一步  请先核对目录归属。")
     elif "windows" in groups or (not groups.get("macos") and
                                  any(v != "unconfirmed" for v in (report["windows_efi"] or {}).values())):
-        print("手动排查  syst search --system windows BCD")
+        if report.get("bcd_header") == "sequence_mismatch":
+            print(tr("手动排查  syst search --system windows sequence_mismatch"))
+        else:
+            print("手动排查  syst search --system windows BCD")
     elif "macos" in groups:
         print("手动排查  syst search --system macos APFS")
     return 0

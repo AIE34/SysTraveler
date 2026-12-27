@@ -129,5 +129,5 @@ class Probes(unittest.TestCase):
             self.hit(key, mode="offline", extra_checks=items)
         # 手动查询卡不得借用其他平台的事件。
         self.assertEqual({c.key for c in CARDS if not c.signals},
-                         {"win.bcd", "win.loader", "mac.volume", "mac.kernel",
+                         {"win.bcd", "win.loader", "win.sequence", "mac.volume", "mac.kernel", "mac.folder", "mac.prohibitory",
                           "riscv.efi", "loong.efi"})

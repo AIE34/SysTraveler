@@ -895,54 +895,94 @@ def inspect_capabilities(*, target_path=None, distro=None, rescue_root=None,
     }
 
 
-def format_brief(report, *, explicit=False):
-    """优先说明实际选中对象、可读性和缺失条件，不把工具就绪当作修复授权。"""
+def format_brief(report, *, explicit=False, english=False):
+    """说明实际目标和缺失条件。动态路径只作显示过滤，不参与词典翻译。"""
+    def label(zh, en):
+        return en if english else zh
+
     host = report["host"]
     system = host.get("os") or {}
     discovery = report["discovery"]
     target = discovery.get("target")
     caps = {item["id"]: item for item in report["capabilities"]}
+    unknown = label("未知", "unknown")
     lines = [
-        "SysTraveler 自检 · 只读，未授权写入",
-        f"主机  {system.get('id') or '未知'} / {host.get('architecture') or '未知'}",
+        label("SysTraveler 自检 · 只读，未授权写入", "SysTraveler | Read-only, no writes"),
+        f"{label('主机', 'Host')}  {system.get('id') or unknown} / {host.get('architecture') or unknown}",
     ]
     if discovery.get("gap") and host.get("runtime") == "linux":
-        lines.append("设备  " + discovery["gap"])
+        lines.append(label("设备  " + discovery["gap"], "Device inventory unavailable"))
     if discovery.get("target_error"):
-        lines.extend(["目标  定位失败", discovery["target_error"], "下一步  请核对路径或重新选择目标。"])
+        lines.extend([label("目标  定位失败", "Target  Not found or not allowed"),
+                      label(discovery["target_error"], "No other target selected."),
+                      label("下一步  请核对路径或重新选择目标。", "Next  Check path or change target.")])
     elif not target:
-        lines.extend(["目标  未选择", "下一步  使用 --target 指定离线系统目录或设备。"])
+        lines.extend([label("目标  未选择", "Target  None selected"),
+                      label("下一步  使用 --target 指定离线系统目录或设备。",
+                            "Next  Use --target with an offline directory or device.")])
     else:
-        label = "目标" if explicit else "自动候选"
-        lines.append(f"{label}  {target.get('path') or '未知路径'}")
+        heading = label("目标", "Target") if explicit else label("自动候选", "Auto candidate")
+        lines.append(f"{heading}  {target.get('path') or unknown}")
         read = caps["target.read_offline"]
         if read["allowed"]:
-            lines.append("离线诊断  可读取静态配置")
+            lines.append(label("离线诊断  可读取静态配置", "Offline  Static configuration readable"))
             health = report["boot_health"]
-            lines.append("引导检查  " + (health.get("summary") or "证据不足"))
+            status = {"risk": "Pairing risk detected", "clue": "Unpaired image found",
+                      "clear": "Static checks passed"}.get(health.get("status"), "Insufficient evidence")
+            lines.append(label("引导检查  " + (health.get("summary") or "证据不足"), "Boot files  " + status))
         else:
-            lines.append("离线诊断  " + read["reason"])
+            lines.append(label("离线诊断  " + read["reason"], "Offline  " + read["status"]))
     if host.get("runtime") != "linux" or host.get("architecture") != "x86_64":
-        lines.append("隔离启动  需要 x86_64 Linux，仍可检查已挂载目录")
+        lines.append(label("隔离启动  需要 x86_64 Linux，仍可检查已挂载目录",
+                           "Boot lab requires x86_64 Linux. Directory checks available."))
     else:
         tools = host["tools"]
-        missing = [label for key, label in (("qemu", "qemu-system-x86_64 或 qemu-kvm"),
-                   ("qemu_img", "qemu-img"), ("setpriv", "setpriv")) if not tools.get(key)]
+        qemu = label("qemu-system-x86_64 或 qemu-kvm", "qemu-system-x86_64 or qemu-kvm")
+        missing = [name for key, name in (("qemu", qemu), ("qemu_img", "qemu-img"),
+                   ("setpriv", "setpriv")) if not tools.get(key)]
+        sep = label("、", ", ")
         if missing:
-            lines.append("救援机缺少  " + "、".join(missing))
-        firmware = [label for key, label in (("ovmf_firmware", "OVMF_CODE"),
+            lines.append(label("救援机缺少  ", "Missing  ") + sep.join(missing))
+        firmware = [name for key, name in (("ovmf_firmware", "OVMF_CODE"),
                     ("ovmf_vars", "OVMF_VARS")) if not tools.get(key)]
         if firmware:
-            lines.append("UEFI 缺少  " + "、".join(firmware))
+            lines.append(label("UEFI 缺少  ", "UEFI missing  ") + sep.join(firmware))
         if not missing:
-            for key, label in (("simulation.qemu", "SeaBIOS"), ("simulation.uefi_lab", "UEFI")):
+            for key, name in (("simulation.qemu", "SeaBIOS"), ("simulation.uefi_lab", "UEFI")):
                 if key == "simulation.uefi_lab" and firmware:
                     continue
                 item = caps[key]
-                state = "前提满足，尚未启动" if item["allowed"] else item["reason"].split("；")[0]
-                lines.append(f"{label}  {state or '前提不足'}")
-    lines.append("完整报告  syst capabilities" + (" --target <原路径>" if explicit else ""))
+                if item["allowed"]:
+                    state = label("前提满足，尚未启动", "Ready, not started")
+                else:
+                    state = label(item["reason"].split("；")[0] or "前提不足", item["status"])
+                lines.append(f"{name}  {state}")
+    suffix = label(" --target <原路径>", " --target <path>") if explicit else ""
+    lines.append(label("完整报告  ", "Details  ") + "syst capabilities" + suffix)
     return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+
+
+def wrap_brief(text, columns):
+    """窄屏按显示列折行，不裁掉路径、错误或 UUID。"""
+    import unicodedata
+    output = []
+    for line in text.split("\n"):
+        start = used = split = at_split = 0
+        for index, char in enumerate(line):
+            cells = 0 if unicodedata.combining(char) else (
+                2 if unicodedata.east_asian_width(char) in ("W", "F") else 1)
+            if used and used + cells > columns:
+                if split > start and used - at_split + cells <= columns:
+                    output.append(line[start:split])
+                    start, used = split, used - at_split
+                else:
+                    output.append(line[start:index])
+                    start, used = index, 0
+            used += cells
+            if char == " ":
+                split, at_split = index + 1, used
+        output.append(line[start:])
+    return "\n".join(output)
 
 
 def format_report(report):
@@ -1016,8 +1056,20 @@ def main(argv=None):
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
+    elif args.brief:
+        import i18n
+        import shutil
+        mode = i18n.get_mode()
+        text = format_brief(report, explicit=bool(args.target), english=mode != "zh")
+        if mode == "ascii":
+            text = text.encode("ascii", "backslashreplace").decode()
+        columns = shutil.get_terminal_size().columns
+        if 0 < columns < 80:
+            text = wrap_brief(text, columns)
+        with i18n.raw_output():
+            print(text)
     else:
-        print(format_brief(report, explicit=bool(args.target)) if args.brief else format_report(report))
+        print(format_report(report))
     return 0
 
 

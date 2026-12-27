@@ -697,6 +697,13 @@ class CapabilitiesCliTests(unittest.TestCase):
         for key in ("target.locate", "target.read_offline", "target.diagnose_offline"):
             self.assertFalse(by_id[key]["allowed"])
 
+    def test_brief_wrap_preserves_paths_and_double_width_characters(self):
+        line = "目标  /mnt/测试系统/长目录/target"
+        wrapped = capabilities.wrap_brief(line, 12)
+        self.assertEqual(wrapped.replace("\n", ""), line)
+        for part in wrapped.splitlines():
+            self.assertLessEqual(sum(1 if c.isascii() else 2 for c in part), 12)
+
     def test_brief_groups_missing_tools_only_on_supported_runtime(self):
         for runtime, arch in (("linux", "x86_64"), ("linux", "aarch64"), ("win32", "AMD64")):
             with self.subTest(runtime=runtime, arch=arch), patch.object(sys, "platform", runtime):

@@ -144,6 +144,23 @@ class TestDeliveryZipapp(unittest.TestCase):
             self.assertFalse(json.loads(saved.stdout)["authorized"])
             self.assertFalse(json.loads(target.read_text())["scripts"][0]["enabled"])
 
+    def test_narrow_ascii_brief_does_not_translate_json(self):
+        env = {"COLUMNS": "38", "NO_COLOR": "1"}
+        cli = ("--lang", "ascii", "capabilities", "--target", "/dev/missing")
+        brief = _run_pyz(self.archive, *cli, "--brief", env=env)
+        self.assertEqual(brief.returncode, 0, brief.stderr)
+        self.assertTrue(brief.stdout.isascii())
+        self.assertNotIn("\\u", brief.stdout)
+        self.assertNotIn("\x1b", brief.stdout)
+        self.assertTrue(all(len(line) <= 38 for line in brief.stdout.splitlines()))
+        self.assertIn("Read-only", brief.stdout)
+        self.assertIn("No other target selected", brief.stdout)
+        machine = _run_pyz(self.archive, *cli, "--json", env=env)
+        self.assertEqual(machine.returncode, 0, machine.stderr)
+        report = json.loads(machine.stdout)
+        self.assertFalse(report["authorized"])
+        self.assertIsNone(report["discovery"]["target"])
+
     def test_version_and_help_entries(self):
         ver = _run_pyz(self.archive, "--version")
         self.assertEqual(ver.returncode, 0, ver.stderr)

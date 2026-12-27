@@ -131,9 +131,9 @@ class TestDiscovery(unittest.TestCase):
             self.assertIn("timeout", host.check_tls("example.org"))
 
     def test_probe_is_read_only(self):
-        outputs = ["Type: directory", "Type: regular", 'ID=demo\nNAME="Demo OS"']
+        outputs = ["Type: directory", "Type: symlink", "Type: regular", 'ID=demo\nNAME="Demo OS"']
         with patch.object(storage.os, "access", return_value=True), \
                 patch.object(storage, "debug_read", side_effect=outputs) as read:
             self.assertEqual(storage.ext_release("/dev/test")["name"], "Demo OS")
             self.assertEqual([c.args[1] for c in read.call_args_list],
-                             ["stat /etc", "stat /usr/lib/os-release", "cat /usr/lib/os-release"])
+                             ["stat /etc", "stat /etc/os-release", "stat /usr/lib/os-release", "cat /usr/lib/os-release"])

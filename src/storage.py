@@ -1,4 +1,5 @@
 """枚举块设备并只读识别系统。运行中的系统及其底层磁盘受保护。"""
+import errno
 import json
 import os
 import re
@@ -10,7 +11,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from host import release, system_release
+from host import RELEASE_MARKERS as MARKERS, release, system_release
 from linuxfs import LINUX_FS, LVM_PV_FS, parse_mountinfo_entry, probe_unmounted
 
 EXT = {"ext2", "ext3", "ext4"}
@@ -18,7 +19,6 @@ SYSTEM = {"/", "/usr", "/var", "/home", "/boot", "/boot/efi", "/efi", "[SWAP]"}
 LIVE_ROOT_FS = {"overlay", "tmpfs", "aufs"}
 LIVE_MEDIA_EXACT = {"/cdrom", "/rofs", "/media/cdrom", "/run/initramfs/live"}
 LIVE_MEDIA_PREFIXES = ("/run/live/", "/lib/live/mount/", "/run/archiso/")
-MARKERS = ("usr/lib/os-release", "etc/os-release")
 COLUMNS = "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,PARTUUID,LABEL,PARTLABEL,MOUNTPOINTS,MAJ:MIN,MODEL,RO"
 
 
@@ -122,6 +122,9 @@ def mounted_release(root, expected, fs=""):
                         return result
             except (FileNotFoundError, NotADirectoryError):
                 continue
+            except OSError as exc:
+                if exc.errno != errno.ELOOP:
+                    raise
             finally:
                 os.close(fd)
     finally:

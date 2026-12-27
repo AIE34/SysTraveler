@@ -257,3 +257,15 @@ v1.0.1 在 Windows 运行 21 项单元测试，并识别当前系统和两份 VM
 2026-12-17 在 VMware 的 openEuler 24.03 LTS SP3 上验证了系统盘保护、空白盘排除和 CLI 交互。另用 32 MiB 临时 ext4 文件放置模拟系统标识，绑定只读 loop 后执行选择、确认，前后 SHA-256 一致。
 
 同日用 v1.0.2 完成 [Ubuntu 离线定位实验](../lab/README.md)。Ubuntu 24.04.5 原机脱离初始化光盘后独立启动。救援机正确识别其副本并按 UUID 复核，目标根分区未挂载，复核前后写入次数均为 0。未执行修复。
+
+## v3.4.1 发行版标识只读回归
+
+在 Debian 13 x86_64 / Python 3.12 上，从 [python-distro 的固定测试快照](https://github.com/python-distro/distro/tree/32d4566aaa9cfb0fac45de4c27a2d1de1ce2c030/tests/resources/distros)逐个提取 `etc/os-release`、`usr/lib/os-release`，保留两者之间已有的相对链接。每个目录单独运行 `syst capabilities --target <目录> --json`。检查程序未授权、未执行目标程序，普通文件内容前后一致。
+
+| 样本目录 | 目标 ID | 当时的矩阵 |
+|---|---|---|
+| alpine、arch、debian13、fedora42 | alpine、arch、debian、fedora | 已收录 |
+| opensuse15、rocky9、rhel9、ubuntu24 | opensuse、rocky、rhel、ubuntu | 已收录 |
+| centosstream9、almalinux10 | centos、almalinux | 保留原 ID，使用通用探测 |
+
+这些是公开标识文件样本，不包含实际软件包数据库或完整镜像。优先级参照 [os-release 规范](https://www.freedesktop.org/software/systemd/man/latest/os-release.html)，只读访问器不跟随链接。另用临时目录构造冲突、越界链接、跨设备拒绝及 Ubuntu 软件源误用反例，见 `test_release_priority.py`。

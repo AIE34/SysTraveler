@@ -65,6 +65,27 @@ def _efi_layout():
 class EfiValidationTests(unittest.TestCase):
     """验证 EFI 统一核验函数与 plan_efi 安全边界。"""
 
+    def test_probe_case_efi_only_and_separate_boot(self):
+        root, efi, bad, good = _efi_layout()
+        boot = dict(efi, fs="ext4", path="/dev/sda3", uuid="aaaa")
+        for data, rows, options in ((bad, [root, efi], [efi]), (good, [root, efi], []),
+                                    (bad + b"UUID=aaaa /boot ext4 defaults 0 2\n",
+                                     [root, efi, boot], [efi])):
+            with self.subTest(data=data), patch("builtins.input", return_value="1"), \
+                    patch("sys.stdout", new_callable=io.StringIO) as output, \
+                    patch("repair.check_efi") as check_efi, patch("repair.check_kernel") as check_kernel:
+                repair.probe_case("copy", rows, root, repair.diagnose(data, rows, root), options)
+                check_efi.assert_called_once_with("copy", efi)
+                self.assertEqual(check_kernel.call_count, int(boot in rows))
+                self.assertIn("EFI 引导文件", output.getvalue())
+
+    def test_probe_case_without_unique_efi_does_not_mount(self):
+        root, efi, bad, _ = _efi_layout()
+        rows = [root, efi, dict(efi, path="other", uuid="1234-ABCD")]
+        with patch("builtins.input", return_value="1"), patch("sys.stdout"), patch("repair.mounted") as mount:
+            repair.probe_case("copy", rows, root, repair.diagnose(bad, rows, root), [])
+            mount.assert_not_called()
+
     def test_plan_efi_replaces_c707_7421_to_c707_7420(self):
         root, efi, bad_fstab, good_fstab = _efi_layout()
         after, chosen = repair.plan_efi(bad_fstab, [root, efi], root, "C707-7420")

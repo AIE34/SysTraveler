@@ -181,6 +181,45 @@ class BootHealthTests(unittest.TestCase):
                     self.assertFalse(res["auto_execute"])
                     self.assertIn(sample["expected_tool"], bh.DISTRO_REPAIR_PLANS[distro_id]["initramfs_cmd"])
 
+    def test_bls_arm64_root_evidence(self):
+        version = "5.14.0-427.el9.aarch64"
+        entry = "boot/loader/entries/arm64.conf"
+        kernel = "vmlinuz-" + version
+        initrd = "initramfs-" + version + ".img"
+
+        def inspect(distro, options, root=None):
+            files = {"boot/grub2/grub.cfg": "blscfg\n",
+                     entry: f"linux /{kernel}\ninitrd /{initrd}\n{options}\n"}
+            acc = pm.make_memory_accessor(
+                {"usr/lib/modules/" + version}, files=files,
+                sizes={"boot/" + kernel: 100, "boot/" + initrd: 200})
+            return bh.diagnose_boot_health(acc, {"id": distro}, root_info=root)
+
+        for distro in ("centos", "almalinux"):
+            with self.subTest(distro=distro):
+                good = inspect(distro, "options root=PARTUUID=abcd-01 ro", {"partuuid": "ABCD-01"})
+                self.assertEqual(good["status"], "clear", good["summary"])
+                self.assertTrue(good["grub"]["bls"]["entries"][0]["root_match"])
+                bad = inspect(distro, "options root=LABEL=Root ro", {"label": "root"})
+                self.assertEqual(bad["status"], "risk")
+                ref, = bad["pairing"]["root_mismatches"]
+                self.assertEqual((ref["file"], ref["line"]), (entry, 3))
+                self.assertEqual([item["id"] for item in bad["suggestions"]], ["boot.review_bls_root"])
+                self.assertTrue(bad["suggestions"][0]["approval_required"])
+                self.assertFalse(bad["auto_execute"])
+                for option in ("options root=UUID=abcd", "options $kernelopts", "options root=LABEL=",
+                               "options root=LABEL=root root=LABEL=other",
+                               "options root=LABEL=root\noptions root=LABEL=other"):
+                    gap = inspect(distro, option, {"label": "root"})
+                    self.assertEqual(gap["status"], "unknown", option)
+                    self.assertFalse(gap["pairing"]["root_mismatches"])
+
+    def test_grub_duplicate_or_empty_root_is_not_clear(self):
+        for args in ("root=UUID=abc root=UUID=def", "root=UUID=", "root=$rootdev"):
+            parsed = bh._parse_grub_cfg("linux /vmlinuz " + args, {"vmlinuz": 100}, {"uuid": "abc"})
+            self.assertTrue(parsed["unresolved"])
+            self.assertFalse(parsed["root_mismatches"])
+
     def test_dracut_rescue_pairs_by_full_id_without_module_directory(self):
         sample = EIGHT_DISTRO_BOOT_SAMPLES["openeuler"]
         kernel = "boot/vmlinuz-0-rescue-abcdef"

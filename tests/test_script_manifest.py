@@ -1,5 +1,6 @@
 """临时清单与不可执行样本。"""
 import io
+import os
 import json
 from pathlib import Path
 import sys
@@ -26,9 +27,10 @@ class ScriptManifestTests(unittest.TestCase):
         for data, state in [(None, "missing"), (b"", "empty"), (b"raise Exception()", "present")]:
             if data is not None:
                 self.script.write_bytes(data)
-            with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
+            with patch.object(os, "open", wraps=os.open) as opened, patch.object(Path, "open", side_effect=AssertionError):
                 report = scripts.preview(self.path)
-                opened.assert_called_once_with(self.path, "rb")
+                opened.assert_called_once()
+                self.assertEqual(opened.call_args.args[0], self.path)
             self.assertEqual(report["scripts"][0]["state"], state)
             self.assertFalse(report["authorized"])
             self.assertTrue(report["read_only"])
@@ -36,6 +38,19 @@ class ScriptManifestTests(unittest.TestCase):
             self.assertEqual(scripts.main(["preview", str(self.path)]), 0)
         self.assertIn("请求写入", output.getvalue())
         self.assertIn("已禁用", output.getvalue())
+
+    def test_replaced_manifest_is_not_previewed(self):
+        self.write(self.row)
+        replacement = self.folder / "replacement.json"
+        replacement.write_bytes(self.path.read_bytes())
+        original = os.open
+
+        def changed(path, flags):
+            replacement.replace(path)
+            return original(path, flags)
+
+        with patch.object(os, "open", side_effect=changed), self.assertRaisesRegex(ValueError, "变化"):
+            scripts.preview(self.path)
 
     def test_reject_unsafe_entries_and_duplicates(self):
         for name in ("../test.sh", "/test.sh", r"..\test.ps1", "con.py", "a:b.py", "a.py.exe"):

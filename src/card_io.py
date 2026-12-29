@@ -61,8 +61,13 @@ def write_file(path, cards):
         stream.write(data)
 
 
-def read_snapshot(path):
-    """只对同一次有界读取计算摘要和解析卡片。"""
+def read_snapshot(path, limit=LIMIT):
+    """对清单或个人卡做一次有界读取，拒绝读取期间已发生的变化。"""
+    def unchanged(a, b):
+        return (os.path.samestat(a, b) and a.st_size == b.st_size and a.st_mode == b.st_mode
+                and a.st_mtime_ns == b.st_mtime_ns and a.st_ctime_ns == b.st_ctime_ns
+                and a.st_nlink == b.st_nlink and not getattr(b, "st_file_attributes", 0) & 0x400)
+
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
         raise ValueError("请选择常规 JSON 文件")
@@ -70,14 +75,14 @@ def read_snapshot(path):
              | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(os.open(path, flags), "rb") as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before):
+        if not stat.S_ISREG(before.st_mode) or not unchanged(info, before):
             raise ValueError("文件已变化，请重新预览")
-        if before.st_size > LIMIT:
-            raise ValueError("文件超过 4 MiB，请分批导入")
-        raw = stream.read(LIMIT + 1)
+        if before.st_size > limit:
+            raise ValueError("文件超过 4 MiB，请分批导入" if limit == LIMIT else f"文件超过 {limit // 1024} KiB")
+        raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
-        if (len(raw) != before.st_size or after.st_size != before.st_size
-                or after.st_mtime_ns != before.st_mtime_ns or not os.path.samestat(after, path.lstat())):
+        if (len(raw) != before.st_size or not unchanged(before, after)
+                or not unchanged(after, path.lstat())):
             raise ValueError("文件已变化，请重新预览")
         return raw
 

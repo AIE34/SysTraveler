@@ -6,7 +6,7 @@ import re
 import stat
 import sys
 
-from card_io import unique
+from card_io import read_snapshot, unique
 from i18n import tr
 
 SCHEMA = "syst.scripts/1"
@@ -55,9 +55,7 @@ def parse(raw, path):
 
 
 def preview(path):
-    regular(path)
-    with path.open("rb") as stream:
-        manifest = parse(stream.read(LIMIT + 1), path)
+    manifest = parse(read_snapshot(path, LIMIT), path)
     folder = path.parent.resolve(strict=True)
     rows = []
     for row in manifest:

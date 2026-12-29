@@ -119,6 +119,16 @@ class BootLabTests(unittest.TestCase):
             self.assertEqual(self.source.read_bytes(), original)
             self.assertEqual(self.reference.read_bytes(), good)
 
+    def test_unknown_plist_version_not_accepted_as_a_reference(self):
+        unsupported = self.plist.replace(b'<plist version="1.0">', b'<plist version="2.0">')
+        self.assertNotEqual(unsupported, self.plist)
+        args = self.samples("macos-version", b"", unsupported)
+        with patch("sys.stderr"), patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(lab.main(args), 1)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(self.source.read_bytes(), b"")
+        self.assertEqual(self.reference.read_bytes(), unsupported)
+
     def test_stale_confirmation_and_untrusted_reference(self):
         args = self.samples("bcd", b"regf", self.bcd)
         token = self.cli(args)["confirmation"]

@@ -307,7 +307,8 @@ def _xml_plist_strings(data):
         plist = ElementTree.fromstring(text)
     except (UnicodeError, ElementTree.ParseError, ValueError):
         return None
-    if (plist.tag != "plist" or len(plist) != 1 or plist[0].tag != "dict"
+    if (plist.tag != "plist" or plist.attrib not in ({}, {"version": "1.0"})
+            or len(plist) != 1 or plist[0].tag != "dict" or plist[0].attrib
             or len(plist[0]) % 2 or (plist.text or "").strip()
             or (plist[0].text or "").strip() or (plist[0].tail or "").strip()):
         return None

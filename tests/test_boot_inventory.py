@@ -452,7 +452,10 @@ class MacVersionTests(unittest.TestCase):
         xml = b"<plist><dict>" + pair + b"</dict></plist>"
         self.path.write_bytes(xml)
         self.assertIsNone(boot.mac_version(self.root)["build"])
-        for raw in (xml.replace(pair, pair * 2), xml[:-1], xml.replace(b"15.2", b"15.2&#10;fake"),
+        for raw in (xml.replace(b"<plist>", b'<plist version="2.0">'),
+                    xml.replace(b"<plist>", b'<plist version="1.0" unknown="1">'),
+                    xml.replace(b"<dict>", b'<dict property="unsupported">'),
+                    xml.replace(pair, pair * 2), xml[:-1], xml.replace(b"15.2", b"15.2&#10;fake"),
                     xml.ljust(4096), b"bplist00", b"\xff", xml.replace(b"15.2", b"15x2"),
                     b'<!DOCTYPE plist [<!ENTITY x "15.2">]>' + xml.replace(b"15.2", b"&x;"),
                     xml.replace(pair, pair + b"<key>ProductBuildVersion</key><string>invalid</string>")):

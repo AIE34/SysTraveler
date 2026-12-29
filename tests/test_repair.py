@@ -154,6 +154,33 @@ class RepairTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repair.case_path(case)
 
+    def test_atomic_rechecks_immediately_before_replace(self):
+        for change in ("edit", "replace", "hardlink", "staging"):
+            with self.subTest(change=change), TemporaryDirectory() as tmp:
+                file = Path(tmp) / "fstab"
+                file.write_bytes(self.data)
+                other = file.with_name("other")
+
+                def concurrent_change(source, staged):
+                    if change == "edit":
+                        source.write_bytes(b"X" + self.data[1:])
+                    elif change == "replace":
+                        other.write_bytes(self.data)
+                        other.replace(source)
+                    elif change == "hardlink":
+                        other.hardlink_to(source)
+                    else:
+                        Path(staged).write_bytes(b"garbage")
+
+                with (patch.object(repair.os, "fchown", create=True),
+                      patch.object(repair.shutil, "copystat", side_effect=concurrent_change),
+                      patch.object(repair, "sync_directory") as sync,
+                      self.assertRaises(ValueError)):
+                    repair.atomic(file, self.data, b"changed")
+                sync.assert_not_called()
+                self.assertEqual(file.read_bytes(), b"X" + self.data[1:] if change == "edit" else self.data)
+                self.assertEqual(set(Path(tmp).iterdir()), {file, other} if change == "hardlink" else {file})
+
     def test_stale_file(self):
         with TemporaryDirectory() as tmp:
             file = Path(tmp) / "fstab"

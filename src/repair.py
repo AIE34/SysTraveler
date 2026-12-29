@@ -416,19 +416,41 @@ def sync_directory(path):
         os.close(fd)
 
 
-def atomic(file, before, after):
-    """核对当前内容后在同目录写临时文件并替换。调用方负责独占目标和保存备份。"""
-    if file.read_bytes() != before:
+def _snapshot(file, expected, previous=None):
+    """在独占挂载内复核文件身份、元数据及有界内容，避免替换期间覆盖已发生的更改。"""
+    info = file.lstat()
+
+    def matches(current):
+        return (stat.S_ISREG(current.st_mode) and current.st_nlink == 1
+                and current.st_size == len(expected) and os.path.samestat(info, current)
+                and current.st_mtime_ns == info.st_mtime_ns and current.st_ctime_ns == info.st_ctime_ns
+                and current.st_mode == info.st_mode and current.st_uid == info.st_uid
+                and current.st_gid == info.st_gid)
+
+    if not matches(info) or (previous is not None and not matches(previous)):
         raise ValueError("配置已变化，请重新检查")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(file, flags), "rb") as stream:
+        if (not matches(os.fstat(stream.fileno())) or stream.read(len(expected) + 1) != expected
+                or not matches(file.lstat())):
+            raise ValueError("配置已变化，请重新检查")
+    return info
+
+
+def atomic(file, before, after):
+    """同目录暂存并在提交前再次复核。调用方仍须独占目标并保留备份。"""
+    info = _snapshot(file, before)
     fd, name = tempfile.mkstemp(dir=file.parent)
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(after)
             out.flush()
-            info = file.stat()
             os.fchown(out.fileno(), info.st_uid, info.st_gid)
             shutil.copystat(file, name)
             os.fsync(out.fileno())
+            staged = os.fstat(out.fileno())
+        _snapshot(Path(name), after, staged)
+        _snapshot(file, before, info)
         os.replace(name, file)
         sync_directory(file.parent)
     finally:

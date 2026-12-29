@@ -75,14 +75,16 @@ def read_snapshot(path, limit=LIMIT):
              | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(os.open(path, flags), "rb") as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or not unchanged(info, before):
+        # Windows 路径和句柄的时间戳来源可能不同，元数据仅在同类快照间比较。
+        if (not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before)
+                or info.st_size != before.st_size):
             raise ValueError("文件已变化，请重新预览")
         if before.st_size > limit:
             raise ValueError("文件超过 4 MiB，请分批导入" if limit == LIMIT else f"文件超过 {limit // 1024} KiB")
         raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
         if (len(raw) != before.st_size or not unchanged(before, after)
-                or not unchanged(after, path.lstat())):
+                or not unchanged(info, path.lstat())):
             raise ValueError("文件已变化，请重新预览")
         return raw
 

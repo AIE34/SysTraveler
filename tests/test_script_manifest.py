@@ -39,6 +39,20 @@ class ScriptManifestTests(unittest.TestCase):
         self.assertIn("请求写入", output.getvalue())
         self.assertIn("已禁用", output.getvalue())
 
+    def test_handle_clock_is_compared_only_with_handle_clock(self):
+        from types import SimpleNamespace
+        self.write(self.row, self.row)
+        info = self.path.lstat()
+        fields = {key: getattr(info, key) for key in
+                  ("st_ino", "st_dev", "st_mode", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")}
+        fields["st_ctime_ns"] += 100
+        handle = SimpleNamespace(**fields)
+        with patch.object(os, "fstat", return_value=handle), self.assertRaisesRegex(ValueError, "重复"):
+            scripts.preview(self.path)
+        changed = SimpleNamespace(**dict(fields, st_mtime_ns=fields["st_mtime_ns"] + 1))
+        with patch.object(os, "fstat", side_effect=[handle, changed]), self.assertRaisesRegex(ValueError, "变化"):
+            scripts.preview(self.path)
+
     def test_replaced_manifest_is_not_previewed(self):
         self.write(self.row)
         replacement = self.folder / "replacement.json"

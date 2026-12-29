@@ -289,6 +289,28 @@ class TestCLIIntegration(unittest.TestCase):
     def tearDown(self):
         i18n.set_mode("zh")
 
+    def test_boot_guides_are_readable_and_json_is_unchanged(self):
+        def render(lang, args):
+            with (mock.patch.object(sys, "argv", ["syst", "--lang", lang, "search", *args]),
+                  mock.patch.object(sys, "stdout", new_callable=io.StringIO) as buf):
+                cli.main()
+                return buf.getvalue()
+
+        for system, keys in (("windows", ("win.sequence", "win.bcd", "win.loader")),
+                             ("macos", ("mac.folder", "mac.prohibitory", "mac.volume", "mac.kernel")),
+                             ("debian", ("boot.mount",))):
+            for key in keys:
+                args = ["--system", system, "--plan", key]
+                baseline = json.loads(render("zh", args + ["--json"]))
+                self.assertTrue(baseline["advisory_only"])
+                self.assertIn(baseline["prerequisite"], render("zh", args))
+                for lang in ("ascii", "en"):
+                    text = render(lang, args)
+                    self.assertTrue((text if lang == "ascii" else text.replace("─", "-")).isascii(), text)
+                    self.assertNotIn("\\u", text)
+                    self.assertIn("backup", text)
+                    self.assertEqual(json.loads(render(lang, args + ["--json"])), baseline)
+
     def test_version_defined_without_hardcoding(self):
         self.assertIsInstance(cli.VERSION, str)
         self.assertTrue(cli.VERSION.strip())

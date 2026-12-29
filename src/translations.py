@@ -5,6 +5,25 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    # 启动文件指引
+    "确认设备已离线且有同一时间点的系统卷、EFI 分区及事务日志副本": "Take the device offline. Preserve matching copies of the system volume, EFI partition and transaction logs.",
+    "保留原始配置与日志。不要改写序号或清理日志，确认备份后仅在获批的隔离副本中由原生恢复工具评估": "Keep the original configuration and logs. Never edit sequence numbers or clear logs. Verify the backup and use native recovery tools only on an approved isolated copy.",
+    "重新核对副本头部及启动项并独立试启动。仍有不一致时停止写入，回到未改动的备份": "Recheck the header and boot entries, then test the copy independently. If they still disagree, stop writing and return to the untouched backup.",
+    "确认系统卷和启动分区身份，保留独立备份与恢复密钥": "Identify the system volume and boot partition. Keep an independent backup and the recovery key.",
+    "只读核对引导与系统文件。需要修复时，先获批准，在可还原副本中使用 Windows 恢复环境的启动修复": "Inspect boot and system files read-only. If repair is needed, get approval before using Startup Repair in Windows Recovery Environment on a restorable copy.",
+    "以目标原有的启动模式验证副本，失败时还原副本。未解析 BCD 内容": "Boot the copy in its original mode. Restore the copy on failure. BCD entries have not been parsed.",
+    "确认目标磁盘身份和启动卷归属，先保留可读数据及独立备份": "Identify the disk and startup volume. Preserve readable data and an independent backup.",
+    "若能进入系统，先核实默认启动磁盘。持续显示问号时在恢复环境核对磁盘可见性，仅在获批的隔离副本检查卷结构": "If the Mac starts, check the default startup disk. If the question mark persists, check disk visibility in Recovery. Inspect volume structure only on an approved isolated copy.",
+    "验证原机型可识别副本并能独立启动。出现读错时立即停止并保全原始介质": "Check that the original Mac model recognizes and boots the copy. Stop on read errors and preserve the original media.",
+    "核对机型、芯片、系统版本与构建的官方兼容范围，并验证备份可恢复": "Verify official support for this Mac model, chip, OS version and build. Test backup recovery.",
+    "在原生恢复环境核对启动卷。需要重新安装时只在获批且可还原的隔离目标上选择兼容版本": "Check the startup volume in macOS Recovery. If reinstallation is needed, choose a compatible version only on an approved, isolated and restorable target.",
+    "按对应机型验证启动和数据完整性。失败时还原隔离副本，不关闭启动安全策略": "Verify startup and data integrity for the model. Restore the isolated copy on failure. Keep startup security enabled.",
+    "确认机型、系统版本和卷组归属，并保留独立备份": "Confirm the Mac model, OS version and volume group. Keep an independent backup.",
+    "按机型进入 macOS 恢复，先核对启动卷。涉及写入时须另行审批，不降低启动安全策略": "Use macOS Recovery for this model and check the startup volume first. Writes require separate approval. Keep startup security settings intact.",
+    "在可还原的隔离环境验证启动，异常时停止并保留备份。目录线索不证明卷组完整": "Test startup in an isolated, restorable environment. Stop on errors and retain the backup. Directory evidence alone cannot establish volume group integrity.",
+    "确认原机磁盘齐全、卷已解锁，保留 fstab 备份和同次启动日志": "Account for all original disks and unlock the volumes. Keep an fstab backup and logs from the same boot.",
+    "只读核对挂载点、文件系统和完整 UUID。仅在引用确实失效且候选唯一时，经批准修复隔离副本": "Check the mount point, file system and full UUID read-only. Repair only an approved isolated copy after confirming a stale reference and a single replacement.",
+    "复查实际挂载点、UUID 和类型，按原引导模式试启动至登录提示。失败则保留日志并回滚副本": "Recheck the mounted path, UUID and type. Boot in the original mode to the login prompt. Preserve logs and roll back the copy on failure.",
     # 品牌与通用标签
     "系统旅人": "SysTraveler",
     "默认只读": "READ-ONLY",

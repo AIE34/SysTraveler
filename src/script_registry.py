@@ -35,6 +35,13 @@ def trusted(folder):
         raise ValueError("目录必须归当前用户所有")
 
 
+def _unchanged(before, after):
+    return (os.path.samestat(before, after) and before.st_size == after.st_size
+            and before.st_mode == after.st_mode and before.st_nlink == after.st_nlink
+            and before.st_uid == after.st_uid and before.st_gid == after.st_gid
+            and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns)
+
+
 def read_file(path, limit):
     # O_NONBLOCK 防止在检查与打开之间被替换为管道时阻塞。
     info = path.lstat()
@@ -44,12 +51,15 @@ def read_file(path, limit):
     with os.fdopen(fd, "rb") as stream:
         actual = os.fstat(fd)
         if (not stat.S_ISREG(actual.st_mode) or actual.st_nlink != 1
-                or not os.path.samestat(info, actual) or actual.st_uid != os.geteuid()
+                or not _unchanged(info, actual) or actual.st_uid != os.geteuid()
                 or actual.st_mode & 0o022):
             raise ValueError("文件属主、链接数或写权限不符合要求")
-        data = stream.read(limit + 1)
-        if not data or len(data) > limit:
+        if not 0 < actual.st_size <= limit:
             raise ValueError("文件为空或超过大小限制")
+        data = stream.read(limit + 1)
+        if (len(data) != actual.st_size or not _unchanged(actual, os.fstat(fd))
+                or not _unchanged(actual, path.lstat())):
+            raise ValueError("读取期间文件已变化，请重新核对")
         return data
 
 
@@ -144,7 +154,7 @@ def inspect_registry(path=None, *, remove=False, confirm=None):
     if remove:
         report["confirmation"] = "unregister-" + token
         if confirm is not None:
-            if confirm != report["confirmation"] or not os.path.samestat(info, target.lstat()):
+            if confirm != report["confirmation"] or not _unchanged(info, target.lstat()):
                 raise ValueError("撤销确认不符或记录已变化")
             target.unlink()
             report.update(registered=False, read_only=False)

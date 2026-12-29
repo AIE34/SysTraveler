@@ -101,6 +101,50 @@ class RegistrationTests(unittest.TestCase):
             registry.register(self.path, digest)
         self.assertFalse(self.target.exists())
 
+    def test_read_rejects_changes_before_return(self):
+        for change in ("replace", "edit", "permission", "link"):
+            with self.subTest(change=change):
+                source = self.source / change
+                source.write_bytes(b"original")
+                source.chmod(0o600)
+                other = source.with_suffix(".other")
+                original_fstat = os.fstat
+                calls = 0
+
+                def changed(fd):
+                    nonlocal calls
+                    calls += 1
+                    if calls == 2:
+                        if change == "replace":
+                            other.write_bytes(b"original")
+                            other.replace(source)
+                        elif change == "edit":
+                            source.write_bytes(b"modified")
+                            os.utime(source, (1, 1))
+                        elif change == "permission":
+                            source.chmod(0o622)
+                        else:
+                            other.hardlink_to(source)
+                    return original_fstat(fd)
+
+                with patch.object(registry.os, "fstat", side_effect=changed):
+                    with self.assertRaisesRegex(ValueError, "变化"):
+                        registry.read_file(source, 8)
+                self.assertTrue(source.exists())
+
+    def test_changed_record_between_validation_and_unlink_is_preserved(self):
+        registry.register(self.path, registry.register(self.path, None)["digest"])
+        token = registry.inspect_registry(remove=True)["confirmation"]
+        original = registry.digest
+
+        def changed(data):
+            self.target.write_bytes(b"new record")
+            return original(data)
+
+        with patch.object(registry, "digest", side_effect=changed), self.assertRaises(ValueError):
+            registry.inspect_registry(remove=True, confirm=token)
+        self.assertEqual(self.target.read_bytes(), b"new record")
+
     def test_reject_write_and_empty_or_oversize(self):
         for data in (b"", b"x" * (registry.SCRIPT_LIMIT + 1)):
             self.script.write_bytes(data)

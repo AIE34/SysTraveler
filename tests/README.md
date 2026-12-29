@@ -345,3 +345,7 @@ v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/dist
 按 [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Process%20Exit%20Codes) 构造 226/NAMESPACE 主进程、控制进程和噪声样本。打包版通过离线探针导出、禁用登记、确认后规则比对及知识卡查询，结果保持历史作用域。
 
 运行 `python3 -B tests/offline_retrieval.py`，首条 38/38、留空 3/3、禁入 17/17、模拟云端超时及本地超时和同分各 41/41，当前证据优先 12/12。未调用外部模型。
+
+### v3.8.39 登记与报告读取复核
+
+临时目录注入替换、等长改写、权限变更、新增硬链接及撤销前登记内容变化。打包版另跑 test_script_checks.py 的 12 项 CLI 与规则测试。仅核对读取和删除前的快照，仍要求可信私有目录，不能替代并发写入方之间的互斥。

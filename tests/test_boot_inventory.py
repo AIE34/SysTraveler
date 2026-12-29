@@ -179,6 +179,25 @@ class BootInventory(unittest.TestCase):
         wide = struct.pack(">IIIIQQII", 0xCAFEBABF, 1, intel, 0, 4096, 8192, 12, 0)
         self.assertEqual(boot.macho_architecture(wide, 12288), "x86_64")
 
+    def test_macho_declared_commands_fit_file_not_just_prefix(self):
+        for order, magic, cpu, header, align in (("<", 0xFEEDFACF, 0x0100000C, 32, 8),
+                                                 (">", 0xFEEDFACE, 7, 28, 4)):
+            for count, length in ((1, 16), (0, 8), (2, 8), (1, 8 + align // 2), (0xffffffff, 8)):
+                data = struct.pack(order + "6I", magic, cpu, 0, 2, count, length).ljust(header, b"0")
+                self.assertEqual(boot.macho_architecture(data, header + 15), "unconfirmed")
+                if count == 1 and length == 16:
+                    self.assertEqual(boot.macho_architecture(data, header + 16), boot.MACH_CPUS[cpu])
+
+    def test_macho_slice_identity_includes_cpu_subtype(self):
+        arm = 0x0100000C
+        fat = struct.pack(">II", 0xCAFEBABE, 2)
+        fat += struct.pack(">IIIII", arm, 0, 64, 32, 4)
+        for subtype, result in ((0, "unconfirmed"), (2, "aarch64")):
+            data = fat + struct.pack(">IIIII", arm, subtype, 96, 32, 4)
+            self.assertEqual(boot.macho_architecture(data, 128), result)
+        reserved = struct.pack(">IIIIQQII", 0xCAFEBABF, 1, arm, 0, 4096, 8192, 12, 1)
+        self.assertEqual(boot.macho_architecture(reserved, 12288), "unconfirmed")
+
     def test_macho_truncated_unknown_misaligned_or_overlapping(self):
         cpu = 0x0100000C
         header = struct.pack(">II", 0xCAFEBABE, 2)

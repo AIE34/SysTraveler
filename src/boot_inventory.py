@@ -73,7 +73,14 @@ def macho_architecture(data, size):
         if magic in (0xFEEDFACE, 0xFEEDFACF):
             cpu = int.from_bytes(data[4:8], order)
             wide = magic == 0xFEEDFACF
-            if len(data) < (32 if wide else 28) or wide != bool(cpu & 0x01000000):
+            header = 32 if wide else 28
+            if min(len(data), size) < header or wide != bool(cpu & 0x01000000):
+                return "unconfirmed"
+            # 加载命令至少含 cmd 和 cmdsize，表可超出读取前缀，但不能超出文件。
+            count = int.from_bytes(data[16:20], order)
+            length = int.from_bytes(data[20:24], order)
+            if (bool(count) != bool(length) or length < count * 8
+                    or length % (8 if wide else 4) or header + length > size):
                 return "unconfirmed"
             return MACH_CPUS.get(cpu, "unconfirmed")
 
@@ -82,11 +89,14 @@ def macho_architecture(data, size):
     count = int.from_bytes(data[4:8], "big")
     if not width or not 1 <= count <= 32 or 8 + width * count > len(data):
         return "unconfirmed"
-    names, intervals = set(), []
+    names, intervals, slices = set(), [], set()
     for i in range(count):
         start = 8 + width * i
         fmt = ">IIIII" if width == 20 else ">IIQQI"
-        cpu, _, offset, length, align = struct.unpack_from(fmt, data, start)
+        cpu, subtype, offset, length, align = struct.unpack_from(fmt, data, start)
+        if (cpu, subtype) in slices or (width == 32 and any(data[start + 28:start + 32])):
+            return "unconfirmed"
+        slices.add((cpu, subtype))
         if (cpu not in MACH_CPUS or align > 31 or offset % (1 << align)
                 or offset < 8 + width * count or length < (32 if cpu & 0x01000000 else 28)
                 or offset + length > size):

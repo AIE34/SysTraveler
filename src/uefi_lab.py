@@ -440,6 +440,17 @@ def verify_isolation(args, *, firmware="bios", base_format=None, require_backing
     return True
 
 
+def serial_window(previous, chunk, limit=262144):
+    """截断时标记残行，否则 echo 等前缀被移除可能制造挂载或登录证据。"""
+    data = previous + chunk
+    offset = len(data) - limit
+    if offset <= 0 or data[offset - 1] in (10, 13) or data[offset] in (10, 13):
+        return data[max(0, offset):]
+    tail = data[offset:]
+    # 保留后续告警内容。用非空前缀标记残行，直到收到换行。
+    return b"!" + tail[1:]
+
+
 def _strip_ansi(raw):
     if isinstance(raw, bytes):
         text = raw.decode("utf-8", errors="replace")
@@ -453,7 +464,9 @@ def _match_mount_line(text, mount_point, expected_uuid, expected_fs):
     if not expected_uuid:
         return False
     found = False
-    for line in text.splitlines():
+    for line in text.splitlines(keepends=True):
+        if not line.endswith(("\r", "\n")):
+            continue
         fields = line.split()
         if len(fields) != 3 or fields[0] != mount_point:
             continue
@@ -666,7 +679,7 @@ def _execute_qemu(cmd, pass_fds, account, groups, resource, timeout,
                 deadline = time.monotonic() + timeout
                 while time.monotonic() < deadline:
                     data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
-                    log = (log + base64_mod.b64decode(data))[-262144:]
+                    log = serial_window(log, base64_mod.b64decode(data))
                     ev = classify_boot_log(
                         log, process_started=True,
                         expected_esp_uuid=expected_esp_uuid,

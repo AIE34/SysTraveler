@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import repair
 import simulation
-from uefi_lab import classify_boot_log
+from uefi_lab import classify_boot_log, serial_window
 
 BOOT = "22222222-2222-4222-8222-222222222222"
 ESP = "C707-7420"
@@ -29,6 +29,17 @@ class BootEvidenceTests(unittest.TestCase):
                 self.assertEqual(result.level, "login_only")
         for login in ("echo syst-lab login:", "failed login:", "Last login:", "host login: incorrect", ""):
             self.assertFalse(classify_boot_log(ROW + "\n" + login, expected_boot_uuid=BOOT).passed)
+
+    def test_truncated_rows_are_not_evidence(self):
+        for text in (ROW + "\n" + LOGIN, LOGIN + "\n" + ROW + "\n"):
+            raw = text.encode()
+            for prefix in (b"echo ", b"# "):
+                clipped = serial_window(prefix, raw, len(raw))
+                self.assertFalse(classify_boot_log(clipped, expected_boot_uuid=BOOT).passed)
+            self.assertEqual(serial_window(b"noise\n", raw, len(raw)), raw)
+        tail = serial_window(b"long-line", b"echo ", 5)
+        self.assertFalse(classify_boot_log(serial_window(tail, raw), expected_boot_uuid=BOOT).passed)
+        self.assertFalse(classify_boot_log(LOGIN + "\n" + ROW, expected_boot_uuid=BOOT).passed)
 
     def test_uefi_requires_both_requested_mounts(self):
         def evidence(line):
@@ -51,5 +62,9 @@ class BootEvidenceTests(unittest.TestCase):
             read.side_effect = [base64.b64encode(chunk.encode()) for chunk in chunks]
             self.assertTrue(repair.boot(disk, BOOT, quiet=True))
             self.assertEqual(read.call_count, 3)
+            suffix = (ROW + "\n" + LOGIN + "\n").encode()
+            raw = b"echo " + suffix + b" " * (262144 - len(suffix))
+            read.side_effect = [base64.b64encode(raw), base64.b64encode(b"\nKernel panic")]
+            self.assertFalse(repair.boot(disk, BOOT, quiet=True))
             read.side_effect = [base64.b64encode(f"{ROW}\n{LOGIN}\nKernel panic".encode())]
             self.assertFalse(repair.boot(disk, BOOT, quiet=True))

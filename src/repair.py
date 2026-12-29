@@ -115,14 +115,14 @@ def config(path):
 def boot(disk, expected, quiet=False):
     """通过临时写层启动副本。仅同时看到登录提示和预期启动分区的挂载证据才判定通过。"""
     from simulation import layer, machine, accelerator, Monitor
-    from uefi_lab import classify_boot_log
+    from uefi_lab import classify_boot_log, serial_window
     with disk.open("rb") as stream, layer(disk.stat().st_size) as overlay, \
             machine(stream.fileno(), overlay, accelerator(), False) as proc:
         monitor = Monitor(proc)
         log = b""
         for _ in range(180):
             data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
-            log = (log + base64.b64decode(data))[-262144:]
+            log = serial_window(log, base64.b64decode(data))
             clean = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", log)
             evidence = classify_boot_log(clean, expected_boot_uuid=expected)
             if evidence.emergency_seen:

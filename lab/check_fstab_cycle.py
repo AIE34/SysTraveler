@@ -10,7 +10,7 @@ def check(root, profile="ext4"):
     good = b"22222222-2222-4222-8222-222222222222"
     if profile == "efi":
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile != "ext4":
+    elif profile not in ("ext4", "arm64"):
         raise ValueError("unknown profile")
     original = (root / "bootroot/etc/fstab").read_bytes()
     fixed = (root / "fixed.fstab").read_bytes()
@@ -37,6 +37,8 @@ def check(root, profile="ext4"):
                 expected.insert(1, "SYST-UEFI")
             if not mounted and not any("can't find UUID=" + bad.decode() in line for line in lines):
                 raise ValueError(stage + ": expected missing UUID")
+        if profile == "arm64":
+            expected.insert(0, "SYST-ARM64")
         if [s for s in lines if s.startswith("SYST-")] != ["SYST-INIT", *expected]:
             raise ValueError(stage + ": inconsistent guest markers")
         if not lines[-1].endswith("reboot: Power down"):

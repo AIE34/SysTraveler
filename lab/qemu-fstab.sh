@@ -2,15 +2,27 @@
 # Debian 13 amd64. No host mount, loop, sudo, network or existing disk input.
 set -euo pipefail
 profile=${3:-ext4}
-if [[ $profile != ext4 && $profile != efi ]]; then exit 2; fi
-if [[ $EUID == 0 || $# -lt 2 || $# -gt 3 || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi]' >&2
+case "$profile" in
+    ext4|efi) expected=amd64; count=3 ;;
+    arm64) expected=arm64; count=4 ;;
+    *) exit 2 ;;
+esac
+if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $profile == arm64 && $# != 4 ) || $1 != --run || ! -d $2 ]]; then
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|arm64 ARM64_ROOT]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(cd "$2" && pwd -P)
+G=$T
+module_root=$G
+emulator=(qemu-system-x86_64)
+if [[ $profile == arm64 ]]; then
+    G=$(cd "$4" && pwd -P)
+    module_root=$G/usr
+    emulator=(qemu-system-aarch64 -machine virt)
+fi
 umask 077
-work=$(mktemp -d /tmp/syst-fstab.XXXXXXXX)
+work=$(mktemp -d "${TMPDIR:-/tmp}"/syst-fstab.XXXXXXXX)
 echo "Private test workspace (retained for inspection): $work"
 cd "$work"
 python3 -B "$repo/scripts/package_local.py" --build --verify --output-dir "$work/pkg"
@@ -18,27 +30,34 @@ export PATH="$T/usr/sbin:$T/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$T/usr/lib/x86_64-linux-gnu"
 export MKE2FS_CONFIG="$T/etc/mke2fs.conf"
 export LC_ALL=C
-kernels=("$T"/boot/vmlinuz-*)
+kernels=("$G"/boot/vmlinuz-*)
 [[ ${#kernels[@]} == 1 && -f ${kernels[0]} ]]
 k=${kernels[0]##*/vmlinuz-}
-[[ $k =~ ^[0-9.+a-z-]+-amd64$ ]]
+[[ $k =~ ^[0-9.+a-z-]+-$expected$ ]]
 
 mkdir -p rescue/{bin,dev,etc,lib,lib64,proc,sys,run,tmp,mnt,usr/bin,usr/lib,var/lib/syst/cases} bootroot/{bin,dev,sys,proc,boot,etc,run} kernel outer/demo
 chmod 700 outer/demo
-cp "$T"/usr/bin/busybox rescue/bin/
+cp "$G"/usr/bin/busybox rescue/bin/
 ln -sf busybox rescue/bin/sh
-cp -a /usr/lib/python3.13 rescue/usr/lib/
-cp /usr/bin/python3.13 rescue/usr/bin/
-cp "$T"/usr/sbin/sfdisk /usr/sbin/blkid "$T"/usr/bin/{mount,umount} rescue/bin/
 cp pkg/syst rescue/bin/
-ldd rescue/bin/{sfdisk,blkid,mount,umount} rescue/usr/bin/python3.13 rescue/usr/lib/python3.13/lib-dynload/*.so | awk '$2=="=>" && $3~/^\// {print $3}' | sort -u | while read -r lib; do cp -L "$lib" rescue/lib/; done
-cp "$T"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rescue/lib64/
+if [[ $profile == arm64 ]]; then
+    cp -a "$G/usr/lib/python3.13" rescue/usr/lib/
+    cp "$G/usr/bin/python3.13" rescue/usr/bin/
+    cp "$G"/usr/sbin/{sfdisk,blkid} "$G"/usr/bin/{mount,umount} rescue/bin/
+    cp -a "$G"/usr/lib/aarch64-linux-gnu/*.so* rescue/lib/
+else
+    cp -a /usr/lib/python3.13 rescue/usr/lib/
+    cp /usr/bin/python3.13 rescue/usr/bin/
+    cp "$T"/usr/sbin/sfdisk /usr/sbin/blkid "$T"/usr/bin/{mount,umount} rescue/bin/
+    ldd rescue/bin/{sfdisk,blkid,mount,umount} rescue/usr/bin/python3.13 rescue/usr/lib/python3.13/lib-dynload/*.so | awk '$2=="=>" && $3~/^\// {print $3}' | sort -u | while read -r lib; do cp -L "$lib" rescue/lib/; done
+    cp "$T"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rescue/lib64/
+fi
 ln -sf /proc/self/mounts rescue/etc/mtab
 n=0
 modules=(ext4 virtio_blk loop)
 if [[ $profile == efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
 for m in "${modules[@]}"; do
- modprobe -d "$T" -S "$k" --show-depends "$m" > deps
+ modprobe -d "$module_root" -S "$k" --show-depends "$m" > deps
  while read -r kind f rest; do
   [[ $kind == insmod ]] || continue
   n=$((n+1)); xz -dc "$f" > "rescue/$(printf %03d "$n").ko"
@@ -48,7 +67,7 @@ cp -a rescue/lib rescue/lib64 bootroot/
 cp rescue/bin/{busybox,mount,blkid} bootroot/bin/
 ln -sf busybox bootroot/bin/sh
 ln -sf /proc/self/mounts bootroot/etc/mtab
-cp "$T"/boot/vmlinuz-* kernel/
+cp "$G"/boot/vmlinuz-* kernel/
 echo 11111111-1111-4111-8111-111111111111 > outer/demo/root.uuid
 echo 'UUID=11111111-1111-4111-8111-111111111111 / ext4 ro 0 1' >bootroot/etc/fstab
 if [[ $profile == efi ]]; then
@@ -93,6 +112,7 @@ exec </dev/console >/dev/console 2>&1
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 echo SYST-INIT
+if [ "$(uname -m)" = aarch64 ]; then echo SYST-ARM64; fi
 for f in /*.ko; do insmod "$f" || poweroff -f; done
 sleep 1
 ls /dev/vd*
@@ -153,9 +173,10 @@ GRUB
     boot_size=64
     partition='size=131072,type=U'
 else
-    mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img 32M
     boot_size=32
-    partition='size=65536'
+    if [[ $profile == arm64 ]]; then boot_size=64; fi
+    mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img "${boot_size}M"
+    partition="size=$((boot_size * 2048))"
 fi
 truncate -s "$((68 + boot_size))M" outer/demo/disk.raw
 printf 'label: gpt\nstart=2048,size=131072\nstart=133120,%s\n' "$partition" |
@@ -175,12 +196,14 @@ guest() {
         cp "$T/usr/share/OVMF/OVMF_VARS_4M.fd" "$3.fd"
         loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$T/usr/share/OVMF/OVMF_CODE_4M.fd"
                 -drive "if=pflash,format=raw,unit=1,file=$3.fd")
+    elif [[ $profile == arm64 ]]; then
+        loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=ttyAMA0 panic=-1 quiet stage=$1")
     else
         loader=(-bios "$T/usr/share/seabios/bios-256k.bin" -kernel "${kernels[0]}"
                 -initrd initrd -append "console=ttyS0 panic=-1 quiet stage=$1")
     fi
     echo "Starting $3"
-    timeout 180 qemu-system-x86_64 -accel tcg -cpu max -m 640 -nodefaults \
+    timeout 180 "${emulator[@]}" -accel tcg -cpu max -m 640 -nodefaults \
         -no-user-config -display none -serial stdio -monitor none -nic none -no-reboot \
         -L "$T/usr/share/qemu" "${loader[@]}" \
         -drive "file=$2,format=raw,if=virtio,readonly=$mode" > "$3.log" 2>&1

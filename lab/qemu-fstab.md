@@ -39,3 +39,14 @@ bash lab/qemu-fstab.sh --run /path/to/extracted-debian efi
 2026-12-29 用 QEMU TCG x86_64、OVMF 2025.02、Debian Linux 6.12.122 和打包版 syst 验证。初始启动时 /boot/efi 引用了不存在的 C707-7421。预览、确认修复为 C707-7420 后重新引导，验证 /dev/vda2 在 /boot/efi 只读挂载且 BOOTX64.EFI 非空。回滚后重现原 UUID 缺失。两次预览均未修改镜像，备份与回滚配置和原始配置逐字节相同，两份输出的整个 EFI 分区均与输入一致。
 
 此处引导器本身完好。验证不涉及改写引导器、Secure Boot、系统服务或物理机固件。
+
+## v3.8.33 ARM64 ext4 演练
+
+主机仍为 Debian 13 amd64，在主机工具目录追加 qemu-system-arm。另建只放 ARM64 软件包的目录，将 Debian arm64 的 linux-image-6.12.122+deb13-arm64、busybox-static、mount、fdisk、util-linux、python3.13-minimal、libpython3.13-stdlib 及其依赖解包到此。使用主机版 depmod；此处的解包目录内模块位于 usr/lib/modules。
+
+```sh
+depmod -b /path/to/arm64/usr 6.12.122+deb13-arm64
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64 /path/to/arm64
+```
+
+可指定绝对路径 TMPDIR 存放临时文件。QEMU TCG 使用 virt 机器、串口 ttyAMA0，直接加载 ARM64 内核。根分区和 /boot 各 64 MiB，救援和目标环境均运行 AArch64 用户空间，五次启动逐次检查 uname -m。2026-12-29 在该环境中执行打包版预览、修复和回滚，三次目标挂载依次为原 UUID 缺失、正确挂载、原 UUID 缺失，配置摘要与 x86_64 ext4 记录一致，启动分区内容保持不变。没有测试板级固件、设备树、真实 ARM 硬件或发行版完整登录。

@@ -46,6 +46,20 @@ class CycleEvidence(unittest.TestCase):
     def test_cycle(self):
         check(self.root)
 
+    def test_arm64_requires_guest_architecture_at_every_stage(self):
+        logs = list(self.root.glob("*.log"))
+        self.assertEqual(len(logs), 5)
+        for path in logs:
+            path.write_bytes(path.read_bytes().replace(b"SYST-INIT", b"SYST-INIT\nSYST-ARM64"))
+        check(self.root, "arm64")
+        for path in logs:
+            with self.subTest(stage=path.name):
+                original = path.read_bytes()
+                path.write_bytes(original.replace(b"SYST-ARM64", b""))
+                with self.assertRaises(ValueError):
+                    check(self.root, "arm64")
+                path.write_bytes(original)
+
     def test_efi_requires_firmware_for_all_boots(self):
         self.evidence(efi=True)
         check(self.root, "efi")

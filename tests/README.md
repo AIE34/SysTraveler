@@ -319,3 +319,7 @@ v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/dist
 ### v3.8.32 EFI 挂载验证
 
 [QEMU EFI 演练](../lab/qemu-fstab.md)覆盖固件启动、挂载、恢复及回滚，另复跑直接加载内核的 ext4 模式。单测分别删除三次目标启动中的 UEFI 证据，验证均被拒绝。
+
+### v3.8.33 ARM64 虚拟机
+
+[ARM64 客机演练](../lab/qemu-fstab.md)包含两次救援启动和三次目标启动。单测逐次移除架构标记，确认任何一次缺失都拒绝通过。

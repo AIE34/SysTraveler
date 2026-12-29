@@ -4,11 +4,11 @@ set -euo pipefail
 profile=${3:-ext4}
 case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
-    arm64) expected=arm64; count=4 ;;
+    arm64|arm64-efi) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
-if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $profile == arm64 && $# != 4 ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|arm64 ARM64_ROOT]' >&2
+if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $expected == arm64 && $# != 4 ) || $1 != --run || ! -d $2 ]]; then
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -16,7 +16,7 @@ T=$(cd "$2" && pwd -P)
 G=$T
 module_root=$G
 emulator=(qemu-system-x86_64)
-if [[ $profile == arm64 ]]; then
+if [[ $expected == arm64 ]]; then
     G=$(cd "$4" && pwd -P)
     module_root=$G/usr
     emulator=(qemu-system-aarch64 -machine virt)
@@ -40,7 +40,7 @@ chmod 700 outer/demo
 cp "$G"/usr/bin/busybox rescue/bin/
 ln -sf busybox rescue/bin/sh
 cp pkg/syst rescue/bin/
-if [[ $profile == arm64 ]]; then
+if [[ $expected == arm64 ]]; then
     cp -a "$G/usr/lib/python3.13" rescue/usr/lib/
     cp "$G/usr/bin/python3.13" rescue/usr/bin/
     cp "$G"/usr/sbin/{sfdisk,blkid} "$G"/usr/bin/{mount,umount} rescue/bin/
@@ -55,7 +55,7 @@ fi
 ln -sf /proc/self/mounts rescue/etc/mtab
 n=0
 modules=(ext4 virtio_blk loop)
-if [[ $profile == efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
+if [[ $profile == *efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
 for m in "${modules[@]}"; do
  modprobe -d "$module_root" -S "$k" --show-depends "$m" > deps
  while read -r kind f rest; do
@@ -70,7 +70,7 @@ ln -sf /proc/self/mounts bootroot/etc/mtab
 cp "$G"/boot/vmlinuz-* kernel/
 echo 11111111-1111-4111-8111-111111111111 > outer/demo/root.uuid
 echo 'UUID=11111111-1111-4111-8111-111111111111 / ext4 ro 0 1' >bootroot/etc/fstab
-if [[ $profile == efi ]]; then
+if [[ $profile == *efi ]]; then
     mkdir bootroot/boot/efi
     echo 'UUID=C707-7421 /boot/efi vfat ro 0 2' >>bootroot/etc/fstab
     echo C707-7420 > rescue/boot.uuid
@@ -87,8 +87,10 @@ verify_mount() {
  if [ -d /boot/efi ]; then
   [ -d /sys/firmware/efi ] || return 1
   echo SYST-UEFI
+  boot_file=BOOTX64.EFI
+  if [ "$(/bin/busybox uname -m)" = aarch64 ]; then boot_file=BOOTAA64.EFI; fi
   /bin/mount /boot/efi && /bin/busybox grep -q '^/dev/vda2 /boot/efi vfat ro' /proc/mounts &&
-   [ -s /boot/efi/EFI/BOOT/BOOTX64.EFI ]
+   [ -s /boot/efi/EFI/BOOT/$boot_file ]
  else
   /bin/mount /boot && /bin/busybox grep -q '^/dev/vda2 /boot ext4 ro' /proc/mounts && [ -s /boot/vmlinuz-* ]
  fi
@@ -153,28 +155,41 @@ debugfs -w -R 'set_inode_field /etc/fstab gid 0' root.img
 chmod 755 rescue/init
 (cd rescue && find . -print0 | cpio --null -o -H newc --owner=0:0) > initrd
 
-if [[ $profile == efi ]]; then
-    cat > grub.cfg <<'GRUB'
+if [[ $profile == *efi ]]; then
+    boot_file=BOOTX64.EFI
+    grub_platform=x86_64-efi
+    serial=ttyS0
+    boot_size=64
+    firmware="$T/usr/share/OVMF/OVMF_CODE_4M.fd"
+    variables="$T/usr/share/OVMF/OVMF_VARS_4M.fd"
+    if [[ $expected == arm64 ]]; then
+        boot_file=BOOTAA64.EFI
+        grub_platform=arm64-efi
+        serial=ttyAMA0
+        boot_size=96
+        firmware="$T/usr/share/AAVMF/AAVMF_CODE.fd"
+        variables="$T/usr/share/AAVMF/AAVMF_VARS.fd"
+    fi
+    cat > grub.cfg <<GRUB
 search --no-floppy --fs-uuid --set=root C707-7420
-linux /vmlinuz console=ttyS0 panic=-1 quiet stage=boot
+linux /vmlinuz console=$serial panic=-1 quiet stage=boot
 initrd /initrd.gz
 boot
 GRUB
-    grub-mkstandalone -d "$T/usr/lib/grub/x86_64-efi" -O x86_64-efi \
+    grub-mkstandalone -d "$G/usr/lib/grub/$grub_platform" -O "$grub_platform" \
         --locales="" --fonts="" --themes="" --modules="part_gpt fat search search_fs_uuid linux" \
-        -o BOOTX64.EFI "boot/grub/grub.cfg=grub.cfg"
+        -o "$boot_file" "boot/grub/grub.cfg=grub.cfg"
     gzip -1c initrd > initrd.gz
-    truncate -s 64M boot.img
+    truncate -s "${boot_size}M" boot.img
     mkfs.fat -F 32 -i C7077420 boot.img
     mmd -i boot.img ::/EFI ::/EFI/BOOT
-    mcopy -i boot.img BOOTX64.EFI ::/EFI/BOOT/
+    mcopy -i boot.img "$boot_file" ::/EFI/BOOT/
     mcopy -i boot.img "${kernels[0]}" ::/vmlinuz
     mcopy -i boot.img initrd.gz ::/
-    boot_size=64
-    partition='size=131072,type=U'
+    partition="size=$((boot_size * 2048)),type=U"
 else
     boot_size=32
-    if [[ $profile == arm64 ]]; then boot_size=64; fi
+    if [[ $expected == arm64 ]]; then boot_size=64; fi
     mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img "${boot_size}M"
     partition="size=$((boot_size * 2048))"
 fi
@@ -183,7 +198,7 @@ printf 'label: gpt\nstart=2048,size=131072\nstart=133120,%s\n' "$partition" |
     sfdisk --no-reread --no-tell-kernel outer/demo/disk.raw >/dev/null
 dd if=root.img of=outer/demo/disk.raw bs=1M seek=1 conv=notrunc,sparse status=none
 dd if=boot.img of=outer/demo/disk.raw bs=1M seek=65 conv=notrunc,sparse status=none
-mke2fs -q -t ext4 -d outer -L SYSTLAB state.img 192M
+mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((128 + boot_size))M"
 guest() {
     local mode=on
     [[ -f $2 && ! -L $2 ]]
@@ -192,11 +207,11 @@ guest() {
         mode=off
     fi
     local -a loader
-    if [[ $profile == efi && $1 == boot ]]; then
-        cp "$T/usr/share/OVMF/OVMF_VARS_4M.fd" "$3.fd"
-        loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$T/usr/share/OVMF/OVMF_CODE_4M.fd"
+    if [[ $profile == *efi && $1 == boot ]]; then
+        cp "$variables" "$3.fd"
+        loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware"
                 -drive "if=pflash,format=raw,unit=1,file=$3.fd")
-    elif [[ $profile == arm64 ]]; then
+    elif [[ $expected == arm64 ]]; then
         loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=ttyAMA0 panic=-1 quiet stage=$1")
     else
         loader=(-bios "$T/usr/share/seabios/bios-256k.bin" -kernel "${kernels[0]}"

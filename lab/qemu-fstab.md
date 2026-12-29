@@ -50,3 +50,15 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64 /path/to/arm64
 ```
 
 可指定绝对路径 TMPDIR 存放临时文件。QEMU TCG 使用 virt 机器、串口 ttyAMA0，直接加载 ARM64 内核。根分区和 /boot 各 64 MiB，救援和目标环境均运行 AArch64 用户空间，五次启动逐次检查 uname -m。2026-12-29 在该环境中执行打包版预览、修复和回滚，三次目标挂载依次为原 UUID 缺失、正确挂载、原 UUID 缺失，配置摘要与 x86_64 ext4 记录一致，启动分区内容保持不变。没有测试板级固件、设备树、真实 ARM 硬件或发行版完整登录。
+
+## v3.8.34 ARM64 EFI 演练
+
+在 ARM64 ext4 演练的基础上，主机工具目录追加 qemu-efi-aarch64、grub-common、dosfstools、mtools 及依赖，ARM64 目录追加 grub-efi-arm64-bin。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-efi /path/to/arm64
+```
+
+2026-12-29 使用 AAVMF 2025.02、GRUB 2.12、Linux 6.12.122+deb13-arm64 和 96 MiB FAT32 EFI 分区。三次目标启动均使用新固件变量副本，加载 BOOTAA64.EFI，检查 UEFI 和 aarch64 证据。两次救援启动直接加载 ARM64 内核。原始挂载失败，经确认修复后只读挂载成功，回滚后再现原 UUID 缺失。两次预览镜像不变，核对备份、审计及整个 EFI 分区。另复跑 x86_64 EFI 模式。
+
+从 ARM64 与 x86_64 演练的 FAT 镜像中分别导出实际引导程序至同一 EFI/BOOT 目录，在打包版上运行 `syst boot-files ROOT --efi ESP --architecture --json`，两个文件均返回 `match` 且 `authorized` 为 false。未验证签名、Secure Boot、厂商固件或真机。

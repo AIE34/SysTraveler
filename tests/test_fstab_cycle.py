@@ -60,6 +60,21 @@ class CycleEvidence(unittest.TestCase):
                     check(self.root, "arm64")
                 path.write_bytes(original)
 
+    def test_arm64_efi_requires_both_evidence_types(self):
+        self.evidence(efi=True)
+        with self.assertRaises(ValueError):
+            check(self.root, "arm64-efi")
+        for path in self.root.glob("*.log"):
+            path.write_bytes(path.read_bytes().replace(b"SYST-INIT", b"SYST-INIT\nSYST-ARM64"))
+        check(self.root, "arm64-efi")
+        for profile in ("efi", "arm64"):
+            with self.assertRaises(ValueError):
+                check(self.root, profile)
+        path = self.root / "fixed.log"
+        path.write_bytes(path.read_bytes().replace(b"SYST-UEFI", b""))
+        with self.assertRaises(ValueError):
+            check(self.root, "arm64-efi")
+
     def test_efi_requires_firmware_for_all_boots(self):
         self.evidence(efi=True)
         check(self.root, "efi")

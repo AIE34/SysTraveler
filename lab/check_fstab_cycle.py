@@ -8,7 +8,7 @@ from pathlib import Path
 def check(root, profile="ext4"):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
-    if profile == "efi":
+    if profile in ("efi", "arm64-efi"):
         bad, good = b"C707-7421", b"C707-7420"
     elif profile not in ("ext4", "arm64"):
         raise ValueError("unknown profile")
@@ -33,11 +33,11 @@ def check(root, profile="ext4"):
         else:
             mounted = stage == "fixed"
             expected = ["SYST-TARGET-INIT", "SYST-TARGET-MOUNTED" if mounted else "SYST-TARGET-FAILED"]
-            if profile == "efi":
+            if profile in ("efi", "arm64-efi"):
                 expected.insert(1, "SYST-UEFI")
             if not mounted and not any("can't find UUID=" + bad.decode() in line for line in lines):
                 raise ValueError(stage + ": expected missing UUID")
-        if profile == "arm64":
+        if profile in ("arm64", "arm64-efi"):
             expected.insert(0, "SYST-ARM64")
         if [s for s in lines if s.startswith("SYST-")] != ["SYST-INIT", *expected]:
             raise ValueError(stage + ": inconsistent guest markers")

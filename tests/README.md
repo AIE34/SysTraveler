@@ -323,3 +323,7 @@ v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/dist
 ### v3.8.33 ARM64 虚拟机
 
 [ARM64 客机演练](../lab/qemu-fstab.md)包含两次救援启动和三次目标启动。单测逐次移除架构标记，确认任何一次缺失都拒绝通过。
+
+### v3.8.34 ARM64 EFI 与 x86_64 EFI
+
+[两种架构的虚拟固件测试](../lab/qemu-fstab.md)分别从 FAT32 引导，验证修复、备份及回滚。单测拒绝缺少架构或固件标记，以及误用另一模式的记录。

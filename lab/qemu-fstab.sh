@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Debian 13 amd64. No host mount, loop, sudo, network or existing disk input.
 set -euo pipefail
-if [[ $EUID == 0 || $# != 2 || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT' >&2
+profile=${3:-ext4}
+if [[ $profile != ext4 && $profile != efi ]]; then exit 2; fi
+if [[ $EUID == 0 || $# -lt 2 || $# -gt 3 || $1 != --run || ! -d $2 ]]; then
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -33,7 +35,9 @@ ldd rescue/bin/{sfdisk,blkid,mount,umount} rescue/usr/bin/python3.13 rescue/usr/
 cp "$T"/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rescue/lib64/
 ln -sf /proc/self/mounts rescue/etc/mtab
 n=0
-for m in ext4 virtio_blk loop; do
+modules=(ext4 virtio_blk loop)
+if [[ $profile == efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
+for m in "${modules[@]}"; do
  modprobe -d "$T" -S "$k" --show-depends "$m" > deps
  while read -r kind f rest; do
   [[ $kind == insmod ]] || continue
@@ -46,16 +50,31 @@ ln -sf busybox bootroot/bin/sh
 ln -sf /proc/self/mounts bootroot/etc/mtab
 cp "$T"/boot/vmlinuz-* kernel/
 echo 11111111-1111-4111-8111-111111111111 > outer/demo/root.uuid
-cat >bootroot/etc/fstab <<EOF
-UUID=11111111-1111-4111-8111-111111111111 / ext4 ro 0 1
-UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro,noload 0 2
-EOF
+echo 'UUID=11111111-1111-4111-8111-111111111111 / ext4 ro 0 1' >bootroot/etc/fstab
+if [[ $profile == efi ]]; then
+    mkdir bootroot/boot/efi
+    echo 'UUID=C707-7421 /boot/efi vfat ro 0 2' >>bootroot/etc/fstab
+    echo C707-7420 > rescue/boot.uuid
+else
+    echo 'UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro,noload 0 2' >>bootroot/etc/fstab
+    echo 22222222-2222-4222-8222-222222222222 > rescue/boot.uuid
+fi
 cat >bootroot/init <<'EOF'
 #!/bin/sh
 [ "$$" = 1 ] || exit 2
 export PATH=/bin
 echo SYST-TARGET-INIT
-if /bin/mount /boot && /bin/busybox grep -q '^/dev/vda2 /boot ext4 ro' /proc/mounts && [ -s /boot/vmlinuz-* ]; then
+verify_mount() {
+ if [ -d /boot/efi ]; then
+  [ -d /sys/firmware/efi ] || return 1
+  echo SYST-UEFI
+  /bin/mount /boot/efi && /bin/busybox grep -q '^/dev/vda2 /boot/efi vfat ro' /proc/mounts &&
+   [ -s /boot/efi/EFI/BOOT/BOOTX64.EFI ]
+ else
+  /bin/mount /boot && /bin/busybox grep -q '^/dev/vda2 /boot ext4 ro' /proc/mounts && [ -s /boot/vmlinuz-* ]
+ fi
+}
+if verify_mount; then
  echo SYST-TARGET-MOUNTED
 else
  echo SYST-TARGET-FAILED
@@ -88,7 +107,7 @@ esac
 cd /var/lib/syst/cases
 chown -R 0:0 demo
 chmod 700 demo
-uid=22222222-2222-4222-8222-222222222222
+uid=$(cat /boot.uuid)
 run() { python3.13 -I -X utf8 /bin/syst repair --case demo "$@"; }
 case "$(cat /proc/cmdline)" in
  *stage=fix*) set -- --uuid "$uid";;
@@ -111,16 +130,39 @@ GUEST
 
 debugfs -w -R 'set_inode_field /etc/fstab uid 0' root.img
 debugfs -w -R 'set_inode_field /etc/fstab gid 0' root.img
-mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img 32M
-truncate -s 100M outer/demo/disk.raw
-printf 'label: gpt\nstart=2048,size=131072\nstart=133120,size=65536\n' |
-    sfdisk --no-reread --no-tell-kernel outer/demo/disk.raw >/dev/null
-dd if=root.img of=outer/demo/disk.raw bs=1M seek=1 conv=notrunc,sparse status=none
-dd if=boot.img of=outer/demo/disk.raw bs=1M seek=65 conv=notrunc,sparse status=none
-mke2fs -q -t ext4 -d outer -L SYSTLAB state.img 160M
 chmod 755 rescue/init
 (cd rescue && find . -print0 | cpio --null -o -H newc --owner=0:0) > initrd
 
+if [[ $profile == efi ]]; then
+    cat > grub.cfg <<'GRUB'
+search --no-floppy --fs-uuid --set=root C707-7420
+linux /vmlinuz console=ttyS0 panic=-1 quiet stage=boot
+initrd /initrd.gz
+boot
+GRUB
+    grub-mkstandalone -d "$T/usr/lib/grub/x86_64-efi" -O x86_64-efi \
+        --locales="" --fonts="" --themes="" --modules="part_gpt fat search search_fs_uuid linux" \
+        -o BOOTX64.EFI "boot/grub/grub.cfg=grub.cfg"
+    gzip -1c initrd > initrd.gz
+    truncate -s 64M boot.img
+    mkfs.fat -F 32 -i C7077420 boot.img
+    mmd -i boot.img ::/EFI ::/EFI/BOOT
+    mcopy -i boot.img BOOTX64.EFI ::/EFI/BOOT/
+    mcopy -i boot.img "${kernels[0]}" ::/vmlinuz
+    mcopy -i boot.img initrd.gz ::/
+    boot_size=64
+    partition='size=131072,type=U'
+else
+    mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img 32M
+    boot_size=32
+    partition='size=65536'
+fi
+truncate -s "$((68 + boot_size))M" outer/demo/disk.raw
+printf 'label: gpt\nstart=2048,size=131072\nstart=133120,%s\n' "$partition" |
+    sfdisk --no-reread --no-tell-kernel outer/demo/disk.raw >/dev/null
+dd if=root.img of=outer/demo/disk.raw bs=1M seek=1 conv=notrunc,sparse status=none
+dd if=boot.img of=outer/demo/disk.raw bs=1M seek=65 conv=notrunc,sparse status=none
+mke2fs -q -t ext4 -d outer -L SYSTLAB state.img 192M
 guest() {
     local mode=on
     [[ -f $2 && ! -L $2 ]]
@@ -128,11 +170,19 @@ guest() {
         [[ $2 == state.img ]]
         mode=off
     fi
+    local -a loader
+    if [[ $profile == efi && $1 == boot ]]; then
+        cp "$T/usr/share/OVMF/OVMF_VARS_4M.fd" "$3.fd"
+        loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$T/usr/share/OVMF/OVMF_CODE_4M.fd"
+                -drive "if=pflash,format=raw,unit=1,file=$3.fd")
+    else
+        loader=(-bios "$T/usr/share/seabios/bios-256k.bin" -kernel "${kernels[0]}"
+                -initrd initrd -append "console=ttyS0 panic=-1 quiet stage=$1")
+    fi
     echo "Starting $3"
     timeout 180 qemu-system-x86_64 -accel tcg -cpu max -m 640 -nodefaults \
         -no-user-config -display none -serial stdio -monitor none -nic none -no-reboot \
-        -L "$T/usr/share/qemu" -bios "$T/usr/share/seabios/bios-256k.bin" \
-        -kernel "${kernels[0]}" -initrd initrd -append "console=ttyS0 panic=-1 quiet stage=$1" \
+        -L "$T/usr/share/qemu" "${loader[@]}" \
         -drive "file=$2,format=raw,if=virtio,readonly=$mode" > "$3.log" 2>&1
     grep '^SYST-' "$3.log"
 }
@@ -145,7 +195,7 @@ for stage in fix back; do
     grep -q '^SYST-CLEAN' "$stage.log"
     grep -q '^SYST-APPLIED' "$stage.log"
     debugfs -R "dump /demo/disk.raw $name.raw" state.img
-    cmp -i 65M -n 32M outer/demo/disk.raw "$name.raw"
+    cmp -i 65M -n "${boot_size}M" outer/demo/disk.raw "$name.raw"
     dd if="$name.raw" of="$name-root.img" bs=1M skip=1 count=64 status=none
     debugfs -R "dump /etc/fstab $name.fstab" "$name-root.img"
     guest boot "$name.raw" "$name"
@@ -154,4 +204,4 @@ digest=$(sha256sum fixed.fstab | cut -d' ' -f1)
 debugfs -R "dump /demo/$digest.bak original.bak" state.img
 debugfs -R 'dump /demo/audit.jsonl audit.jsonl' state.img
 sha256sum pkg/syst kernel/* bootroot/etc/fstab fixed.fstab restored.fstab original.bak
-/usr/bin/python3.13 -I "$repo/lab/check_fstab_cycle.py"
+/usr/bin/python3.13 -I "$repo/lab/check_fstab_cycle.py" "$profile"

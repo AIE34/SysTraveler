@@ -1,12 +1,17 @@
 """Validate local evidence from qemu-fstab.sh in its private working directory."""
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 
-def check(root):
+def check(root, profile="ext4"):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
+    if profile == "efi":
+        bad, good = b"C707-7421", b"C707-7420"
+    elif profile != "ext4":
+        raise ValueError("unknown profile")
     original = (root / "bootroot/etc/fstab").read_bytes()
     fixed = (root / "fixed.fstab").read_bytes()
     if original.count(bad) != 1 or fixed != original.replace(bad, good):
@@ -28,6 +33,8 @@ def check(root):
         else:
             mounted = stage == "fixed"
             expected = ["SYST-TARGET-INIT", "SYST-TARGET-MOUNTED" if mounted else "SYST-TARGET-FAILED"]
+            if profile == "efi":
+                expected.insert(1, "SYST-UEFI")
             if not mounted and not any("can't find UUID=" + bad.decode() in line for line in lines):
                 raise ValueError(stage + ": expected missing UUID")
         if [s for s in lines if s.startswith("SYST-")] != ["SYST-INIT", *expected]:
@@ -37,5 +44,5 @@ def check(root):
 
 
 if __name__ == "__main__":
-    check(Path.cwd())
+    check(Path.cwd(), *sys.argv[1:])
     print("PASS: boot failure, repair, boot mount, rollback, original failure")

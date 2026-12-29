@@ -1,6 +1,6 @@
 # VMware 救援环境与验证步骤
 
-[QEMU 中的 ext4 /boot 修复与回滚](qemu-fstab.md)
+[QEMU 中的启动分区挂载引用修复与回滚](qemu-fstab.md)
 
 [镜像来源](../catalog/sources.json) · [测试记录](../tests/README.md) · [实测与对比](../doc/evaluation.md)
 

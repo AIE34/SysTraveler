@@ -1,4 +1,4 @@
-# QEMU 中的 ext4 /boot 修复与回滚
+# QEMU 中的 启动分区挂载引用 修复与回滚
 
 在 Debian 13 amd64 的干净测试环境中，以普通用户运行。预留 2 GiB 空间和 640 MiB 客机内存。脚本使用本机的 Python 3.13 标准库、blkid、xz、ldd 和常规 GNU 工具。仅使用受信任的 Debian 软件包，脚本会执行解包目录内的程序。
 
@@ -10,7 +10,7 @@ bash lab/qemu-fstab.sh --run /path/to/extracted-debian
 
 脚本在 /tmp 新建私有目录，结束后保留镜像、审计、串口日志和校验材料供复核。仅在客机挂载和写入生成的测试副本。无网络、无主机盘直通，无需宿主 root。不要直接运行镜像中的 init。复核完成后可自行删除本次输出目录。
 
-目标盘是合成 GPT 镜像，含 64 MiB 根分区和 32 MiB 启动分区。QEMU 通过 -kernel 直接加载 Linux，由 initramfs 切换到目标根并运行最小 init。该测试覆盖启动时按 fstab 挂载 /boot，未覆盖 UEFI、GRUB、systemd、完整发行版登录、ARM 或物理机启动。
+默认 ext4 模式的目标盘是合成 GPT 镜像，含 64 MiB 根分区和 32 MiB 启动分区。QEMU 通过 -kernel 直接加载 Linux，由 initramfs 切换到目标根并运行最小 init。该测试覆盖启动时按 fstab 挂载 /boot，未覆盖 UEFI、GRUB、systemd、完整发行版登录、ARM 或物理机启动。
 
 ## 2026-12-29 验证
 
@@ -25,3 +25,17 @@ QEMU 10.0.13 TCG，Linux 6.12.122+deb13-amd64，客机 Python 3.13。v3.8.29 手
 | 5 | 提取回滚副本只读启动 | 再次报告原 UUID 找不到，排除其他原因造成的启动失败 |
 
 原始 fstab、备份和回滚结果逐字节相同，SHA-256 为 `e7c5129593351f03753ee74a14edf28fbc3eb55e0b1901a31128a1e067d442cc`。修复后为 `44a358226174987f15ac44614883888b232d27d338defdaa8a7ecd85afb59bb9`。两次写入后各自比对 32 MiB 启动分区，内容未变。根分区的文件系统元数据可能变化。
+
+## v3.8.32 验证 EFI 挂载引用
+
+同一工具目录另需 Debian 的 ovmf、grub-common、grub-efi-amd64-bin、mtools、dosfstools 及依赖。以普通用户运行以下命令。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/extracted-debian efi
+```
+
+在 64 MiB FAT32 EFI 系统分区中放置 BOOTX64.EFI、内核和压缩 initramfs。三次目标启动各用全新 OVMF 变量副本，通过固件加载 GRUB 2.12 和盘内内核，检查 /sys/firmware/efi。两次救援启动仍直接加载内核，客机按只读方式检查 FAT32，写入仅针对副本根分区配置和案例记录。
+
+2026-12-29 用 QEMU TCG x86_64、OVMF 2025.02、Debian Linux 6.12.122 和打包版 syst 验证。初始启动时 /boot/efi 引用了不存在的 C707-7421。预览、确认修复为 C707-7420 后重新引导，验证 /dev/vda2 在 /boot/efi 只读挂载且 BOOTX64.EFI 非空。回滚后重现原 UUID 缺失。两次预览均未修改镜像，备份与回滚配置和原始配置逐字节相同，两份输出的整个 EFI 分区均与输入一致。
+
+此处引导器本身完好。验证不涉及改写引导器、Secure Boot、系统服务或物理机固件。

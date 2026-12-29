@@ -19,7 +19,7 @@ done
     mkdir -p boot dev proc sys run tmp var/tmp
     chmod 1777 tmp var/tmp
     mountpoint=/boot
-    if [[ $profile == *efi ]]; then
+    if [[ $profile == *efi && $profile != *-parent-efi ]]; then
         mountpoint=/boot/efi
         mkdir -p boot/efi
         cat > etc/fstab <<'FSTAB'
@@ -33,7 +33,11 @@ UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro,noload,x-systemd.device-
 FSTAB
     fi
     extra_report=
-    if ((extra_size)); then
+    if [[ $profile == *-parent-efi ]]; then
+        echo 22222222-2222-4222-8222-222222222222 > ../rescue/boot.uuid
+        echo 'UUID=C707-7420 /boot/efi vfat ro,x-systemd.device-timeout=30s 0 0' >> etc/fstab
+        extra_report='ExecStart=/usr/bin/findmnt -rn -M /boot/efi -o TARGET,UUID,FSTYPE'
+    elif ((extra_size)); then
         echo 'UUID=22222222-2222-4222-8222-222222222222 /boot ext4 ro,noload,x-systemd.device-timeout=30s 0 0' >> etc/fstab
         extra_report='ExecStart=/usr/bin/findmnt -rn -M /boot -o TARGET,UUID,FSTYPE'
     fi

@@ -112,6 +112,34 @@ class CycleEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(self.root, "debian")
 
+    def test_parent_uuid_failure_requires_valid_esp_and_both_fixed_mounts(self):
+        profile = "debian-parent-efi"
+        raw = (b"UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro 0 0\n"
+               b"UUID=C707-7420 /boot/efi vfat ro 0 0\n")
+        prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"
+        failure = ("Timed out waiting for device dev-d…333333-3333-4333-8333-333333333333.\n"
+                   "Dependency failed for boot.mount - /boot.\n"
+                   "Dependency failed for boot-efi.mount - /boot/efi.\n")
+        passed = ("/boot/efi C707-7420 vfat\n/boot 22222222-2222-4222-8222-222222222222 ext4\n"
+                  "Debian GNU/Linux 13 syst-lab ttyS0\nsyst-lab login: \n")
+        self.evidence(custom=raw.replace(b"7420", b"7421"))
+        with self.assertRaisesRegex(ValueError, "unexpected ESP"):
+            check(self.root, profile)
+        self.evidence(custom=raw)
+        for stage in ("baseline", "fixed", "restored"):
+            body = passed if stage == "fixed" else failure
+            (self.root / (stage + ".log")).write_text(prefix + body + "reboot: Power down\n")
+        check(self.root, profile)
+        for stage, bad in (("baseline", "boot.mount"), ("restored", "boot-efi.mount"),
+                           ("fixed", "C707-7420"),
+                           ("fixed", "22222222"), ("restored", "33333333")):
+            log = self.root / (stage + ".log")
+            original = log.read_text()
+            log.write_text(original.replace(bad, "other"))
+            with self.assertRaises(ValueError):
+                check(self.root, profile)
+            log.write_text(original)
+
     def test_split_efi_needs_both_mounts_and_matching_config(self):
         self.evidence(efi=True)
         prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"

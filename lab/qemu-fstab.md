@@ -150,3 +150,13 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-split-efi /path/to
 2026-12-30 在 QEMU 10.0.13 TCG virt、AAVMF、Debian 13 arm64、6.12.117+deb13-arm64 上验证。根分区 320 MiB，ESP 与独立 ext4 启动分区各 96 MiB。AAVMF 从 ESP 加载 BOOTAA64.EFI，GRUB 从独立启动分区加载内核和 initrd。救援客机直接加载内核，使用打包版 CLI 预览、确认写入、再次预览并回滚。
 
 原始和恢复启动均挂载 /boot 后等待 C707-7421 超时。修复后 findmnt 确认 /boot 对应第三分区 ext4、/boot/efi 对应 C707-7420 vfat，出现 ttyAMA0 登录提示。修复与还原后两个启动分区均与初始镜像逐字节相同。未测试登录认证或物理 ARM 板。
+
+### 父挂载失败，ESP 引用正确
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools debian-parent-efi /path/to/amd64-base-debs
+```
+
+与 amd64 三分区实验使用相同的 OVMF 和盘内 GRUB 布局。只在根分区 fstab 中把 /boot 的 ext4 UUID 写错，保持 /boot/efi 的 C707-7420 不变。2026-12-30 在 Debian 13 amd64、6.12.117+deb13-amd64、QEMU 10.0.13 TCG 下，启动时 systemd 等待父设备超时，同时出现 boot.mount 和 boot-efi.mount 依赖失败。
+
+救援客机中打包版 `syst repair --case demo --uuid 22222222-2222-4222-8222-222222222222` 仅预览，确认后仅改动父挂载引用。修复后的目标引导报告两个正确的 UUID 和文件系统，出现 ttyS0 登录提示。回滚后再现两条依赖失败。前后比对两个启动分区的原始字节及备份、审计摘要。未验证用户登录或实体机。

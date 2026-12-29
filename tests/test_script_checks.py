@@ -73,6 +73,9 @@ class CheckCLI(unittest.TestCase):
         self.cli(*register, "--confirm", token)
         self.cli(*self.args, "--confirm", token, ok=False)
 
+    def test_missing_boot_uuid_matches_historical_summary_only(self):
+        self.match_history("mount: /boot/efi: can't find UUID=C707-7421.", "boot_uuid")
+
     def test_boot_rule_matches_historical_summary_only(self):
         self.match_history("systemd[1]: Dependency failed for boot.mount - /boot.", "boot_dependency")
 

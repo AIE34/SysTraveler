@@ -10,6 +10,7 @@ from retrieval import search
 
 # (问题, 已知目标属性, 期望首条)。None 表示没有合适候选。
 CASES = (
+    ("mount: /boot/efi: can't find UUID=C707-7421.", {"system": "debian"}, "boot.mount"),
     ("Dependency failed for boot.mount - /boot.", {"system": "debian"}, "boot.mount"),
     ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "ubuntu"}, "boot.mount"),
     ("启动分区挂载依赖失败", {"mode": "simulation"}, "boot.mount"),
@@ -57,6 +58,7 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("mount: /boot/efi: can't find UUID=C707-7421.", {"system": "windows"}, "boot.mount"),
     ("Dependency failed for boot.mount - /boot.", {"system": "windows"}, "boot.mount"),
     ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "darwin"}, "boot.mount"),
     ("status=226/NAMESPACE", {"system": "windows"}, "service.namespace"),
@@ -81,6 +83,7 @@ EXCLUSIONS = (
 
 # 对历史日志给最高分、对本轮检查给最低分。检索分数不能替代证据。
 HISTORY = (
+    ("debian", "boot_uuid", "boot.mount"),
     ("debian", "boot_dependency", "boot.mount"),
     ("fedora", "unit_namespace", "service.namespace"),
     ("debian", "dpkg", "deb.dpkg"),

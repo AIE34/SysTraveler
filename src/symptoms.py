@@ -15,6 +15,11 @@ _BLOCK_REQUEST = (r" error, dev [a-z0-9_./!-]{1,64}, sector [0-9]{1,20} "
 _SERIAL_STYLE = re.compile(r"\x1b\[[0-9;:]{0,48}[mK]")
 
 SIGNALS = {
+    # util-linux mount 的独立报错行。只收完整的 Linux UUID 或 FAT 卷号。
+    "启动挂载找不到 UUID": (
+        r"^mount: (?-i:/boot(?:/efi)?): can't find UUID="
+        r"(?:[0-9a-f]{4}-[0-9a-f]{4}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.\s*$"
+    ),
     "启动分区挂载依赖失败": (
         r"(?:^|\bsystemd\[1\]:\s+)(?:\[DEPEND\]\s+)?Dependency failed for "
         r"(?:boot\.mount - /boot|boot-efi\.mount - /boot/efi)\.?\s*$"

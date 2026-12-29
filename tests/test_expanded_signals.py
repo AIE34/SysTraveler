@@ -465,6 +465,21 @@ class PackageManagerDiagnostics(unittest.TestCase):
 
 
 class BootDependencyTests(unittest.TestCase):
+    def test_mount_uuid_requires_exact_path_and_complete_identifier(self):
+        efi = "mount: /boot/efi: can't find UUID=C707-7421."
+        boot = "mount: /boot: can't find UUID=33333333-3333-4333-8333-333333333333."
+        for line in (efi, boot):
+            self.assertIn("启动挂载找不到 UUID", signals(line))
+            report = explain_report(history_report(line))
+            self.assertIn("boot.mount", option_ids(report))
+            self.assertFalse(any(row["current"] for row in report["options"]))
+            for system in ("windows", "darwin"):
+                self.assertNotIn("boot.mount", option_ids(explain_report(history_report(line, system=system))))
+        for line in ("echo " + efi, efi[:-2] + ".", efi + " resolved", boot[:-3] + ".",
+                     efi.replace("UUID", "PARTUUID"), efi.replace("/boot/efi", "/data"),
+                     boot.replace("/boot", "/BOOT"), boot.replace("/boot", "/boot/old")):
+            self.assertNotIn("启动挂载找不到 UUID", signals(line), line)
+
     def test_serial_and_journal_identify_mount_dependency(self):
         plain = "Dependency failed for boot.mount - /boot."
         colored = ("\x1b[K[\x1b[0;1;38:5:185mDEPEND\x1b[0m] Dependency failed for "

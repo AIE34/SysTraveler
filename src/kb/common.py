@@ -2,11 +2,11 @@
 from .model import card
 
 CARDS = (
-    card("boot.mount", "boot_dependency", "启动分区挂载依赖失败",
-         "Dependency failed for boot.mount - /boot 或 boot-efi.mount - /boot/efi",
+    card("boot.mount", "boot_dependency boot_uuid", "启动分区挂载依赖失败或找不到 UUID",
+         "Dependency failed for boot.mount - /boot 或 boot-efi.mount - /boot/efi，mount: /boot/efi: can't find UUID 或 mount: /boot: can't find UUID",
          "依赖失败也可能来自磁盘缺失、加密卷未解锁或设备就绪太晚",
          "对照同次启动更早的设备超时和目标 fstab，分清 /boot 与 /boot/efi",
-         user_phrases=("开机提示启动分区挂载依赖失败",), questions=("原机的磁盘是否都已接入？",),
+         user_phrases=("开机提示启动分区挂载依赖失败", "启动挂载找不到 UUID"), questions=("原机的磁盘是否都已接入？",),
          probes=("probe.offline_logs", "probe.offline_fstab", "probe.simulation"),
          route="先确认磁盘和挂载点，再核对完整 UUID。串口可能截断设备名，不能据此改写配置"),
     card("boot.emergency", "emergency wait", "关键挂载阻塞启动", "emergency mode 启动卡住等待分区，Timed out waiting for device", "紧急模式也可能由文件系统异常引起", "核对本次启动中首个失败的挂载单元",

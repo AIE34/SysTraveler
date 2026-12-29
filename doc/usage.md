@@ -695,7 +695,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 | 类别 | 证据码 |
 | --- | --- |
 | 存储 | block_medium、block_transport、block_alloc、io_error、reset、fs_error |
-| 启动挂载 | boot_dependency |
+| 启动挂载 | boot_dependency、boot_uuid |
 | 服务 | unit_identity、unit_namespace |
 | 软件包 | apk_signature、pacman_lock、zypp_lock、dpkg、dnf |
 
@@ -721,3 +721,5 @@ syst search --plan boot.mount --system debian
 修正 Linux `/boot/efi` 的 UUID 之前，程序在只读挂载的候选分区查找 EFI 应用。每个文件最多读取前 4096 字节，检查 PE 头声明、可执行标志、子系统和标准文件名对应的机器码。单目录最多 1024 项，从 EFI 目录起最多检查六层、合计 4096 项。无法取得合格证据时停止该项修复，请在副本上核对文件是否完整以及分区归属。通过检查也不能证明签名、来源、固件兼容性或可启动性。程序不会运行这些文件或写入 EFI 分区。
 
 检查 macOS 版本时，XML 的 `plist` 根元素仅接受无属性或 `version="1.0"`，内部 `dict` 不接受额外属性。不支持的版本或属性会显示为未确认，也不会被用作内存演练的参考文件。请保留原始副本核对来源。
+
+`mount: /boot/efi: can't find UUID=C707-7421.` 表示当时挂载工具没有找到所列卷。独立报错行中的 `/boot` 和 `/boot/efi` 支持完整的 FAT 卷号或常见的 36 字符 UUID。个人规则可检查 `boot_uuid` 是否为 `observed`。先确认磁盘连接和解锁状态，核对当前副本中的分区与 fstab，不能仅凭历史报错改写引用。

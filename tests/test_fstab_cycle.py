@@ -112,6 +112,25 @@ class CycleEvidence(unittest.TestCase):
                     check(self.root, "debian-efi")
                 path.write_bytes(original)
 
+        logs = list(self.root.glob("*.log"))
+        for path in logs:
+            path.write_bytes(path.read_bytes().replace(b"SYST-INIT", b"SYST-INIT\nSYST-ARM64"))
+        with self.assertRaisesRegex(ValueError, "wrong serial"):
+            check(self.root, "arm64-debian-efi")
+        fixed = self.root / "fixed.log"
+        fixed.write_bytes(fixed.read_bytes().replace(b"ttyS0", b"ttyAMA0"))
+        check(self.root, "arm64-debian-efi")
+        for path in logs:
+            for token in (b"SYST-ARM64", b"SYST-UEFI"):
+                original = path.read_bytes()
+                if token not in original:
+                    continue
+                with self.subTest(stage=path.name, token=token):
+                    path.write_bytes(original.replace(token, b"missing"))
+                    with self.assertRaises(ValueError):
+                        check(self.root, "arm64-debian-efi")
+                    path.write_bytes(original)
+
     def test_arm64_requires_guest_architecture_at_every_stage(self):
         logs = list(self.root.glob("*.log"))
         self.assertEqual(len(logs), 5)

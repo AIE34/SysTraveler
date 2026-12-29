@@ -417,3 +417,7 @@ v3.8.40 的 CI #113 在 Windows 重复项测试中先报文件变化。改为句
 ## v3.8.54 Debian 盘内引导
 
 [断网 UEFI 演练](../lab/qemu-fstab.md)与常规单测分开运行。test_fstab_cycle.py 为固件标记、登录提示、错误设备等待、EFI 单元依赖失败和 vfat 挂载行逐项构造反例。
+
+## v3.8.55 AArch64 固件与串口证据
+
+[ARM64 Debian 虚拟机演练](../lab/qemu-fstab.md)要求三次目标启动具备 UEFI 标记，五次启动具备 ARM64 标记。反例逐项移除标记并替换串口横幅，防止混入其他架构或直接加载内核的日志。

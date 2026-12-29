@@ -110,3 +110,15 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools debian-efi /path/to/amd64-base-
 2026-12-30 在 QEMU 10.0.13 TCG、OVMF 2025.02、GRUB 2.12、Linux 6.12.122+deb13-amd64 和 Debian 13 基础用户空间完成五次启动。原始与回滚副本均等待 /dev/disk/by-uuid/C707-7421 超时并报告 boot-efi.mount 依赖失败。修复后 findmnt 返回 `/boot/efi C707-7420 vfat`，随后 ttyS0 出现登录提示。三次目标启动输入摘要不变，救援预览未改盘，EFI 分区、备份、审计复核通过。
 
 原始、备份和回滚 fstab 的 SHA-256 均为 `4adf1c96494481b3f5361e245e3438fb0285c63d7607eb31c138ee7265e298eb`，修复后为 `1abaef85f5a12f99a7026a458f1e3479d1c0f2323856fe76924174759e66b247`。将三份目标串口日志分别作为临时 boot.log 交给打包版 probe.offline_logs，两次故障均命中历史线索 boot_dependency，修复日志未命中。两行彩色依赖错误用 syst search 查询均首选 boot.mount。
+
+## v3.8.55 Debian 13 ARM64 盘内 UEFI 引导
+
+按 v3.8.34 准备 AAVMF 与 GRUB 工具，按 v3.8.46 准备 ARM64 救援环境及 Debian 基础包。在 amd64 主机上以普通用户从仓库根目录运行。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-efi /path/to/arm64 /path/to/arm64-base-debs
+```
+
+目标从 96 MiB EFI 分区的 BOOTAA64.EFI、内核和实验 initramfs 启动。除 amd64 盘内引导的验证条件外，逐次检查五个客机的 aarch64 标记，修复后须有 ttyAMA0 横幅。只覆盖 QEMU virt，不代表原板固件或原生硬件。
+
+2026-12-30 实测通过。AAVMF 从 BOOTAA64.EFI 加载 GRUB，进入 Debian 13，内核为 6.12.122+deb13-arm64。初始与恢复后均等待 C707-7421 超时并出现 boot-efi.mount 依赖失败。修复后看到 `/boot/efi C707-7420 vfat` 和 ttyAMA0 登录提示，未登录。两次预览保持副本摘要不变，备份与回滚后的 fstab 和原件一致，EFI 分区两次逐字节比较通过。打包版离线探针在初始及回滚日志识别 boot_dependency，查卡首项均为 boot.mount，修复后未报信号。

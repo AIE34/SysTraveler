@@ -5,6 +5,21 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    # 启动挂载卡和只读探针
+    "待核实": "unverified",
+    "建议补问": "Ask",
+    "排查顺序": "Check order",
+    "补查参考": "Read-only check",
+    "人工核对": "Manual check",
+    "当前场景暂无对应的只读补查工具，不代表已排除故障": "No matching read-only check in this mode. The issue is still open.",
+    "启动分区挂载依赖失败或找不到 UUID": "Boot mount dependency failed or UUID not found",
+    "依赖失败也可能来自磁盘缺失、加密卷未解锁或设备就绪太晚": "A missing disk, locked volume or slow device can also break the mount dependency.",
+    "对照同次启动更早的设备超时和目标 fstab，分清 /boot 与 /boot/efi": "Check earlier timeouts from this boot against the target fstab. Distinguish /boot from /boot/efi.",
+    "原机的磁盘是否都已接入？": "Are all original disks connected?",
+    "先确认磁盘和挂载点，再核对完整 UUID。串口可能截断设备名，不能据此改写配置": "Check disks and mount points, then verify the full UUID. Never edit configuration based on a truncated serial device name.",
+    "离线历史日志线索 · probe.offline_logs · 汇总目标系统历史文本日志中的错误特征，严格标明历史来源，不代表当前运行状态": "probe.offline_logs | Review historical errors. They do not establish current state.",
+    "离线挂载与分区引用 · probe.offline_fstab · 核对目标系统的挂载配置、设备身份匹配、重复挂载与加密卷映射，不改写分区或配置": "probe.offline_fstab | Check mount entries, device IDs, duplicates and encrypted mappings without writing.",
+    "模拟启动与串口线索 · probe.simulation · 查看隔离虚拟机的启动阶段、串口报错、固件与控制器差异，不触碰原盘": "probe.simulation | Review isolated boot, serial errors and firmware or controller differences. Leave the original disk untouched.",
     # 启动文件指引
     "所选 EFI 分区未找到可核对的 .efi 应用文件头": "No verifiable .efi application header on the selected EFI partition.",
     "确认设备已离线且有同一时间点的系统卷、EFI 分区及事务日志副本": "Take the device offline. Preserve matching copies of the system volume, EFI partition and transaction logs.",

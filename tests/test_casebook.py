@@ -19,6 +19,27 @@ from symptoms import log_signals
 
 
 class SearchCLI(unittest.TestCase):
+    def test_boot_search_is_readable_across_languages(self):
+        with tempfile.TemporaryDirectory() as root:
+            def run(lang, *args):
+                return subprocess.check_output(
+                    [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "src"),
+                     "--lang", lang, "search", "--system", "debian", "mount: /boot/efi: can't find UUID=C707-7421.", *args],
+                    env=dict(os.environ, XDG_CONFIG_HOME=root), cwd=root, timeout=20).decode("utf8")
+
+            self.assertIn("启动分区挂载依赖失败", run("zh"))
+            original = json.loads(run("zh", "--json"))
+            for lang in ("en", "ascii"):
+                text = run(lang)
+                self.assertNotRegex(text, r"\\u[0-9a-f]{4}|[\u3400-\u9fff]")
+                self.assertIn("unverified", text)
+                self.assertIn("original disks", text)
+                for key in ("probe.offline_logs", "probe.offline_fstab", "probe.simulation"):
+                    self.assertIn(key, text)
+                if lang == "ascii":
+                    self.assertTrue(text.isascii())
+                self.assertEqual(json.loads(run(lang, "--json")), original)
+
     def test_boot_mount_log_is_not_architecture_evidence(self):
         query = "mount: /boot/efi: can't find UUID=C707-7421."
         for line in (query, "Dependency failed for boot-efi.mount - /boot/efi."):

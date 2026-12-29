@@ -11,7 +11,14 @@ import re
 _BLOCK_REQUEST = (r" error, dev [a-z0-9_./!-]{1,64}, sector [0-9]{1,20} "
                   r"op 0x[0-9a-f]{1,8}:\((?:READ|WRITE)\) flags 0x[0-9a-f]{1,8}\b")
 
+# Debian 13 systemd 257 serial output uses SGR colours and a line-clear prefix.
+_SERIAL_STYLE = re.compile(r"\x1b\[[0-9;:]{0,48}[mK]")
+
 SIGNALS = {
+    "启动分区挂载依赖失败": (
+        r"(?:^|\bsystemd\[1\]:\s+)(?:\[DEPEND\]\s+)?Dependency failed for "
+        r"(?:boot\.mount - /boot|boot-efi\.mount - /boot/efi)\.?\s*$"
+    ),
     "块设备介质错误": r"\bcritical medium" + _BLOCK_REQUEST,
     "块设备传输异常": r"\brecoverable transport" + _BLOCK_REQUEST,
     "块设备空间分配失败": r"\bcritical space allocation" + _BLOCK_REQUEST,
@@ -162,6 +169,8 @@ def log_signals(lines):
     """按错误特征计数。匹配次数不等于独立故障数，也不能证明故障仍在持续。"""
     counts = Counter()
     for line in lines:
+        if "\x1b[" in line:
+            line = _SERIAL_STYLE.sub("", line)
         for signal, pattern in SIGNALS.items():
             if re.search(pattern, line, re.I):
                 counts[signal] += 1

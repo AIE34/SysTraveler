@@ -73,19 +73,25 @@ class CheckCLI(unittest.TestCase):
         self.cli(*register, "--confirm", token)
         self.cli(*self.args, "--confirm", token, ok=False)
 
+    def test_boot_rule_matches_historical_summary_only(self):
+        self.match_history("systemd[1]: Dependency failed for boot.mount - /boot.", "boot_dependency")
+
     def test_namespace_rule_matches_historical_summary_only(self):
+        self.match_history("systemd[1]: private-app.service: Main process exited, code=exited, status=226/NAMESPACE",
+                           "unit_namespace")
+
+    def match_history(self, message, code):
         target = self.root / "private-target"
         (target / "etc").mkdir(parents=True)
         (target / "etc/os-release").write_text("ID=debian\nNAME=Debian\n")
         logs = target / "var/log"
         logs.mkdir(parents=True)
-        message = "systemd[1]: private-app.service: Main process exited, code=exited, status=226/NAMESPACE"
         (logs / "syslog").write_text(message)
         (logs / "messages").write_text(message)
         doc = self.cli("probes", "probe.offline_logs", "--root", str(target), "--run")
         self.report.write_text(json.dumps(doc))
         self.rule.write_text(json.dumps(dict(schema="syst.check/1", system="linux-logs",
-                                             all={"unit_namespace": "observed"})))
+                                             all={code: "observed"})))
         self.register(self.rule.name)
         token = self.cli(*self.args)["confirmation"]
         result = self.cli(*self.args, "--confirm", token)

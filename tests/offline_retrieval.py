@@ -10,6 +10,10 @@ from retrieval import search
 
 # (问题, 已知目标属性, 期望首条)。None 表示没有合适候选。
 CASES = (
+    ("Dependency failed for boot.mount - /boot.", {"system": "debian"}, "boot.mount"),
+    ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "ubuntu"}, "boot.mount"),
+    ("启动分区挂载依赖失败", {"mode": "simulation"}, "boot.mount"),
+    ("Timed out waiting for device", {"mode": "offline"}, "boot.emergency"),
     ("status=226/NAMESPACE", {"mode": "offline", "system": "debian"}, "service.namespace"),
     ("启用服务隔离后报命名空间设置失败", {"mode": "check", "system": "fedora"}, "service.namespace"),
     ("status=217/USER", {"mode": "offline", "system": "debian"}, "service.identity"),
@@ -53,6 +57,8 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("Dependency failed for boot.mount - /boot.", {"system": "windows"}, "boot.mount"),
+    ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "darwin"}, "boot.mount"),
     ("status=226/NAMESPACE", {"system": "windows"}, "service.namespace"),
     ("status=226/NAMESPACE", {"system": "macos"}, "service.namespace"),
     ("dnf failed to download metadata", {"system": "sles"}, "rpm.repo"),
@@ -75,6 +81,7 @@ EXCLUSIONS = (
 
 # 对历史日志给最高分、对本轮检查给最低分。检索分数不能替代证据。
 HISTORY = (
+    ("debian", "boot_dependency", "boot.mount"),
     ("fedora", "unit_namespace", "service.namespace"),
     ("debian", "dpkg", "deb.dpkg"),
     ("ol", "dnf", "rpm.repo"),

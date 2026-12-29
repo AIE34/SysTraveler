@@ -693,7 +693,19 @@ syst scripts check scripts.json --id user.boot --report report.json
 | 类别 | 证据码 |
 | --- | --- |
 | 存储 | block_medium、block_transport、block_alloc、io_error、reset、fs_error |
+| 启动挂载 | boot_dependency |
 | 服务 | unit_identity、unit_namespace |
 | 软件包 | apk_signature、pacman_lock、zypp_lock、dpkg、dnf |
 
 只比较已导出的历史汇总，不回读源路径。缺少可读日志、明细截断、来源或计数矛盾时拒绝比较。`not_observed` 仅表示已读取的日志未出现该码。多项命中不代表它们在同一时刻或同一设备发生。报告不能证明故障仍然存在，匹配也不授权操作。
+
+### 启动分区依赖失败
+
+当 systemd 报告 `Dependency failed for boot.mount - /boot.` 或对应的 `boot-efi.mount - /boot/efi` 时，用以下命令分别查看诊断卡和处理指引。
+
+```sh
+syst search "启动分区挂载依赖失败" --system debian --mode offline
+syst search --plan boot.mount --system debian
+```
+
+`probe.offline_logs` 只把这类记录标为历史线索。个人规则可用 `{"schema":"syst.check/1","system":"linux-logs","all":{"boot_dependency":"observed"}}` 对照导出的报告。先核实原机磁盘、解锁状态和更早的设备超时记录，再核对完整 UUID。截断的串口设备名不能作为改写依据。

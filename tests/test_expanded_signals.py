@@ -462,3 +462,28 @@ class PackageManagerDiagnostics(unittest.TestCase):
         )
         for line in lines:
             self.assertFalse({"APK 索引签名异常", "pacman 事务锁冲突", "libzypp 事务锁冲突"} & set(signals(line)))
+
+
+class BootDependencyTests(unittest.TestCase):
+    def test_serial_and_journal_identify_mount_dependency(self):
+        plain = "Dependency failed for boot.mount - /boot."
+        colored = ("\x1b[K[\x1b[0;1;38:5:185mDEPEND\x1b[0m] Dependency failed for "
+                   "\x1b[0;1;39mboot.mount\x1b[0m - /boot.")
+        efi = "systemd[1]: Dependency failed for boot-efi.mount - /boot/efi."
+        for line in (plain, colored, efi):
+            report = explain_report(history_report(line))
+            self.assertIn("boot.mount", option_ids(report))
+            self.assertFalse(any(row["current"] for row in report["options"]))
+            self.assertIn("boot.mount", option_ids(explain_report(simulation_report(line))))
+            for system in ("windows", "darwin"):
+                self.assertNotIn("boot.mount", option_ids(explain_report(history_report(line, system=system))))
+
+    def test_unrelated_units_and_conflicting_paths_do_not_match(self):
+        for line in ("Dependency failed for boot.mount - /boot/efi.",
+                     "Dependency failed for boot-efi.mount - /boot.",
+                     "Dependency failed for boot.mount - /boot/old.",
+                     "Dependency failed for local-fs.target - Local File Systems.",
+                     "Mounted boot.mount - /boot.", "Timed out waiting for device",
+                     "echo Dependency failed for boot.mount - /boot.",
+                     "Dependency failed for boot.mount - /boot. resolved"):
+            self.assertNotIn("启动分区挂载依赖失败", signals(line), line)

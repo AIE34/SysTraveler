@@ -544,11 +544,11 @@ def check_kernel(disk, candidate):
 
 
 def check_efi(disk, candidate):
-    """只读挂载 vfat EFI 分区并复用统一校验，确认存在非空 .efi 引导文件。"""
+    """只读挂载 vfat EFI 分区并复用统一校验，核对 EFI 应用的 PE 头。"""
     from treatment import has_efi
     with mounted(disk, candidate) as path:
         if not has_efi(path):
-            raise ValueError("所选 EFI 分区缺少 .efi 引导文件")
+            raise ValueError("所选 EFI 分区未找到可核对的 .efi 应用文件头")
 
 
 def check_boot_media(disk, candidate):

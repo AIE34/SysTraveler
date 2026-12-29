@@ -6,6 +6,7 @@
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
     # 启动文件指引
+    "所选 EFI 分区未找到可核对的 .efi 应用文件头": "No verifiable .efi application header on the selected EFI partition.",
     "确认设备已离线且有同一时间点的系统卷、EFI 分区及事务日志副本": "Take the device offline. Preserve matching copies of the system volume, EFI partition and transaction logs.",
     "保留原始配置与日志。不要改写序号或清理日志，确认备份后仅在获批的隔离副本中由原生恢复工具评估": "Keep the original configuration and logs. Never edit sequence numbers or clear logs. Verify the backup and use native recovery tools only on an approved isolated copy.",
     "重新核对副本头部及启动项并独立试启动。仍有不一致时停止写入，回到未改动的备份": "Recheck the header and boot entries, then test the copy independently. If they still disagree, stop writing and return to the untouched backup.",

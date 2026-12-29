@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import test_boot_inventory as inventory
 from remedies import propose, inspect, INDEX
 from treatment import boot_change, evaluate, execute
 
@@ -85,6 +86,8 @@ class BlindTests(unittest.TestCase):
             efi_file.write_bytes(b"")
             self.assertFalse(check_boot_media(efi, p))
             efi_file.write_bytes(b"MZ")
+            self.assertFalse(check_boot_media(efi, p))
+            efi_file.write_bytes(inventory.BootInventory.pe(0x8664))
             self.assertTrue(check_boot_media(efi, p))
 
     def test_transaction(self):

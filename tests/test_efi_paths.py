@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import labdisk
+import test_boot_inventory as inventory
 from remedies import INDEX
 import repair
 import selective
@@ -65,6 +66,49 @@ def _efi_layout():
 
 class EfiValidationTests(unittest.TestCase):
     """验证 EFI 统一核验函数与 plan_efi 安全边界。"""
+
+    def test_invalid_application_blocks_manual_and_automatic_repair(self):
+        root, efi, bad, good = _efi_layout()
+        esp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        app = esp / "EFI" / "vendor" / "loader.efi"
+        app.parent.mkdir(parents=True)
+
+        def proposal():
+            return treatment.boot_change(bad, [root, efi], root,
+                                         lambda row: treatment.check_boot_media(row, esp))
+
+        for flags, subsystem in ((0, 10), (0x2002, 10), (2, 3), (2, 11), (2, 12)):
+            with self.subTest(flags=flags, subsystem=subsystem):
+                data = bytearray(inventory.BootInventory.pe(0x8664))
+                data[150:152] = flags.to_bytes(2, "little")
+                data[220:222] = subsystem.to_bytes(2, "little")
+                app.write_bytes(data)
+                with patch("repair.mounted", return_value=nullcontext(esp)):
+                    with self.assertRaisesRegex(ValueError, "应用文件头"):
+                        repair.check_boot_media("copy", efi)
+                self.assertIsNone(proposal())
+        app.write_bytes(inventory.BootInventory.pe(0xAA64))
+        self.assertEqual(proposal(), good)
+
+    def test_efi_rejects_linked_and_deep_evidence(self):
+        esp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = esp / "other"
+        source.write_bytes(inventory.BootInventory.pe(0x8664))
+        folder = esp / "EFI"
+        folder.mkdir()
+        deep = folder / "1/2/3/4/5/6"
+        deep.mkdir(parents=True)
+        (deep / "bootx64.efi").write_bytes(source.read_bytes())
+        self.assertFalse(treatment.has_efi(esp))
+        link = folder / "vendor.efi"
+        try:
+            link.symlink_to(source)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        self.assertFalse(treatment.has_efi(esp))
+        link.unlink()
+        link.hardlink_to(source)
+        self.assertFalse(treatment.has_efi(esp))
 
     def test_simple_approval_explains_efi_scope_before_cancel(self):
         root, efi, bad, _ = _efi_layout()
@@ -163,8 +207,10 @@ class EfiValidationTests(unittest.TestCase):
             # 空文件不构成有效引导文件
             bootx64.write_bytes(b"")
             self.assertFalse(treatment.check_boot_media({"fs": "vfat"}, esp))
-            # 非空 .efi 引导文件通过核验（兼容大小写）
-            bootx64.write_bytes(b"MZ")
+            for sample in (b"MZ", inventory.BootInventory.pe(0xAA64)):
+                bootx64.write_bytes(sample)
+                self.assertFalse(treatment.check_boot_media({"fs": "vfat"}, esp))
+            bootx64.write_bytes(inventory.BootInventory.pe(0x8664))
             self.assertTrue(treatment.check_boot_media({"fs": "vfat"}, esp))
 
             boot_dir = Path(tmp) / "boot"
@@ -216,7 +262,7 @@ class EfiEntrypointFeedbackTests(unittest.TestCase):
             esp = work / "esp"
             if has_media:
                 (esp / "EFI" / "ubuntu").mkdir(parents=True)
-                (esp / "EFI" / "ubuntu" / "grubx64.efi").write_bytes(b"EFI")
+                (esp / "EFI" / "ubuntu" / "grubx64.efi").write_bytes(inventory.BootInventory.pe(0x8664))
             else:
                 esp.mkdir()
 
@@ -285,7 +331,7 @@ class EfiEntrypointFeedbackTests(unittest.TestCase):
             fstab.write_bytes(bad_fstab)
             esp = work / "esp"
             (esp / "EFI" / "ubuntu").mkdir(parents=True)
-            (esp / "EFI" / "ubuntu" / "grubx64.efi").write_bytes(b"EFI")
+            (esp / "EFI" / "ubuntu" / "grubx64.efi").write_bytes(inventory.BootInventory.pe(0x8664))
 
             orig_eval = treatment.evaluate
             calls = {"n": 0}

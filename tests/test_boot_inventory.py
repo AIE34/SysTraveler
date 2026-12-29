@@ -46,6 +46,8 @@ class BootInventory(unittest.TestCase):
         struct.pack_into("<H", data, 148, 224 if narrow else 240)
         struct.pack_into("<H", data, 152, 0x10B if narrow else 0x20B)
         struct.pack_into("<I", data, 152 + (92 if narrow else 108), 16)
+        struct.pack_into("<H", data, 150, 0x02)
+        struct.pack_into("<H", data, 220, 10)
         return bytes(data)
 
     def test_brief_prioritizes_warnings_without_claiming_bootability(self):

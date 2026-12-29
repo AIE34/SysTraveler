@@ -306,12 +306,30 @@ def has_kernel(path):
 
 
 def has_efi(path):
-    """检查 EFI 系统分区内是否存在非空 .efi 引导文件（兼容大小写目录与文件名）。"""
-    for entry in path.iterdir():
-        if entry.is_dir() and not entry.is_symlink() and entry.name.lower() == "efi":
-            for item in entry.rglob("*"):
-                if (not item.is_symlink() and item.is_file()
-                        and item.suffix.lower() == ".efi" and item.stat().st_size > 0):
+    """对只读挂载的候选分区做有限枚举，仅接受可核对的 EFI 应用头。"""
+    from boot_inventory import efi_application
+    from platform_matrix import make_dir_accessor
+
+    access = make_dir_accessor(path, max_entries=1024)
+    roots = [name for name in access["list_dir"]("") or () if name.lower() == "efi"]
+    if len(roots) != 1:
+        return False
+    pending = [(roots[0], 1)]
+    remaining = 4096
+    while pending:
+        parent, depth = pending.pop()
+        names = access["list_dir"](parent)
+        if names is None or len(names) > remaining:
+            return False
+        remaining -= len(names)
+        for name in names:
+            relative = parent + "/" + name
+            if access["is_dir"](relative):
+                if depth < 6:
+                    pending.append((relative, depth + 1))
+            elif name.lower().endswith(".efi"):
+                size = access["file_size"](relative)
+                if size and efi_application(access["read_prefix"](relative), size, name):
                     return True
     return False
 

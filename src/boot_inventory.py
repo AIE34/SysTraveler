@@ -72,6 +72,22 @@ def _pe_machine(data, size=None):
     return machine
 
 
+def efi_application(data, size, filename):
+    """仅核对 EFI 应用的 PE 头声明。不能证明签名、来源或实际可启动性。"""
+    machine = _pe_machine(data, size)
+    if machine not in PE_MACHINES:
+        return False
+    offset = int.from_bytes(data[60:64], "little")
+    flags, = struct.unpack_from("<H", data, offset + 22)
+    subsystem, = struct.unpack_from("<H", data, offset + 24 + 68)
+    # 可执行映像，排除 DLL 和 EFI 驱动。标准文件名必须与机器码一致。
+    if not flags & 0x02 or flags & 0x2000 or subsystem != 10:
+        return False
+    stem, _, suffix = filename.rpartition(".")
+    expected = EFI_IMAGES.get(stem.upper())
+    return bool(stem and suffix.lower() == "efi" and (not expected or expected[0] == machine))
+
+
 def pe_architecture(data):
     return PE_MACHINES.get(_pe_machine(data), "unconfirmed")
 

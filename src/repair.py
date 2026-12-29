@@ -242,23 +242,31 @@ _UUID36_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 _GRUB_MAX_BYTES = 262144
 
 
-def _grub_has_separate_boot(mount_root):
-    """若根分区 etc/fstab 声明了独立 /boot 挂载，则禁止直接修改根分区内的 shadow grub.cfg。"""
+def _grub_has_separate_boot(mount_root, rows, root):
+    """只有可信 fstab 能排除根分区内的 GRUB 配置被其他挂载遮挡。"""
     from targets import regular
     if not regular(mount_root, "etc/fstab"):
-        return False
-    try:
-        raw = private_file(mount_root / "etc/fstab").read_bytes()
-    except (OSError, ValueError):
-        return False
-    if len(raw) > 65536:
-        return True
-    for line in raw.decode("utf-8", errors="replace").splitlines():
+        raise ValueError("fstab 不可读或路径不可信")
+    with config(mount_root).open("rb") as stream:
+        raw = stream.read(65537)
+    if len(raw) > 65536 or b"\x00" in raw:
+        raise ValueError("fstab 超限或含空字节")
+    for line in raw.decode("utf-8").splitlines():
         parts = line.split()
         if not parts or parts[0].startswith("#"):
             continue
-        if len(parts) >= 2 and parts[1] == "/boot":
-            return True
+        if len(parts) < 4 or "\\" in parts[1] or ".." in parts[1].split("/"):
+            raise ValueError("无法确认挂载点")
+        target = parts[1]
+        if target.startswith("/"):
+            normalized = "/" + "/".join(c for c in target.split("/") if c not in ("", "."))
+            if normalized in ("/boot", "/boot/grub", "/boot/grub/grub.cfg"):
+                return True
+            if normalized != target:
+                raise ValueError("挂载点不规范")
+    roots = [r for r in diagnose(raw, rows, root).evidence if r["mount"] == "/"]
+    if len(roots) != 1 or roots[0]["optional"] or roots[0]["status"] != "clear":
+        raise ValueError("根挂载引用不明确")
     return False
 
 
@@ -297,8 +305,11 @@ def inspect_grub(data, mount_root, rows, root, *, _verify=True):
         return "read_error", "grub.cfg 不是合法 UTF-8", None
     if "\ufffd" in text:
         return "read_error", "grub.cfg 含损坏字符", None
-    if _grub_has_separate_boot(mount_root):
-        return "separate_boot", "目标存在独立 /boot 分区，跳过根分区内 grub.cfg", None
+    try:
+        if _grub_has_separate_boot(mount_root, rows, root):
+            return "separate_boot", "其他挂载会遮挡根分区中的 grub.cfg，跳过修改", None
+    except (OSError, ValueError):
+        return "read_error", "无法通过 fstab 确认根分区和引导配置归属，跳过修改", None
 
     known_uuids = {(r.get("uuid") or "").lower() for r in rows if r.get("uuid")}
     known_uuids.add(root_uuid.lower())

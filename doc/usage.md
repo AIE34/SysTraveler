@@ -709,3 +709,7 @@ syst search --plan boot.mount --system debian
 ```
 
 `probe.offline_logs` 只把这类记录标为历史线索。个人规则可用 `{"schema":"syst.check/1","system":"linux-logs","all":{"boot_dependency":"observed"}}` 对照导出的报告。先核实原机磁盘、解锁状态和更早的设备超时记录，再核对完整 UUID。截断的串口设备名不能作为改写依据。
+
+### GRUB 根分区引用修复前提
+
+`repair.grub` 只处理能确认属于根文件系统的 `/boot/grub/grub.cfg`。目标 fstab 必须可安全读取，具有唯一且匹配目标的必需根挂载。遇到独立 /boot、/boot/grub 或配置文件挂载，先核对实际引导分区。配置缺失、路径含无法判定的转义或挂载点不规范时，只做人工复核。

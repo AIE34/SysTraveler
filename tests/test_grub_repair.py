@@ -201,6 +201,51 @@ class TestGrubRepair(unittest.TestCase):
                     self.assertIsNone(replacement)
                     self.assertEqual((folder / "boot/grub/grub.cfg").read_bytes(), cfg.encode())
 
+    def test_require_trusted_unshadowed_grub_path(self):
+        cfg = _grub_doc(f"linux /boot/vmlinuz-6.8.0-generic root=UUID={BAD_UUID} ro")
+        good = f"UUID={ROOT_UUID} / ext4 defaults 0 1\n".encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, rows = _make_root(base, cfg)
+            fstab = base / "etc/fstab"
+            with patch("repair.private_file", side_effect=lambda p: p):
+                for target in ("/boot/", "//boot", "/./boot", "/boot/grub", "/boot/grub/grub.cfg"):
+                    with self.subTest(target=target):
+                        fstab.write_bytes(good + f"LABEL=other {target} ext4 noauto 0 0\n".encode())
+                        status, _, out = repair.inspect_grub(cfg.encode(), base, rows, root)
+                        self.assertEqual(status, "separate_boot")
+                        self.assertIsNone(out)
+                for invalid in (b"", b"# no root\n", b"\xff", good + b"\x00", good * 2,
+                                good.replace(b"defaults", b"nofail"), good + b"bad\n",
+                                good.replace(ROOT_UUID.encode(), OTHER_UUID.encode()),
+                                good + b"LABEL=other /b\\157ot ext4 defaults\n", b"#" * 65537):
+                    fstab.write_bytes(invalid)
+                    status, _, out = repair.inspect_grub(cfg.encode(), base, rows, root)
+                    self.assertEqual(status, "read_error")
+                    self.assertIsNone(out)
+                fstab.unlink()
+                self.assertIsNone(treatment.evaluate(remedies.INDEX["grub"], base, rows, root, None))
+                fstab.write_bytes(good)
+            with patch("repair.private_file", side_effect=ValueError("untrusted")):
+                self.assertEqual(repair.inspect_grub(cfg.encode(), base, rows, root)[0], "read_error")
+
+    def test_mount_appearing_during_approval_stops_before_write(self):
+        cfg = _grub_doc(f"linux /boot/vmlinuz-6.8.0-generic root=UUID={BAD_UUID} ro")
+        with tempfile.TemporaryDirectory() as tmp, patch("repair.private_file", side_effect=lambda p: p):
+            base = Path(tmp)
+            root, rows = _make_root(base, cfg)
+            item = treatment.evaluate(remedies.INDEX["grub"], base, rows, root, None)
+            self.assertIsInstance(item, treatment.Proposal)
+            def approve(_):
+                with (base / "etc/fstab").open("a") as out:
+                    out.write("LABEL=separate /boot/ ext4 defaults 0 2\n")
+                return True
+            with patch("treatment.persist") as persist, self.assertRaisesRegex(ValueError, "证据已变化"):
+                treatment.execute(base, item, rows, root, lambda rw: nullcontext(base),
+                                  None, approve, lambda: None)
+            persist.assert_not_called()
+            self.assertEqual((base / "boot/grub/grub.cfg").read_bytes(), cfg.encode())
+
     def test_cancel_apply_backup_audit_and_rollback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp) / "root"

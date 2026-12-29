@@ -743,3 +743,7 @@ syst search --plan boot.mount --system debian
 ### 如何看实验副本的启动报告
 
 `syst repair --case demo --verify` 在临时写层上测试传统 BIOS 启动。即使分区表里有 ESP，测试通过也只表示取得串口登录提示和预期的 /boot 挂载证据。UEFI 需要单独验证。新报告仅在该测试明确记录 bios 时显示固件范围。历史记录缺少此字段时保留原文。
+
+### 同时看到两个启动挂载错误
+
+如果日志同时出现 `boot.mount` 和 `boot-efi.mount` 依赖失败，先查 `/boot` 的设备和 fstab。父挂载失败会影响下层，即使 ESP 正常。复制这两条错误到 `syst search` 即可查卡。仅凭挂载路径无法判断 CPU 架构。如需查固件架构，请一并提供引导文件名。

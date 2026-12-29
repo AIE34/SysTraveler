@@ -495,3 +495,5 @@ v3.8.73 `test_script_checks.py` 从真实 CLI 输出改写启动明细、配对�
 v3.8.74 按 [父挂载实验](../lab/qemu-fstab.md) 执行五次客机启动。`test_fstab_cycle.py` 拒绝错误 ESP、缺少任一依赖失败、设备超时不符或缺少任一挂载证据。验收器也复查之前的两份三分区 EFI 故障实验记录。
 
 v3.8.75 `test_reports.py` 核对两种 BIOS 结论在 Markdown、JSON 中标注范围，历史或未知字段不推断固件。`test_efi_paths.py` 在模拟有 ESP 的独立 /boot 副本上检查交互反馈和审计。打包 CLI 验收 `repair --help`。
+
+v3.8.76 `test_casebook.py` 核对带颜色、空行、显式架构和型号混查。打包版回放三分区父挂载故障与回滚中的两条依赖失败，仅返回 `boot.mount`。`offline_retrieval.py` 含 44 个正例、3 个拒答及 23 个排除用例。

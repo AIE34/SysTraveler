@@ -5,7 +5,7 @@ CARDS = (
     card("boot.mount", "boot_dependency boot_uuid", "启动分区挂载依赖失败或找不到 UUID",
          "Dependency failed for boot.mount - /boot 或 boot-efi.mount - /boot/efi，mount: /boot/efi: can't find UUID 或 mount: /boot: can't find UUID",
          "依赖失败也可能来自磁盘缺失、加密卷未解锁或设备就绪太晚",
-         "对照同次启动更早的设备超时和目标 fstab，分清 /boot 与 /boot/efi",
+         "对照同次启动更早的设备超时和目标 fstab。两处同时失败时先查 /boot，父挂载失败会连带阻塞 /boot/efi",
          user_phrases=("开机提示启动分区挂载依赖失败", "启动挂载找不到 UUID"), questions=("原机的磁盘是否都已接入？",),
          probes=("probe.offline_logs", "probe.offline_fstab", "probe.simulation"),
          route="先确认磁盘和挂载点，再核对完整 UUID。串口可能截断设备名，不能据此改写配置"),

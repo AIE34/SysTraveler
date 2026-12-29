@@ -10,6 +10,8 @@ from retrieval import search
 
 # (问题, 已知目标属性, 期望首条)。None 表示没有合适候选。
 CASES = (
+    ("[DEPEND] Dependency failed for boot.mount - /boot.\n[DEPEND] Dependency failed for boot-efi.mount - /boot/efi.",
+     {"system": "debian"}, "boot.mount"),
     ("mount: /boot/efi: can't find UUID=C707-7421.", {"system": "debian"}, "boot.mount"),
     ("Dependency failed for boot.mount - /boot.", {"system": "debian"}, "boot.mount"),
     ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "ubuntu"}, "boot.mount"),

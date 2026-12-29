@@ -42,7 +42,10 @@ class SearchCLI(unittest.TestCase):
 
     def test_boot_mount_log_is_not_architecture_evidence(self):
         query = "mount: /boot/efi: can't find UUID=C707-7421."
-        for line in (query, "Dependency failed for boot-efi.mount - /boot/efi."):
+        child = "Dependency failed for boot-efi.mount - /boot/efi."
+        both = ("\x1b[K[\x1b[31mDEPEND\x1b[0m] Dependency failed for boot.mount - /boot.\r\r\n"
+                "[DEPEND] " + child)
+        for line in (query, child, both, query + "\n\n" + child):
             for online in (False, "local"):
                 with patch("library.changes", return_value={}), patch("preferences.load", return_value={}), \
                         patch("embedding.similarity_local", side_effect=lambda q, docs, cfg: [1.] * len(docs)):
@@ -59,6 +62,7 @@ class SearchCLI(unittest.TestCase):
                                         ("riscv64", "BOOTRISCV64.EFI", "riscv.efi")):
                 self.assertEqual(search(filename)["options"][0]["id"], key)
                 self.assertIn(key, [row["id"] for row in search(query, arch=arch)["options"]])
+                self.assertIn(key, [row["id"] for row in search(both + "\n" + filename)["options"]])
 
     def test_local_search_without_service_and_conflicting_options(self):
         with tempfile.TemporaryDirectory() as root:

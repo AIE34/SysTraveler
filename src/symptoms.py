@@ -170,6 +170,20 @@ SIGNALS = {
 }
 
 
+def only_boot_mount_errors(text):
+    """仅粘贴挂载错误时，EFI 挂载点无法说明目标架构。"""
+    found = False
+    for raw in text.splitlines():
+        line = _SERIAL_STYLE.sub("", raw).strip()
+        if not line:
+            continue
+        if not any(re.search(SIGNALS[key], line, re.I)
+                   for key in ("启动挂载找不到 UUID", "启动分区挂载依赖失败")):
+            return False
+        found = True
+    return found
+
+
 def log_signals(lines):
     """按错误特征计数。匹配次数不等于独立故障数，也不能证明故障仍在持续。"""
     counts = Counter()

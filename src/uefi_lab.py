@@ -456,7 +456,7 @@ def _strip_ansi(raw):
         text = raw.decode("utf-8", errors="replace")
     else:
         text = str(raw or "")
-    return re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", text)
+    return re.sub(r"\x1b\[[0-9;:?]{0,48}[a-zA-Z]", "", text)
 
 
 def _match_mount_line(text, mount_point, expected_uuid, expected_fs):
@@ -494,15 +494,12 @@ def classify_boot_log(raw_log, *, process_started=True, expected_esp_uuid=None,
         )
     text = _strip_ansi(raw_log)
     low_text = text.lower()
-    emergency_markers = (
-        "emergency mode",
-        "dependency failed for boot.mount",
-        "dependency failed for boot-efi.mount",
-        "dependency failed for /boot/efi",
-        "dependency failed for /boot",
-        "kernel panic",
+    # 单元名和路径须完整。/bootleg、/boot/efi-old 不能否定本次实际挂载。
+    failed_mount = re.search(
+        r"dependency failed for (?:boot(?:-efi)?\.mount|/boot(?:/efi)?)(?=\.?(?:\s|$))",
+        low_text,
     )
-    emergency_seen = any(m in low_text for m in emergency_markers)
+    emergency_seen = "emergency mode" in low_text or "kernel panic" in low_text or bool(failed_mount)
     kernel_seen = "Linux version " in text or "systemd[1]" in text
     # getty 的独立提示行，拒绝 echo、日志说明和失败信息中的 login: 片段。
     login_seen = any(re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}[ \t]+)?login:", line.strip())

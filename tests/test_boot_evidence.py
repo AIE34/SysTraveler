@@ -41,6 +41,19 @@ class BootEvidenceTests(unittest.TestCase):
         self.assertFalse(classify_boot_log(serial_window(tail, raw), expected_boot_uuid=BOOT).passed)
         self.assertFalse(classify_boot_log(LOGIN + "\n" + ROW, expected_boot_uuid=BOOT).passed)
 
+    def test_failed_mount_name_has_a_boundary(self):
+        def check(unit):
+            error = "Dependency failed for \x1b[0;1;38:5:185m" + unit + "\x1b[0m."
+            return classify_boot_log(f"{error}\r\n{ROW}\n{LOGIN}", expected_boot_uuid=BOOT)
+
+        for unit in ("boot.mount", "boot-efi.mount - /boot/efi", "/boot/efi", "/boot"):
+            self.assertTrue(check(unit).emergency_seen, unit)
+            self.assertFalse(check(unit).passed, unit)
+        for unit in ("boot.mount-backup", "boot-efi.mount.old", "/bootleg", "/boot/efi-old", "/boot/archive"):
+            self.assertFalse(check(unit).emergency_seen, unit)
+            self.assertTrue(check(unit).passed, unit)
+        self.assertFalse(classify_boot_log("Dependency failed for /bootleg").passed)
+
     def test_uefi_requires_both_requested_mounts(self):
         def evidence(line):
             return classify_boot_log(f"{ROW}\r\n{line}\r\n{LOGIN}", firmware="uefi",

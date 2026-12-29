@@ -4,6 +4,10 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.8.44 Debian 启动验证
+
+[五次断网 QEMU 启动与复核步骤](../lab/qemu-fstab.md)单独运行。常规单测覆盖缺失登录提示、错误文件系统、设备超时与依赖失败不匹配等反例。
+
 ## v2.2.0 运行方式与修复验证
 
 [功能、性能和适用范围对比](../doc/evaluation.md)记录本轮环境和结果。[启动分流测试](test_profiles.py)覆盖推荐优先级、自定义接口、无效模型响应与会话隔离。交互返回和拒绝授权见 [test_state.py](test_state.py)。

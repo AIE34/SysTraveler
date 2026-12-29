@@ -4,11 +4,12 @@ set -euo pipefail
 profile=${3:-ext4}
 case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
+    debian) expected=amd64; count=4 ;;
     arm64|arm64-efi) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
-if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $expected == arm64 && $# != 4 ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT]' >&2
+if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count == 4 && $# != 4 ) || $1 != --run || ! -d $2 ]]; then
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|debian DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -21,6 +22,12 @@ if [[ $expected == arm64 ]]; then
     module_root=$G/usr
     emulator=(qemu-system-aarch64 -machine virt)
 fi
+root_size=64
+if [[ $profile == debian ]]; then
+    packages=$(cd "$4" && pwd -P)
+    root_size=320
+fi
+boot_start=$((root_size + 1))
 umask 077
 work=$(mktemp -d "${TMPDIR:-/tmp}"/syst-fstab.XXXXXXXX)
 echo "Private test workspace (retained for inspection): $work"
@@ -55,6 +62,7 @@ fi
 ln -sf /proc/self/mounts rescue/etc/mtab
 n=0
 modules=(ext4 virtio_blk loop)
+if [[ $profile == debian ]]; then modules+=(autofs4 configfs fuse); fi
 if [[ $profile == *efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
 for m in "${modules[@]}"; do
  modprobe -d "$module_root" -S "$k" --show-depends "$m" > deps
@@ -103,7 +111,12 @@ fi
 /bin/busybox poweroff -f
 EOF
 chmod 755 bootroot/init
-mke2fs -q -t ext4 -d bootroot -U $(cat outer/demo/root.uuid) root.img 64M
+tree=bootroot
+if [[ $profile == debian ]]; then
+    source "$repo/lab/debian-root.sh"
+    tree=debian-root
+fi
+mke2fs -q -t ext4 -d "$tree" -U "$(cat outer/demo/root.uuid)" root.img "${root_size}M"
 cat > rescue/init <<'GUEST'
 #!/bin/sh
 [ "$$" = 1 ] || exit 2
@@ -119,6 +132,12 @@ for f in /*.ko; do insmod "$f" || poweroff -f; done
 sleep 1
 ls /dev/vd*
 case "$(cat /proc/cmdline)" in
+ *stage=debian*)
+ mount -t ext4 -o rw /dev/vda1 /mnt || poweroff -f
+ chown -R 0:0 /mnt || poweroff -f
+ for i in dev proc sys; do mount --move /$i /mnt/$i || poweroff -f; done
+ exec switch_root /mnt /sbin/init
+ ;;
  *stage=boot*)
  mount -t ext4 -o ro,noload /dev/vda1 /mnt || poweroff -f
  for i in dev proc sys; do mount --move /$i /mnt/$i; done
@@ -193,14 +212,15 @@ else
     mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img "${boot_size}M"
     partition="size=$((boot_size * 2048))"
 fi
-truncate -s "$((68 + boot_size))M" outer/demo/disk.raw
-printf 'label: gpt\nstart=2048,size=131072\nstart=133120,%s\n' "$partition" |
+truncate -s "$((root_size + 4 + boot_size))M" outer/demo/disk.raw
+printf 'label: gpt\nstart=2048,size=%s\nstart=%s,%s\n' \
+    "$((root_size * 2048))" "$((boot_start * 2048))" "$partition" |
     sfdisk --no-reread --no-tell-kernel outer/demo/disk.raw >/dev/null
 dd if=root.img of=outer/demo/disk.raw bs=1M seek=1 conv=notrunc,sparse status=none
-dd if=boot.img of=outer/demo/disk.raw bs=1M seek=65 conv=notrunc,sparse status=none
-mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((128 + boot_size))M"
+dd if=boot.img of=outer/demo/disk.raw bs=1M seek="$boot_start" conv=notrunc,sparse status=none
+mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size))M"
 guest() {
-    local mode=on
+    local mode=on before
     [[ -f $2 && ! -L $2 ]]
     if [[ $1 != boot ]]; then
         [[ $2 == state.img ]]
@@ -211,6 +231,11 @@ guest() {
         cp "$variables" "$3.fd"
         loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware"
                 -drive "if=pflash,format=raw,unit=1,file=$3.fd")
+    elif [[ $profile == debian && $1 == boot ]]; then
+        mode=off,snapshot=on
+        before=$(sha256sum "$2")
+        loader=(-bios "$T/usr/share/seabios/bios-256k.bin" -kernel "${kernels[0]}" -initrd initrd
+                -append "console=ttyS0 panic=-1 quiet stage=debian systemd.mask=systemd-hwdb-update.service systemd.show_status=yes systemd.unit=multi-user.target")
     elif [[ $expected == arm64 ]]; then
         loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=ttyAMA0 panic=-1 quiet stage=$1")
     else
@@ -222,6 +247,9 @@ guest() {
         -no-user-config -display none -serial stdio -monitor none -nic none -no-reboot \
         -L "$T/usr/share/qemu" "${loader[@]}" \
         -drive "file=$2,format=raw,if=virtio,readonly=$mode" > "$3.log" 2>&1
+    if [[ $mode == off,snapshot=on ]]; then
+        [[ $(sha256sum "$2") == "$before" ]]
+    fi
     grep '^SYST-' "$3.log"
 }
 
@@ -233,8 +261,8 @@ for stage in fix back; do
     grep -q '^SYST-CLEAN' "$stage.log"
     grep -q '^SYST-APPLIED' "$stage.log"
     debugfs -R "dump /demo/disk.raw $name.raw" state.img
-    cmp -i 65M -n "${boot_size}M" outer/demo/disk.raw "$name.raw"
-    dd if="$name.raw" of="$name-root.img" bs=1M skip=1 count=64 status=none
+    cmp -i "${boot_start}M" -n "${boot_size}M" outer/demo/disk.raw "$name.raw"
+    dd if="$name.raw" of="$name-root.img" bs=1M skip=1 count="$root_size" status=none
     debugfs -R "dump /etc/fstab $name.fstab" "$name-root.img"
     guest boot "$name.raw" "$name"
 done

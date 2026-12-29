@@ -1,0 +1,66 @@
+# Sourced from qemu-fstab.sh in a fresh private workspace, never a host root.
+set -euo pipefail
+[[ $PWD == "$work" && -d bootroot && ! -L bootroot && ! -e debian-root ]]
+mkdir debian-root
+for deb in "$packages"/*.deb; do
+    dpkg-deb -x "$deb" debian-root
+done
+(
+    cd debian-root
+    umask 022
+    test -f usr/lib/systemd/systemd
+    test -f usr/bin/findmnt
+    test -f usr/sbin/agetty
+    cp usr/share/base-passwd/passwd.master etc/passwd
+    cp usr/share/base-passwd/group.master etc/group
+    echo syst-lab > etc/hostname
+    : > etc/machine-id
+    ln -s /proc/self/mounts etc/mtab
+    mkdir -p boot dev proc sys run tmp var/tmp
+    chmod 1777 tmp var/tmp
+    cat > etc/fstab <<'FSTAB'
+UUID=11111111-1111-4111-8111-111111111111 / ext4 rw 0 0
+UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro,noload,x-systemd.device-timeout=30s 0 0
+FSTAB
+    cd etc/systemd/system
+    ln -s /usr/lib/systemd/system/multi-user.target default.target
+    mkdir -p multi-user.target.wants getty.target.wants
+    ln -s /usr/lib/systemd/system/serial-getty@.service getty.target.wants/serial-getty@ttyS0.service
+    cat > syst-report.service <<'UNIT'
+[Unit]
+Description=Report /boot for the lab
+RequiresMountsFor=/boot
+After=local-fs.target
+Before=getty.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/findmnt -rn -M /boot -o TARGET,UUID,FSTYPE
+StandardOutput=tty
+TTYPath=/dev/ttyS0
+UNIT
+    ln -s ../syst-report.service multi-user.target.wants/
+    cat > syst-stop.service <<'UNIT'
+[Unit]
+Description=Stop disposable VM after getty starts
+After=getty.target serial-getty@ttyS0.service
+SuccessAction=poweroff-force
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sleep 12
+ExecStart=/usr/bin/echo
+StandardOutput=tty
+TTYPath=/dev/ttyS0
+UNIT
+    ln -s ../syst-stop.service multi-user.target.wants/
+    # Never open a rescue shell on the deliberately broken image.
+    cat > emergency.service <<'UNIT'
+[Unit]
+Description=Stop the disposable guest on failure
+DefaultDependencies=no
+SuccessAction=poweroff-force
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/true
+UNIT
+)
+cp debian-root/etc/fstab bootroot/etc/fstab

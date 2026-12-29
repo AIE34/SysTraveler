@@ -46,6 +46,31 @@ class CycleEvidence(unittest.TestCase):
     def test_cycle(self):
         check(self.root)
 
+    def test_debian_requires_getty_findmnt_and_mount_failure(self):
+        prefix = "SYST-INIT\nWelcome to Debian GNU/Linux 13 (trixie)!\n"
+        failure = ("Timed out waiting for device dev-d…333333-3333-4333-8333-333333333333.\n"
+                   "Dependency failed for \x1b[0;1;39mboot.mount\x1b[0m - /boot.\n")
+        passed = "/boot 22222222-2222-4222-8222-222222222222 ext4\nsyst-lab login: \n"
+        for stage in ("baseline", "fixed", "restored"):
+            body = passed if stage == "fixed" else failure
+            (self.root / (stage + ".log")).write_text(prefix + body + "reboot: Power down\n")
+        check(self.root, "debian")
+        for stage, token in (("baseline", "boot.mount"), ("fixed", "login:"),
+                             ("fixed", "ext4"), ("restored", "Timed out waiting for device"),
+                             ("baseline", "8333-333333333333"), ("fixed", "syst-lab")):
+            with self.subTest(stage=stage, token=token):
+                path = self.root / (stage + ".log")
+                original = path.read_bytes()
+                path.write_bytes(original.replace(token.encode(), b"invalid"))
+                with self.assertRaises(ValueError):
+                    check(self.root, "debian")
+                path.write_bytes(original)
+
+        fixed = self.root / "fixed.log"
+        fixed.write_text(fixed.read_text().replace("syst-lab login:", "[FAILED] dbus.service\nsyst-lab login:"))
+        with self.assertRaises(ValueError):
+            check(self.root, "debian")
+
     def test_arm64_requires_guest_architecture_at_every_stage(self):
         logs = list(self.root.glob("*.log"))
         self.assertEqual(len(logs), 5)

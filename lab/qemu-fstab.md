@@ -62,3 +62,23 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-efi /path/to/arm64
 2026-12-29 使用 AAVMF 2025.02、GRUB 2.12、Linux 6.12.122+deb13-arm64 和 96 MiB FAT32 EFI 分区。三次目标启动均使用新固件变量副本，加载 BOOTAA64.EFI，检查 UEFI 和 aarch64 证据。两次救援启动直接加载 ARM64 内核。原始挂载失败，经确认修复后只读挂载成功，回滚后再现原 UUID 缺失。两次预览镜像不变，核对备份、审计及整个 EFI 分区。另复跑 x86_64 EFI 模式。
 
 从 ARM64 与 x86_64 演练的 FAT 镜像中分别导出实际引导程序至同一 EFI/BOOT 目录，在打包版上运行 `syst boot-files ROOT --efi ESP --architecture --json`，两个文件均返回 `match` 且 `authorized` 为 false。未验证签名、Secure Boot、厂商固件或真机。
+
+## v3.8.44 Debian 13 systemd 与串口登录提示
+
+沿用上面的 amd64 主机工具，预留 4 GiB。另在空目录中准备 Debian 13 amd64 基础包及依赖。使用与目标一致的受信任 APT 源和已更新的索引。以下命令用空的状态文件解析依赖，避免漏掉宿主已安装的软件包。只下载，不安装。不要混用其他来源的 deb。
+
+```sh
+base=$(mktemp -d)
+mkdir -p "$base/debs/partial"
+touch "$base/status"
+apt-get -o Dir::State::status="$base/status" -o Dir::Cache::archives="$base/debs" \
+    -o Debug::NoLocking=1 -y --download-only --no-install-recommends install \
+    '?essential' systemd-sysv systemd udev login util-linux mount passwd e2fsprogs dbus
+bash lab/qemu-fstab.sh --run /path/to/extracted-debian debian "$base/debs"
+```
+
+脚本解包基础用户空间，创建 320 MiB ext4 根分区。三次目标启动均使用独立的 QEMU 临时写层，启动前后核对原始镜像摘要。直接加载内核与救援 initramfs 后切换至 systemd，交由 fstab 生成器和 udev 处理挂载。测试服务在 getty 前输出 findmnt 三列结果。应急路径关机，正常路径在串口登录提示后关机。修复及回滚仍在两个隔离的救援客机内通过打包版 syst 操作案例副本。
+
+检查原始和回滚串口中设备超时行的 UUID 尾部及 boot.mount 依赖失败。修复后须出现正确的 /boot、UUID、ext4 和 syst-lab 登录提示，拒绝服务失败记录。检查备份、审计、分区及预览的条件同上。该环境未执行包安装后脚本，未输入口令、验证登录会话、发行版安装器、盘内引导链或真机。
+
+2026-12-29 在 QEMU 10.0.13 TCG、Linux 6.12.122+deb13-amd64、systemd 257.13 和 95 个 Debian 13 基础包上完成五次启动。初测 D-Bus 启动失败，调整客机文件创建权限后重测，D-Bus 正常启动，findmnt 输出预期的三列并出现串口登录提示。回滚后重现原设备超时。原始、备份和回滚 fstab 的 SHA-256 均为 `48225b1bd7daf560615d26c34cb3c56c1e54d31d71179301c1eda0386639f25b`，修复后为 `67352b6085e1e873b84010741e669842dcee57cf50c2ec0189ab0cec6eda506c`。实验临时屏蔽了硬件数据库更新服务以控制仿真耗时。

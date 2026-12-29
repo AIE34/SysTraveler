@@ -483,6 +483,8 @@ def classify_boot_log(raw_log, *, process_started=True, expected_esp_uuid=None,
     low_text = text.lower()
     emergency_markers = (
         "emergency mode",
+        "dependency failed for boot.mount",
+        "dependency failed for boot-efi.mount",
         "dependency failed for /boot/efi",
         "dependency failed for /boot",
         "kernel panic",

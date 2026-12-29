@@ -5,12 +5,36 @@ import sys
 from pathlib import Path
 
 
+def check_debian(stage, lines, uuid, missing):
+    # Use the checked-out classifier, never import code from a log directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    try:
+        from uefi_lab import classify_boot_log, _strip_ansi
+    finally:
+        sys.path.pop(0)
+    text = _strip_ansi("\n".join(lines))
+    evidence = classify_boot_log(text, expected_boot_uuid=uuid)
+    if "Debian GNU/Linux 13" not in text:
+        raise ValueError(stage + ": missing Debian boot")
+    if stage == "fixed":
+        if "FAILED" in text:
+            raise ValueError(stage + ": failed systemd unit")
+        if not evidence.passed or not any(line.strip() == "syst-lab login:" for line in lines):
+            raise ValueError(stage + ": missing mount or getty")
+    elif (not evidence.emergency_seen or evidence.boot_mounted or evidence.login_seen
+          or "Dependency failed for boot.mount - /boot." not in text
+          # systemd shortens device names to fit the serial console.
+          or not any("Timed out waiting for device" in line and line.endswith(missing[-22:] + ".")
+                     for line in text.splitlines())):
+        raise ValueError(stage + ": expected boot mount dependency failure")
+
+
 def check(root, profile="ext4"):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
     if profile in ("efi", "arm64-efi"):
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile not in ("ext4", "arm64"):
+    elif profile not in ("ext4", "arm64", "debian"):
         raise ValueError("unknown profile")
     original = (root / "bootroot/etc/fstab").read_bytes()
     fixed = (root / "fixed.fstab").read_bytes()
@@ -30,6 +54,9 @@ def check(root, profile="ext4"):
         lines = (root / (stage + ".log")).read_text().splitlines()
         if stage in ("fix", "back"):
             expected = ["SYST-PREVIEW-UNCHANGED", "SYST-APPLIED", "SYST-CLEAN"]
+        elif profile == "debian":
+            check_debian(stage, lines, good.decode(), bad.decode())
+            expected = []
         else:
             mounted = stage == "fixed"
             expected = ["SYST-TARGET-INIT", "SYST-TARGET-MOUNTED" if mounted else "SYST-TARGET-FAILED"]

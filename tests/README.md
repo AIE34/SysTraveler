@@ -487,3 +487,5 @@ v3.8.40 的 CI #113 在 Windows 重复项测试中先报文件变化。改为句
 复制 v3.8.69 三分区实验的内核、initrd.gz 和 GRUB 配置源到临时 Debian 目录。通过打包版 capabilities --target 检查，缺少模块目录与版本匹配证据时报告 unknown。单元测试另检查空镜像、不同路径、多个条目和 BLS。
 
 v3.8.71 `test_fstab_cycle.py` 检查 ARM64 三分区场景的架构、固件标记及串口。按 [QEMU 实验](../lab/qemu-fstab.md) 跑完五次客机启动。打包版回放故障、修复和回滚日志，仅前后两份检出 boot_dependency 并命中 boot.mount。对实际 ARM64 内核和 initrd.gz 副本检查，未确认配对时保持 unknown，清空 initrd 后为 risk。
+
+v3.8.72 `test_settings.py` 覆盖查询和卡片批次的模型名冲突。用回环合成服务执行打包版 `syst search --local`，核对降级、成功后缓存复用和无 Authorization 请求头。仅使用合成向量。

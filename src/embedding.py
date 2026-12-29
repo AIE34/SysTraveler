@@ -63,7 +63,9 @@ def request(batch, host, timeout):
         if len(raw) > 2_000_000:
             raise ValueError("response too large")
         data = json.loads(raw)
-        if not cfg["url"] and not local_http and data.get("model", cfg["model"]) != cfg["model"]:
+        # 仅在明确指定本机模型时核对声明，留空仍允许服务使用默认模型。
+        check_model = bool(cfg.get("local_embed_model")) if local_http else not cfg["url"]
+        if check_model and data.get("model", cfg["model"]) != cfg["model"]:
             raise ValueError("model mismatch")
         rows = data["data"]
         if not isinstance(rows, list) or len(rows) != len(batch) or any(
@@ -142,7 +144,9 @@ def index(texts, host):
         root = cache_root()
     except RuntimeError:
         root = None
-    namespace = json.dumps([host, profile()["model"], os.getenv("SYST_VECTOR_REVISION", "1"), profile()["dim"], "card-v1"])
+    # 旧本机缓存可能来自名称不一致的响应，明确指定模型后不再复用。
+    schema = "local-model-v2" if host.startswith("http://") and profile().get("local_embed_model") else "card-v1"
+    namespace = json.dumps([host, profile()["model"], os.getenv("SYST_VECTOR_REVISION", "1"), profile()["dim"], schema])
     folder = root / hashlib.sha256(namespace.encode()).hexdigest() if root else None
     paths = {t: folder / hashlib.sha256(t.encode()).hexdigest() if folder else None for t in texts}
     found = {t: cached(p) if p else None for t, p in paths.items()}

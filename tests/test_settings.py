@@ -146,6 +146,29 @@ class SettingsTests(unittest.TestCase):
         with patch.dict(os.environ, DASHSCOPE_API_KEY="env-bailian", clear=True):
             self.assertEqual(prefs.llm_key_for(dict(custom, llm_key="")), "")
 
+    def test_local_model_mismatch_rejects_query_or_document_batch(self):
+        cfg = dict(self.cfg, local_embed_url="http://127.0.0.1:8081/v1/embeddings",
+                   local_embed_model="fixture", local_embed_dim=2)
+
+        def reply(name):
+            return json.dumps(dict(model=name, data=[dict(index=0, embedding=[1, 0])])).encode()
+
+        with (patch("http.client.HTTPConnection") as factory,
+              patch("embedding.cache_root", return_value=self.path.parent / "cache"),
+              patch("embedding.persist") as save):
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            for models in (["wrong"], ["fixture", "wrong"], [None]):
+                response.read.side_effect = [reply(model) for model in models]
+                with self.assertRaisesRegex(ValueError, "model mismatch"):
+                    embedding.similarity_local("query", ["doc"], cfg)
+                save.assert_not_called()
+            response.read.side_effect = [reply("fixture"), reply("fixture")]
+            self.assertEqual(embedding.similarity_local("query", ["doc"], cfg), [1.0])
+            save.assert_called_once()
+            response.read.side_effect = [reply("default-model")]
+            self.assertEqual(embedding.probe_local(dict(cfg, local_embed_model="")), [(1.0, 0.0)])
+
     def test_local_loopback_embedding(self):
         local_cfg = dict(self.cfg, local_embed_url="http://127.0.0.1:8081/v1/embeddings",
                          local_embed_model="bge-m3", local_embed_dim=2, key="")

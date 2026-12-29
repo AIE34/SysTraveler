@@ -58,9 +58,15 @@ def search(query, online=False, evidence=None, **context):
     backend = "bm25"
     # 向量只为有资格进入结果的内置卡排序。保留完整 BM25 语料的词频统计。
     present = {tag for r in (evidence or []) for tag in r["codes"]}
+    # 单行挂载报错的 /boot/efi 是挂载点，不能据此推断指令集。
+    mount_line = False
+    if evidence is None and not (context.get("arch") or "").strip() and len(query.splitlines()) == 1:
+        from symptoms import log_signals
+        mount_line = bool({"启动挂载找不到 UUID", "启动分区挂载依赖失败"} & log_signals([query.strip()]).keys())
+
     def relevant(card):
         if evidence is None:
-            return True
+            return not mount_line or card.key == "boot.mount" or card.key in data
         if card.key in ("disk.absent", "disk.changed") and "missing" not in present:
             return False
         if card.key == "config.logs" and "logs" not in present:

@@ -58,6 +58,9 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("mount: /boot/efi: can't find UUID=C707-7421.", {"system": "debian"}, "loong.efi"),
+    ("Dependency failed for boot-efi.mount - /boot/efi.", {"mode": "offline"}, "arm.efi"),
+    ("Dependency failed for boot.mount - /boot.", {"system": "ubuntu"}, "riscv.efi"),
     ("mount: /boot/efi: can't find UUID=C707-7421.", {"system": "windows"}, "boot.mount"),
     ("Dependency failed for boot.mount - /boot.", {"system": "windows"}, "boot.mount"),
     ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "darwin"}, "boot.mount"),

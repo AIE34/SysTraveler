@@ -723,3 +723,5 @@ syst search --plan boot.mount --system debian
 检查 macOS 版本时，XML 的 `plist` 根元素仅接受无属性或 `version="1.0"`，内部 `dict` 不接受额外属性。不支持的版本或属性会显示为未确认，也不会被用作内存演练的参考文件。请保留原始副本核对来源。
 
 `mount: /boot/efi: can't find UUID=C707-7421.` 表示当时挂载工具没有找到所列卷。独立报错行中的 `/boot` 和 `/boot/efi` 支持完整的 FAT 卷号或常见的 36 字符 UUID。个人规则可检查 `boot_uuid` 是否为 `observed`。先确认磁盘连接和解锁状态，核对当前副本中的分区与 fstab，不能仅凭历史报错改写引用。
+
+单独粘贴上述启动挂载报错或 systemd 启动分区依赖报错时，未指定架构时，内置卡聚焦 `boot.mount`，不根据路径推测处理器、交换分区或磁盘阵列。个人卡继续按原有规则匹配。要查板级引导文件，请直接搜索文件名，例如 `syst search BOOTAA64.EFI --arch arm64`。

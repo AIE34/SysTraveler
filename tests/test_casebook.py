@@ -19,6 +19,26 @@ from symptoms import log_signals
 
 
 class SearchCLI(unittest.TestCase):
+    def test_boot_mount_log_is_not_architecture_evidence(self):
+        query = "mount: /boot/efi: can't find UUID=C707-7421."
+        for line in (query, "Dependency failed for boot-efi.mount - /boot/efi."):
+            for online in (False, "local"):
+                with patch("library.changes", return_value={}), patch("preferences.load", return_value={}), \
+                        patch("embedding.similarity_local", side_effect=lambda q, docs, cfg: [1.] * len(docs)):
+                    result = search(line, online, system="debian", mode="offline")
+                    self.assertEqual(result["backend"], "bm25+local-embed" if online else "bm25")
+                    rows = result["options"]
+                    self.assertEqual([row["id"] for row in rows], ["boot.mount"])
+        custom = dict(title="EFI", symptoms=query, counter="check", check="fstab", code="boot_uuid")
+        with patch("library.changes", return_value={"user.efi": custom, "boot.mount": None}):
+            self.assertEqual([r["id"] for r in search(query)["options"]], ["user.efi"])
+        with patch("library.changes", return_value={}):
+            for arch, filename, key in (("arm64", "BOOTAA64.EFI", "arm.efi"),
+                                        ("loong64", "BOOTLOONGARCH64.EFI", "loong.efi"),
+                                        ("riscv64", "BOOTRISCV64.EFI", "riscv.efi")):
+                self.assertEqual(search(filename)["options"][0]["id"], key)
+                self.assertIn(key, [row["id"] for row in search(query, arch=arch)["options"]])
+
     def test_local_search_without_service_and_conflicting_options(self):
         with tempfile.TemporaryDirectory() as root:
             def run(*args):

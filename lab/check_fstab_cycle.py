@@ -43,7 +43,8 @@ def check_debian(stage, lines, uuid, missing, serial, efi, split=False):
 def check(root, profile="ext4"):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
-    if profile in ("efi", "arm64-efi", "debian-efi", "debian-split-efi", "arm64-debian-efi"):
+    variant = profile.removeprefix("arm64-")
+    if variant in ("efi", "debian-efi", "debian-split-efi"):
         bad, good = b"C707-7421", b"C707-7420"
     elif profile not in ("ext4", "arm64", "debian", "arm64-debian"):
         raise ValueError("unknown profile")
@@ -74,7 +75,7 @@ def check(root, profile="ext4"):
         lines = (root / (stage + ".log")).read_text().splitlines()
         if stage in ("fix", "back"):
             expected = ["SYST-PREVIEW-UNCHANGED", "SYST-APPLIED", "SYST-CLEAN"]
-        elif profile in ("debian", "arm64-debian", "debian-efi", "debian-split-efi", "arm64-debian-efi"):
+        elif variant in ("debian", "debian-efi", "debian-split-efi"):
             serial = "ttyAMA0" if profile.startswith("arm64-") else "ttyS0"
             efi = profile.endswith("-efi")
             check_debian(stage, lines, good.decode(), bad.decode(), serial, efi, split)

@@ -5,12 +5,12 @@ profile=${3:-ext4}
 case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
     debian|debian-efi|debian-split-efi) expected=amd64; count=4 ;;
-    arm64-debian|arm64-debian-efi) expected=arm64; count=5 ;;
+    arm64-debian|arm64-debian-efi|arm64-debian-split-efi) expected=arm64; count=5 ;;
     arm64|arm64-efi) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
 if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|{debian|debian-efi|debian-split-efi} DEB_DIR|{arm64-debian|arm64-debian-efi} ARM64_ROOT DEB_DIR]' >&2
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|{debian|debian-efi|debian-split-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi} ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)

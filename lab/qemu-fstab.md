@@ -140,3 +140,13 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools debian-split-efi /path/to/base-
 2026-12-30 在 QEMU 10.0.13 TCG、Debian 13 amd64、6.12.117+deb13-amd64 验证。原始与回滚启动都先成功挂载 /boot，再等待 C707-7421 超时并发生 boot-efi.mount 依赖失败。打包版修复后，findmnt 分别报告 /boot 的 ext4 UUID 和 /boot/efi 的 C707-7420 vfat，出现 ttyS0 登录提示。仅验证挂载引用，不修复 GRUB 本身，未执行登录认证。
 
 验证时首轮在五次客机关机后，摘要命令误选了 kernel/efi 目录。改为单列内核与 initrd 后，在同一实验目录重跑摘要与验收阶段通过。原始、备份和还原配置的 SHA-256 均为 `7c4817a6e1606785a4449262bef1bc3c35239496fb28fa494db810401574468c`。打包版历史日志探针及离线查卡在故障和回滚日志检出 boot_dependency 和 boot.mount，修复日志无告警。
+
+### ARM64 三分区盘内引导
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-split-efi /path/to/arm64 /path/to/arm64-base-debs
+```
+
+2026-12-30 在 QEMU 10.0.13 TCG virt、AAVMF、Debian 13 arm64、6.12.117+deb13-arm64 上验证。根分区 320 MiB，ESP 与独立 ext4 启动分区各 96 MiB。AAVMF 从 ESP 加载 BOOTAA64.EFI，GRUB 从独立启动分区加载内核和 initrd。救援客机直接加载内核，使用打包版 CLI 预览、确认写入、再次预览并回滚。
+
+原始和恢复启动均挂载 /boot 后等待 C707-7421 超时。修复后 findmnt 确认 /boot 对应第三分区 ext4、/boot/efi 对应 C707-7420 vfat，出现 ttyAMA0 登录提示。修复与还原后两个启动分区均与初始镜像逐字节相同。未测试登录认证或物理 ARM 板。

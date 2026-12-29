@@ -144,6 +144,21 @@ class CycleEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.root, "debian-split-efi")
 
+        path.write_text(raw)
+        arm = "arm64-debian-split-efi"
+        for log in self.root.glob("*.log"):
+            log.write_text(log.read_text().replace("SYST-INIT", "SYST-INIT\nSYST-ARM64"))
+        with self.assertRaisesRegex(ValueError, "wrong serial"):
+            check(self.root, arm)
+        path.write_text(path.read_text().replace("ttyS0", "ttyAMA0"))
+        check(self.root, arm)
+        for log in self.root.glob("*.log"):
+            original = log.read_text()
+            log.write_text(original.replace("SYST-ARM64\n", ""))
+            with self.assertRaises(ValueError):
+                check(self.root, arm)
+            log.write_text(original)
+
     def test_debian_efi_requires_firmware_getty_and_expected_volume(self):
         self.evidence(efi=True)
         prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"

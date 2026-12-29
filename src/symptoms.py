@@ -32,6 +32,10 @@ SIGNALS = {
     "代理配置不可达": r"could not connect to proxy|proxyconnect tcp|failed to connect to [^\n]{0,60}\bproxy\b",
     "IP 地址冲突": r"IPv6 duplicate address [0-9a-fA-F:]+ used by [0-9a-fA-F:]+ detected|(?<!no )duplicate address detected|arp[^\n]{0,50}duplicate",
     "服务启动超时": r"start operation timed out",
+    "服务命名空间设置失败": (
+        r"(?:^|\s)[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
+        r"code=exited,\s*status=226/NAMESPACE\s*$"
+    ),
     "服务用户或组设置失败": (
         r"(?:^|\s)[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
         r"code=exited,\s*status=(?:217/USER|216/GROUP)\s*$"

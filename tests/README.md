@@ -339,3 +339,9 @@ v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/dist
 ### v3.8.37 macOS 二进制版本文件
 
 使用 plistlib 生成小型 bplist00 字典，打包版 boot-files 只显示版本与构建号，boot-lab 仅在内存演练回滚。测试覆盖共享字符串、UTF-16、嵌套、重复键和异常索引。对一个 116 字节样本逐字节枚举替换及截断共 29,812 次，确认无未捕获异常且所有截断均未确认。未验证 APFS 卷或实际 macOS 启动。
+
+### v3.8.38 服务命名空间与离线检索
+
+按 [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Process%20Exit%20Codes) 构造 226/NAMESPACE 主进程、控制进程和噪声样本。打包版通过离线探针导出、禁用登记、确认后规则比对及知识卡查询，结果保持历史作用域。
+
+运行 `python3 -B tests/offline_retrieval.py`，首条 38/38、留空 3/3、禁入 17/17、模拟云端超时及本地超时和同分各 41/41，当前证据优先 12/12。未调用外部模型。

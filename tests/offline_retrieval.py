@@ -10,6 +10,8 @@ from retrieval import search
 
 # (问题, 已知目标属性, 期望首条)。None 表示没有合适候选。
 CASES = (
+    ("status=226/NAMESPACE", {"mode": "offline", "system": "debian"}, "service.namespace"),
+    ("启用服务隔离后报命名空间设置失败", {"mode": "check", "system": "fedora"}, "service.namespace"),
     ("status=217/USER", {"mode": "offline", "system": "debian"}, "service.identity"),
     ("status=216/GROUP", {"mode": "check", "system": "fedora"}, "service.identity"),
     ("critical medium error", {}, "disk.medium"),
@@ -51,6 +53,8 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("status=226/NAMESPACE", {"system": "windows"}, "service.namespace"),
+    ("status=226/NAMESPACE", {"system": "macos"}, "service.namespace"),
     ("dnf failed to download metadata", {"system": "sles"}, "rpm.repo"),
     ("闪烁问号文件夹", {"system": "win64"}, "mac.folder"),
     ("sequence_mismatch", {"system": "darwin"}, "win.sequence"),
@@ -71,6 +75,7 @@ EXCLUSIONS = (
 
 # 对历史日志给最高分、对本轮检查给最低分。检索分数不能替代证据。
 HISTORY = (
+    ("fedora", "unit_namespace", "service.namespace"),
     ("debian", "dpkg", "deb.dpkg"),
     ("ol", "dnf", "rpm.repo"),
     ("alpine", "apk_signature", "apk.index"),

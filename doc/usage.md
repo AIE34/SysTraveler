@@ -627,6 +627,10 @@ Linux 上创建本机套接字被拒绝时，扫描和离线评估会尝试用�
 
 `syst probes probe.offline_boot --root /mnt/linux-copy --run --json` 可查看根参数是否已核对。目录副本缺少设备清单时不能确认 UUID 归属。行尾注释中的旧参数不参与判断。重复的 `root=`、动态变量、复杂引号、转义及 `--` 后的参数都可能影响实际启动结果，请在原机核实生效条目。修复预览只处理能唯一定位的简单字面量，存在歧义时不生成替换内容。
 
+### 服务命名空间设置失败
+
+`syst probes probe.offline_logs --root /mnt/linux-copy --run --json` 可将 systemd 服务主进程或控制进程的 `status=226/NAMESPACE` 退出记录归为 `unit_namespace`。这是历史线索。用 `syst search --plan service.namespace` 查看路径、依赖挂载和容器限制的核对步骤。保留服务隔离策略。
+
 ### 服务运行身份失败
 
 从离线副本运行 `syst probes probe.offline_logs --root /mnt/linux-copy --run --json`。systemd 服务主进程或控制进程以 `217/USER`、`216/GROUP` 退出时会记录 `unit_identity`。这是历史线索，无法单凭退出码判断账户不存在。用 `syst search --system debian "status=217/USER"` 查卡，或用 `syst search --plan service.identity` 查看人工核对步骤。请对照 [systemd.exec 的退出状态](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Process%20Exit%20Codes)，保留原服务权限。
@@ -687,7 +691,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 | 类别 | 证据码 |
 | --- | --- |
 | 存储 | block_medium、block_transport、block_alloc、io_error、reset、fs_error |
-| 服务 | unit_identity |
+| 服务 | unit_identity、unit_namespace |
 | 软件包 | apk_signature、pacman_lock、zypp_lock、dpkg、dnf |
 
 只比较已导出的历史汇总，不回读源路径。缺少可读日志、明细截断、来源或计数矛盾时拒绝比较。`not_observed` 仅表示已读取的日志未出现该码。多项命中不代表它们在同一时刻或同一设备发生。报告不能证明故障仍然存在，匹配也不授权操作。

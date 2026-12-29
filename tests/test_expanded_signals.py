@@ -390,6 +390,24 @@ class BlockRequestTests(unittest.TestCase):
             self.assertFalse(signals(line), line)
 
 
+class ServiceNamespaceTests(unittest.TestCase):
+    def test_only_service_exit_evidence_is_routed(self):
+        prefix = "systemd[1]: private-app.service: Main process exited, code=exited, status="
+        event = prefix + "226/NAMESPACE"
+        for line in (event, event.replace("Main", "Control")):
+            self.assertEqual(signals(line), {"服务命名空间设置失败": 1})
+            report = explain_report(history_report(line))
+            self.assertEqual(option_ids(report), {"service.namespace"})
+            self.assertFalse(report["options"][0]["current"])
+            self.assertNotIn("private-app", str(report))
+            for system in ("windows", "macos"):
+                self.assertFalse(option_ids(explain_report(history_report(line, system=system))))
+        for noise in ("status=226/NAMESPACE", event + " resolved", event + "2",
+                      prefix + "225/NAMESPACE", prefix + "226/USER",
+                      event.replace(".service", ".timer"), event.replace("code=exited", "code=killed")):
+            self.assertNotIn("服务命名空间设置失败", signals(noise))
+
+
 class ServiceIdentityTests(unittest.TestCase):
     def test_unit_identity_exit_codes_remain_historical(self):
         for process, status in (("Main", "217/USER"), ("Control", "216/GROUP")):

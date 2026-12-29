@@ -20,7 +20,7 @@ LINUX_FIELDS["distro"] = tuple(MATRIX)
 
 # 只允许询问正向历史命中，不允许以缺少日志推断故障不存在。
 HISTORY_FIELDS = {code: ("observed",) for code in (
-    "block_medium", "block_transport", "block_alloc", "unit_identity", "io_error", "reset",
+    "block_medium", "block_transport", "block_alloc", "unit_namespace", "unit_identity", "io_error", "reset",
     "fs_error", "apk_signature", "pacman_lock", "zypp_lock", "dpkg", "dnf",
 )}
 

@@ -94,3 +94,19 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian /path/to/arm64 /pa
 QEMU virt 的救援和目标系统逐次检查 aarch64 标记。修复后的串口还须包含 Debian 的 ttyAMA0 横幅，拒绝混入 amd64 的 ttyS0 记录。采用 320 MiB 根分区和 64 MiB 启动分区，直接加载内核。硬件、原厂固件和登录认证留待独立验证。
 
 2026-12-29 使用 QEMU 10.0.13 TCG、Linux 6.12.122+deb13-arm64、systemd 257.13 和 95 个 ARM64 基础包完成五次启动。打包版 syst 在 AArch64 救援环境中完成预览、修复及回滚。修复后显示预期的 /boot、UUID 和 ext4，出现 ttyAMA0 登录提示。回滚后重现设备超时及 boot.mount 依赖失败。预览和目标试启动均未更改输入镜像。两次写入后的启动分区逐字节保持不变，四份 fstab 的摘要与上述 amd64 记录一致。
+
+## v3.8.54 Debian 13 amd64 盘内 UEFI 引导
+
+将 v3.8.32 的 OVMF、GRUB 和 FAT 工具加入 v3.8.44 的主机工具目录。准备同版本的 Debian 基础包及依赖，确认主机工具目录内的 mke2fs 和 debugfs 可用。普通用户从仓库根目录运行以下命令。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools debian-efi /path/to/amd64-base-debs
+```
+
+三次目标启动均从全新的固件变量副本开始，QEMU 不指定外部内核。OVMF 从 64 MiB EFI 分区加载 BOOTX64.EFI，GRUB 从同一分区加载内核和实验 initramfs。客机先检查 /sys/firmware/efi，再切到 320 MiB 根分区启动 systemd。目标启动使用临时写层并核对输入摘要。此处故障只涉及 fstab 的 /boot/efi 引用，引导器本身完好。
+
+两个救援客机仍直接加载内核。打包版 syst 预览后经确认把 C707-7421 改为 C707-7420，回滚时核对备份及审计记录。两次操作的完整 EFI 分区都须与原始分区逐字节一致。登录提示仅表示已到 getty，未验证用户认证、发行版安装器生成的 initramfs、Secure Boot 或实体机。
+
+2026-12-30 在 QEMU 10.0.13 TCG、OVMF 2025.02、GRUB 2.12、Linux 6.12.122+deb13-amd64 和 Debian 13 基础用户空间完成五次启动。原始与回滚副本均等待 /dev/disk/by-uuid/C707-7421 超时并报告 boot-efi.mount 依赖失败。修复后 findmnt 返回 `/boot/efi C707-7420 vfat`，随后 ttyS0 出现登录提示。三次目标启动输入摘要不变，救援预览未改盘，EFI 分区、备份、审计复核通过。
+
+原始、备份和回滚 fstab 的 SHA-256 均为 `4adf1c96494481b3f5361e245e3438fb0285c63d7607eb31c138ee7265e298eb`，修复后为 `1abaef85f5a12f99a7026a458f1e3479d1c0f2323856fe76924174759e66b247`。将三份目标串口日志分别作为临时 boot.log 交给打包版 probe.offline_logs，两次故障均命中历史线索 boot_dependency，修复日志未命中。两行彩色依赖错误用 syst search 查询均首选 boot.mount。

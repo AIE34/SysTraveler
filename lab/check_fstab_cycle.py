@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def check_debian(stage, lines, uuid, missing, serial):
+def check_debian(stage, lines, uuid, missing, serial, efi):
     # Use the checked-out classifier, never import code from a log directory.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     try:
@@ -13,7 +13,14 @@ def check_debian(stage, lines, uuid, missing, serial):
     finally:
         sys.path.pop(0)
     text = _strip_ansi("\n".join(lines))
-    evidence = classify_boot_log(text, expected_boot_uuid=uuid)
+    if efi:
+        evidence = classify_boot_log(text, expected_esp_uuid=uuid, firmware="uefi")
+        dependency = "boot-efi.mount - /boot/efi."
+    else:
+        evidence = classify_boot_log(text, expected_boot_uuid=uuid)
+        dependency = "boot.mount - /boot."
+    # systemd shortens the long ext4 UUID to fit the serial console.
+    device = "/dev/disk/by-uuid/" + missing if efi else missing[-22:]
     if "Debian GNU/Linux 13" not in text:
         raise ValueError(stage + ": missing Debian boot")
     if stage == "fixed":
@@ -23,10 +30,9 @@ def check_debian(stage, lines, uuid, missing, serial):
             raise ValueError(stage + ": failed systemd unit")
         if not evidence.passed or not any(line.strip() == "syst-lab login:" for line in lines):
             raise ValueError(stage + ": missing mount or getty")
-    elif (not evidence.emergency_seen or evidence.boot_mounted or evidence.login_seen
-          or "Dependency failed for boot.mount - /boot." not in text
-          # systemd shortens device names to fit the serial console.
-          or not any("Timed out waiting for device" in line and line.endswith(missing[-22:] + ".")
+    elif (not evidence.emergency_seen or evidence.boot_mounted or evidence.esp_mounted or evidence.login_seen
+          or "Dependency failed for " + dependency not in text
+          or not any("Timed out waiting for device" in line and line.endswith(device + ".")
                      for line in text.splitlines())):
         raise ValueError(stage + ": expected boot mount dependency failure")
 
@@ -34,7 +40,7 @@ def check_debian(stage, lines, uuid, missing, serial):
 def check(root, profile="ext4"):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
-    if profile in ("efi", "arm64-efi"):
+    if profile in ("efi", "arm64-efi", "debian-efi"):
         bad, good = b"C707-7421", b"C707-7420"
     elif profile not in ("ext4", "arm64", "debian", "arm64-debian"):
         raise ValueError("unknown profile")
@@ -56,10 +62,11 @@ def check(root, profile="ext4"):
         lines = (root / (stage + ".log")).read_text().splitlines()
         if stage in ("fix", "back"):
             expected = ["SYST-PREVIEW-UNCHANGED", "SYST-APPLIED", "SYST-CLEAN"]
-        elif profile in ("debian", "arm64-debian"):
+        elif profile in ("debian", "arm64-debian", "debian-efi"):
             serial = "ttyAMA0" if profile == "arm64-debian" else "ttyS0"
-            check_debian(stage, lines, good.decode(), bad.decode(), serial)
-            expected = []
+            efi = profile.endswith("-efi")
+            check_debian(stage, lines, good.decode(), bad.decode(), serial, efi)
+            expected = ["SYST-UEFI"] if efi else []
         else:
             mounted = stage == "fixed"
             expected = ["SYST-TARGET-INIT", "SYST-TARGET-MOUNTED" if mounted else "SYST-TARGET-FAILED"]

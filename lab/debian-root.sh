@@ -18,10 +18,20 @@ done
     ln -s /proc/self/mounts etc/mtab
     mkdir -p boot dev proc sys run tmp var/tmp
     chmod 1777 tmp var/tmp
-    cat > etc/fstab <<'FSTAB'
+    mountpoint=/boot
+    if [[ $profile == *efi ]]; then
+        mountpoint=/boot/efi
+        mkdir -p boot/efi
+        cat > etc/fstab <<'FSTAB'
+UUID=11111111-1111-4111-8111-111111111111 / ext4 rw 0 0
+UUID=C707-7421 /boot/efi vfat ro,x-systemd.device-timeout=30s 0 0
+FSTAB
+    else
+        cat > etc/fstab <<'FSTAB'
 UUID=11111111-1111-4111-8111-111111111111 / ext4 rw 0 0
 UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro,noload,x-systemd.device-timeout=30s 0 0
 FSTAB
+    fi
     cd etc/systemd/system
     ln -s /usr/lib/systemd/system/multi-user.target default.target
     mkdir -p multi-user.target.wants getty.target.wants
@@ -29,12 +39,12 @@ FSTAB
     cat > syst-report.service <<UNIT
 [Unit]
 Description=Report /boot for the lab
-RequiresMountsFor=/boot
+RequiresMountsFor=$mountpoint
 After=local-fs.target
 Before=getty.target
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/findmnt -rn -M /boot -o TARGET,UUID,FSTYPE
+ExecStart=/usr/bin/findmnt -rn -M $mountpoint -o TARGET,UUID,FSTYPE
 StandardOutput=tty
 TTYPath=/dev/${serial}
 UNIT

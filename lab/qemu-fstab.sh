@@ -4,13 +4,13 @@ set -euo pipefail
 profile=${3:-ext4}
 case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
-    debian) expected=amd64; count=4 ;;
+    debian|debian-efi) expected=amd64; count=4 ;;
     arm64-debian) expected=arm64; count=5 ;;
     arm64|arm64-efi) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
 if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|debian DEB_DIR|arm64-debian ARM64_ROOT DEB_DIR]' >&2
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|{debian|debian-efi} DEB_DIR|arm64-debian ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -26,11 +26,12 @@ if [[ $expected == arm64 ]]; then
     emulator=(qemu-system-aarch64 -machine virt)
 fi
 root_size=64
-if [[ $profile == *debian ]]; then
+if [[ $profile == *debian* ]]; then
     packages=$(cd "${!count}" && pwd -P)
     root_size=320
 fi
 boot_start=$((root_size + 1))
+debian_args="console=$serial panic=-1 quiet stage=debian systemd.mask=systemd-hwdb-update.service systemd.show_status=yes systemd.unit=multi-user.target"
 umask 077
 work=$(mktemp -d "${TMPDIR:-/tmp}"/syst-fstab.XXXXXXXX)
 echo "Private test workspace (retained for inspection): $work"
@@ -65,7 +66,7 @@ fi
 ln -sf /proc/self/mounts rescue/etc/mtab
 n=0
 modules=(ext4 virtio_blk loop)
-if [[ $profile == *debian ]]; then modules+=(autofs4 configfs fuse); fi
+if [[ $profile == *debian* ]]; then modules+=(autofs4 configfs fuse); fi
 if [[ $profile == *efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
 for m in "${modules[@]}"; do
  modprobe -d "$module_root" -S "$k" --show-depends "$m" > deps
@@ -115,7 +116,7 @@ fi
 EOF
 chmod 755 bootroot/init
 tree=bootroot
-if [[ $profile == *debian ]]; then
+if [[ $profile == *debian* ]]; then
     source "$repo/lab/debian-root.sh"
     tree=debian-root
 fi
@@ -136,6 +137,10 @@ sleep 1
 ls /dev/vd*
 case "$(cat /proc/cmdline)" in
  *stage=debian*)
+ if grep -qw syst_esp /proc/cmdline; then
+  [ -d /sys/firmware/efi ] || poweroff -f
+  echo SYST-UEFI
+ fi
  mount -t ext4 -o rw /dev/vda1 /mnt || poweroff -f
  chown -R 0:0 /mnt || poweroff -f
  for i in dev proc sys; do mount --move /$i /mnt/$i || poweroff -f; done
@@ -190,9 +195,11 @@ if [[ $profile == *efi ]]; then
         firmware="$T/usr/share/AAVMF/AAVMF_CODE.fd"
         variables="$T/usr/share/AAVMF/AAVMF_VARS.fd"
     fi
+    args="console=$serial panic=-1 quiet stage=boot"
+    if [[ $profile == *debian* ]]; then args="$debian_args syst_esp"; fi
     cat > grub.cfg <<GRUB
 search --no-floppy --fs-uuid --set=root C707-7420
-linux /vmlinuz console=$serial panic=-1 quiet stage=boot
+linux /vmlinuz $args
 initrd /initrd.gz
 boot
 GRUB
@@ -227,16 +234,18 @@ guest() {
         [[ $2 == state.img ]]
         mode=off
     fi
+    if [[ $profile == *debian* && $1 == boot ]]; then
+        mode=off,snapshot=on
+        before=$(sha256sum "$2")
+    fi
     local -a loader
     if [[ $profile == *efi && $1 == boot ]]; then
         cp "$variables" "$3.fd"
         loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware"
                 -drive "if=pflash,format=raw,unit=1,file=$3.fd")
-    elif [[ $profile == *debian && $1 == boot ]]; then
-        mode=off,snapshot=on
-        before=$(sha256sum "$2")
+    elif [[ $profile == *debian* && $1 == boot ]]; then
         loader=(-kernel "${kernels[0]}" -initrd initrd
-                -append "console=$serial panic=-1 quiet stage=debian systemd.mask=systemd-hwdb-update.service systemd.show_status=yes systemd.unit=multi-user.target")
+                -append "$debian_args")
         if [[ $expected == amd64 ]]; then loader+=(-bios "$T/usr/share/seabios/bios-256k.bin"); fi
     elif [[ $expected == arm64 ]]; then
         loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=ttyAMA0 panic=-1 quiet stage=$1")

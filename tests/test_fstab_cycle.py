@@ -90,6 +90,28 @@ class CycleEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(self.root, "debian")
 
+    def test_debian_efi_requires_firmware_getty_and_expected_volume(self):
+        self.evidence(efi=True)
+        prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"
+        failure = ("Timed out waiting for device dev-d…vice - /dev/disk/by-uuid/C707-7421.\n"
+                   "Dependency failed for boot-efi.mount - /boot/efi.\n")
+        passed = "/boot/efi C707-7420 vfat\nDebian GNU/Linux 13 syst-lab ttyS0\nsyst-lab login: \n"
+        for stage in ("baseline", "fixed", "restored"):
+            body = passed if stage == "fixed" else failure
+            (self.root / (stage + ".log")).write_text(prefix + body + "reboot: Power down\n")
+        check(self.root, "debian-efi")
+        for stage, token in (("baseline", "SYST-UEFI"), ("restored", "C707-7421"),
+                             ("baseline", "/dev/disk/by-uuid/"),
+                             ("fixed", "vfat"), ("fixed", "C707-7420"), ("fixed", "login:"),
+                             ("fixed", "SYST-UEFI"), ("restored", "boot-efi.mount")):
+            with self.subTest(stage=stage, token=token):
+                path = self.root / (stage + ".log")
+                original = path.read_bytes()
+                path.write_bytes(original.replace(token.encode(), b"invalid"))
+                with self.assertRaises(ValueError):
+                    check(self.root, "debian-efi")
+                path.write_bytes(original)
+
     def test_arm64_requires_guest_architecture_at_every_stage(self):
         logs = list(self.root.glob("*.log"))
         self.assertEqual(len(logs), 5)

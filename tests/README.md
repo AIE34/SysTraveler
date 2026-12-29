@@ -413,3 +413,7 @@ v3.8.40 的 CI #113 在 Windows 重复项测试中先报文件变化。改为句
 在 Linux 上使用 LLVM 19.1.7 的 llvm-mc 和 lld-link 生成 x64、ARM64 EFI 应用及 ARM64 native 格式样本，代码只含返回指令。使用 llvm-readobj 对照机器码和 PE32+ 声明。构造样本覆盖 PE32、位宽不符、数据目录越界、节表边界和前缀截断。不执行文件，未验证签名、固件加载或 Windows 启动。
 
 2026-12-29 打包版 boot-files 识别两个 EFI 样本为 match。ARM64 位宽改为 PE32 及 x64 节表缺少最后一个字节的副本均返回 unconfirmed。另用同一包的解析器检查 Debian grub-efi-amd64-bin 提供的四个 monolithic EFI 文件，机器码均为 0x8664。
+
+## v3.8.54 Debian 盘内引导
+
+[断网 UEFI 演练](../lab/qemu-fstab.md)与常规单测分开运行。test_fstab_cycle.py 为固件标记、登录提示、错误设备等待、EFI 单元依赖失败和 vfat 挂载行逐项构造反例。

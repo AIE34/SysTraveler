@@ -171,7 +171,11 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
         if architectures is not None:
             for path, value in found:
                 # 固定白名单，不读取注册表、BCD、配置或用户指定的任意文件。
-                if value and path.lower().endswith((".exe", ".efi")):
+                if checks is not None and value == 0:
+                    expected, arch = EFI_IMAGES[key.upper()]
+                    checks.append(dict(path=path, expected=arch, expected_machine=expected,
+                                       machine=None, status="empty"))
+                elif value and path.lower().endswith((".exe", ".efi")):
                     machine = _pe_machine(access["read_prefix"](path))
                     architectures[path] = PE_MACHINES.get(machine, "unconfirmed")
                     if checks is not None:
@@ -303,6 +307,7 @@ def brief(report):
                 empty.append(name + "/" + key)
             elif state == "unconfirmed":
                 pending += 1
+    empty.extend(row["path"] for row in report.get("removable_checks", []) if row["status"] == "empty")
     if empty:
         lines.append(tr("空文件，需核实") + "  " + ", ".join(empty))
     if "bcd_header" in report:
@@ -381,7 +386,9 @@ def main(argv):
             for path, arch in files.items():
                 print("  ", source, path, arch)
         for check in report.get("removable_checks", []):
-            if check["status"] == "mismatch":
+            if check["status"] == "empty":
+                print("  ", tr("空文件，需核实"), check["path"])
+            elif check["status"] == "mismatch":
                 print("  ", tr("文件名与架构不符"), check["path"], "应为", check["expected"],
                       f'(0x{check["expected_machine"]:04x})', tr("实际"), f'0x{check["machine"]:04x}')
         if not any(report["architectures"].values()):

@@ -327,3 +327,7 @@ v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/dist
 ### v3.8.34 ARM64 EFI 与 x86_64 EFI
 
 [两种架构的虚拟固件测试](../lab/qemu-fstab.md)分别从 FAT32 引导，验证修复、备份及回滚。单测拒绝缺少架构或固件标记，以及误用另一模式的记录。
+
+### v3.8.35 可移动 EFI 空文件
+
+打包版 boot-files --efi 配合 --architecture 验证 JSON、详情与简报。零字节 BOOTAA64.EFI 保留路径并提示核实，缺失文件不报警。另用两份虚拟盘的 GRUB EFI 文件验证架构匹配。单测覆盖 36 列 ASCII 简报和空文件不读头部。

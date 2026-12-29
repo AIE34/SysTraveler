@@ -109,6 +109,32 @@ class BootInventory(unittest.TestCase):
                     self.assertTrue(text.isascii())
                     self.assertNotIn("\\u", text)
 
+    def test_empty_removable_image_is_visible_without_header_read(self):
+        path = "EFI/BOOT/BOOTAA64.EFI"
+        self.put("esp/" + path, b"")
+        args = [str(self.root), "--efi", str(self.root / "esp"), "--architecture"]
+        with patch("platform_matrix.os.read", side_effect=AssertionError("empty image")):
+            with patch("sys.stdout", new_callable=io.StringIO) as output:
+                boot.main(args + ["--json"])
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["removable_checks"], [dict(path=path, expected="aarch64",
+                             expected_machine=0xAA64, machine=None, status="empty")])
+            self.assertFalse(report["architectures"]["efi"])
+            self.assertFalse(report["authorized"])
+            for flags in ([], ["--brief"]):
+                with (patch("sys.stdout", new_callable=io.StringIO) as output,
+                      patch("i18n.get_mode", return_value="ascii"), i18n.terminal_io(),
+                      patch("shutil.get_terminal_size", return_value=os.terminal_size((36, 25)))):
+                    boot.main(args + flags)
+                    text = output.getvalue()
+                    self.assertTrue(text.isascii())
+                    self.assertIn("Empty file", text)
+                    self.assertIn("BOOTAA64.EFI", text)
+                    self.assertNotIn("mismatch", text)
+                    self.assertNotIn("BOOTX64.EFI", text)
+                    if flags:
+                        self.assertTrue(all(len(line) <= 36 for line in text.splitlines()))
+
     def test_pe_cli_explicit_only_and_per_file(self):
         self.put("Windows/System32/ntoskrnl.exe", self.pe(0xAA64))
         self.put("Windows/System32/winload.efi", self.pe(0x8664))

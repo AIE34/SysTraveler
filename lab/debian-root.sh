@@ -25,8 +25,8 @@ FSTAB
     cd etc/systemd/system
     ln -s /usr/lib/systemd/system/multi-user.target default.target
     mkdir -p multi-user.target.wants getty.target.wants
-    ln -s /usr/lib/systemd/system/serial-getty@.service getty.target.wants/serial-getty@ttyS0.service
-    cat > syst-report.service <<'UNIT'
+    ln -s /usr/lib/systemd/system/serial-getty@.service getty.target.wants/serial-getty@${serial}.service
+    cat > syst-report.service <<UNIT
 [Unit]
 Description=Report /boot for the lab
 RequiresMountsFor=/boot
@@ -36,24 +36,24 @@ Before=getty.target
 Type=oneshot
 ExecStart=/usr/bin/findmnt -rn -M /boot -o TARGET,UUID,FSTYPE
 StandardOutput=tty
-TTYPath=/dev/ttyS0
+TTYPath=/dev/${serial}
 UNIT
     ln -s ../syst-report.service multi-user.target.wants/
-    cat > syst-stop.service <<'UNIT'
+    cat > syst-stop.service <<UNIT
 [Unit]
 Description=Stop disposable VM after getty starts
-After=getty.target serial-getty@ttyS0.service
+After=getty.target serial-getty@${serial}.service
 SuccessAction=poweroff-force
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/sleep 12
 ExecStart=/usr/bin/echo
 StandardOutput=tty
-TTYPath=/dev/ttyS0
+TTYPath=/dev/${serial}
 UNIT
     ln -s ../syst-stop.service multi-user.target.wants/
     # Never open a rescue shell on the deliberately broken image.
-    cat > emergency.service <<'UNIT'
+    cat > emergency.service <<UNIT
 [Unit]
 Description=Stop the disposable guest on failure
 DefaultDependencies=no

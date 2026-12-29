@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def check_debian(stage, lines, uuid, missing):
+def check_debian(stage, lines, uuid, missing, serial):
     # Use the checked-out classifier, never import code from a log directory.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     try:
@@ -17,6 +17,8 @@ def check_debian(stage, lines, uuid, missing):
     if "Debian GNU/Linux 13" not in text:
         raise ValueError(stage + ": missing Debian boot")
     if stage == "fixed":
+        if f"Debian GNU/Linux 13 syst-lab {serial}" not in lines:
+            raise ValueError(stage + ": wrong serial console")
         if "FAILED" in text:
             raise ValueError(stage + ": failed systemd unit")
         if not evidence.passed or not any(line.strip() == "syst-lab login:" for line in lines):
@@ -34,7 +36,7 @@ def check(root, profile="ext4"):
     good = b"22222222-2222-4222-8222-222222222222"
     if profile in ("efi", "arm64-efi"):
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile not in ("ext4", "arm64", "debian"):
+    elif profile not in ("ext4", "arm64", "debian", "arm64-debian"):
         raise ValueError("unknown profile")
     original = (root / "bootroot/etc/fstab").read_bytes()
     fixed = (root / "fixed.fstab").read_bytes()
@@ -54,8 +56,9 @@ def check(root, profile="ext4"):
         lines = (root / (stage + ".log")).read_text().splitlines()
         if stage in ("fix", "back"):
             expected = ["SYST-PREVIEW-UNCHANGED", "SYST-APPLIED", "SYST-CLEAN"]
-        elif profile == "debian":
-            check_debian(stage, lines, good.decode(), bad.decode())
+        elif profile in ("debian", "arm64-debian"):
+            serial = "ttyAMA0" if profile == "arm64-debian" else "ttyS0"
+            check_debian(stage, lines, good.decode(), bad.decode(), serial)
             expected = []
         else:
             mounted = stage == "fixed"
@@ -64,7 +67,7 @@ def check(root, profile="ext4"):
                 expected.insert(1, "SYST-UEFI")
             if not mounted and not any("can't find UUID=" + bad.decode() in line for line in lines):
                 raise ValueError(stage + ": expected missing UUID")
-        if profile in ("arm64", "arm64-efi"):
+        if profile in ("arm64", "arm64-efi", "arm64-debian"):
             expected.insert(0, "SYST-ARM64")
         if [s for s in lines if s.startswith("SYST-")] != ["SYST-INIT", *expected]:
             raise ValueError(stage + ": inconsistent guest markers")

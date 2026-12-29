@@ -82,3 +82,15 @@ bash lab/qemu-fstab.sh --run /path/to/extracted-debian debian "$base/debs"
 检查原始和回滚串口中设备超时行的 UUID 尾部及 boot.mount 依赖失败。修复后须出现正确的 /boot、UUID、ext4 和 syst-lab 登录提示，拒绝服务失败记录。检查备份、审计、分区及预览的条件同上。该环境未执行包安装后脚本，未输入口令、验证登录会话、发行版安装器、盘内引导链或真机。
 
 2026-12-29 在 QEMU 10.0.13 TCG、Linux 6.12.122+deb13-amd64、systemd 257.13 和 95 个 Debian 13 基础包上完成五次启动。初测 D-Bus 启动失败，调整客机文件创建权限后重测，D-Bus 正常启动，findmnt 输出预期的三列并出现串口登录提示。回滚后重现原设备超时。原始、备份和回滚 fstab 的 SHA-256 均为 `48225b1bd7daf560615d26c34cb3c56c1e54d31d71179301c1eda0386639f25b`，修复后为 `67352b6085e1e873b84010741e669842dcee57cf50c2ec0189ab0cec6eda506c`。实验临时屏蔽了硬件数据库更新服务以控制仿真耗时。
+
+## v3.8.46 Debian 13 ARM64 串口验证
+
+按 v3.8.33 准备 AArch64 内核和救援环境。另用 Debian 13 arm64 的受信任索引准备 v3.8.44 所列基础包，使用独立的空状态文件、缓存目录及 `-o APT::Architecture=arm64`。目标基础包目录与救援工具目录分开。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian /path/to/arm64 /path/to/arm64-base-debs
+```
+
+QEMU virt 的救援和目标系统逐次检查 aarch64 标记。修复后的串口还须包含 Debian 的 ttyAMA0 横幅，拒绝混入 amd64 的 ttyS0 记录。采用 320 MiB 根分区和 64 MiB 启动分区，直接加载内核。硬件、原厂固件和登录认证留待独立验证。
+
+2026-12-29 使用 QEMU 10.0.13 TCG、Linux 6.12.122+deb13-arm64、systemd 257.13 和 95 个 ARM64 基础包完成五次启动。打包版 syst 在 AArch64 救援环境中完成预览、修复及回滚。修复后显示预期的 /boot、UUID 和 ext4，出现 ttyAMA0 登录提示。回滚后重现设备超时及 boot.mount 依赖失败。预览和目标试启动均未更改输入镜像。两次写入后的启动分区逐字节保持不变，四份 fstab 的摘要与上述 amd64 记录一致。

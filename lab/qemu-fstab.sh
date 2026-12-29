@@ -5,26 +5,29 @@ profile=${3:-ext4}
 case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
     debian) expected=amd64; count=4 ;;
+    arm64-debian) expected=arm64; count=5 ;;
     arm64|arm64-efi) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
-if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count == 4 && $# != 4 ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|debian DEB_DIR]' >&2
+if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|debian DEB_DIR|arm64-debian ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(cd "$2" && pwd -P)
 G=$T
 module_root=$G
+serial=ttyS0
 emulator=(qemu-system-x86_64)
 if [[ $expected == arm64 ]]; then
     G=$(cd "$4" && pwd -P)
     module_root=$G/usr
+    serial=ttyAMA0
     emulator=(qemu-system-aarch64 -machine virt)
 fi
 root_size=64
-if [[ $profile == debian ]]; then
-    packages=$(cd "$4" && pwd -P)
+if [[ $profile == *debian ]]; then
+    packages=$(cd "${!count}" && pwd -P)
     root_size=320
 fi
 boot_start=$((root_size + 1))
@@ -62,7 +65,7 @@ fi
 ln -sf /proc/self/mounts rescue/etc/mtab
 n=0
 modules=(ext4 virtio_blk loop)
-if [[ $profile == debian ]]; then modules+=(autofs4 configfs fuse); fi
+if [[ $profile == *debian ]]; then modules+=(autofs4 configfs fuse); fi
 if [[ $profile == *efi ]]; then modules+=(vfat nls_cp437 nls_ascii); fi
 for m in "${modules[@]}"; do
  modprobe -d "$module_root" -S "$k" --show-depends "$m" > deps
@@ -112,7 +115,7 @@ fi
 EOF
 chmod 755 bootroot/init
 tree=bootroot
-if [[ $profile == debian ]]; then
+if [[ $profile == *debian ]]; then
     source "$repo/lab/debian-root.sh"
     tree=debian-root
 fi
@@ -177,14 +180,12 @@ chmod 755 rescue/init
 if [[ $profile == *efi ]]; then
     boot_file=BOOTX64.EFI
     grub_platform=x86_64-efi
-    serial=ttyS0
     boot_size=64
     firmware="$T/usr/share/OVMF/OVMF_CODE_4M.fd"
     variables="$T/usr/share/OVMF/OVMF_VARS_4M.fd"
     if [[ $expected == arm64 ]]; then
         boot_file=BOOTAA64.EFI
         grub_platform=arm64-efi
-        serial=ttyAMA0
         boot_size=96
         firmware="$T/usr/share/AAVMF/AAVMF_CODE.fd"
         variables="$T/usr/share/AAVMF/AAVMF_VARS.fd"
@@ -231,11 +232,12 @@ guest() {
         cp "$variables" "$3.fd"
         loader=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware"
                 -drive "if=pflash,format=raw,unit=1,file=$3.fd")
-    elif [[ $profile == debian && $1 == boot ]]; then
+    elif [[ $profile == *debian && $1 == boot ]]; then
         mode=off,snapshot=on
         before=$(sha256sum "$2")
-        loader=(-bios "$T/usr/share/seabios/bios-256k.bin" -kernel "${kernels[0]}" -initrd initrd
-                -append "console=ttyS0 panic=-1 quiet stage=debian systemd.mask=systemd-hwdb-update.service systemd.show_status=yes systemd.unit=multi-user.target")
+        loader=(-kernel "${kernels[0]}" -initrd initrd
+                -append "console=$serial panic=-1 quiet stage=debian systemd.mask=systemd-hwdb-update.service systemd.show_status=yes systemd.unit=multi-user.target")
+        if [[ $expected == amd64 ]]; then loader+=(-bios "$T/usr/share/seabios/bios-256k.bin"); fi
     elif [[ $expected == arm64 ]]; then
         loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=ttyAMA0 panic=-1 quiet stage=$1")
     else

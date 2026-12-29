@@ -373,3 +373,7 @@ v3.8.40 的 CI #113 在 Windows 重复项测试中先报文件变化。改为句
 ## v3.8.45 案例文件保护
 
 `python3 -B -m unittest discover -s tests -p test_case_records.py` 在独立临时目录复核审计追加、替换文件和不安全的锁文件。POSIX 另测硬链接、软链接、FIFO 和可被组写入的文件。Linux 的锁测试在进入挂载命名空间前中止。
+
+## v3.8.46 ARM64 启动证据
+
+[Debian ARM64 演练](../lab/qemu-fstab.md)沿用五次 QEMU 启动。测试删除任意阶段的架构标记，或将 getty 横幅替换为另一平台的串口，均须被拒绝。另使用新版检查器重放 v3.8.44 的 amd64 五份日志与对应镜像证据。

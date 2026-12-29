@@ -50,7 +50,7 @@ class CycleEvidence(unittest.TestCase):
         prefix = "SYST-INIT\nWelcome to Debian GNU/Linux 13 (trixie)!\n"
         failure = ("Timed out waiting for device dev-d…333333-3333-4333-8333-333333333333.\n"
                    "Dependency failed for \x1b[0;1;39mboot.mount\x1b[0m - /boot.\n")
-        passed = "/boot 22222222-2222-4222-8222-222222222222 ext4\nsyst-lab login: \n"
+        passed = "/boot 22222222-2222-4222-8222-222222222222 ext4\nDebian GNU/Linux 13 syst-lab ttyS0\nsyst-lab login: \n"
         for stage in ("baseline", "fixed", "restored"):
             body = passed if stage == "fixed" else failure
             (self.root / (stage + ".log")).write_text(prefix + body + "reboot: Power down\n")
@@ -66,7 +66,26 @@ class CycleEvidence(unittest.TestCase):
                     check(self.root, "debian")
                 path.write_bytes(original)
 
+        with self.assertRaises(ValueError):
+            check(self.root, "arm64-debian")
+        logs = list(self.root.glob("*.log"))
+        for path in logs:
+            path.write_bytes(path.read_bytes().replace(b"SYST-INIT", b"SYST-INIT\nSYST-ARM64"))
+        with self.assertRaisesRegex(ValueError, "wrong serial"):
+            check(self.root, "arm64-debian")
         fixed = self.root / "fixed.log"
+        fixed.write_bytes(fixed.read_bytes().replace(b"ttyS0", b"ttyAMA0"))
+        check(self.root, "arm64-debian")
+        for path in logs:
+            original = path.read_bytes()
+            path.write_bytes(original.replace(b"SYST-ARM64\n", b""))
+            with self.assertRaises(ValueError):
+                check(self.root, "arm64-debian")
+            path.write_bytes(original)
+        for path in logs:
+            path.write_bytes(path.read_bytes().replace(b"SYST-ARM64\n", b""))
+
+        fixed.write_bytes(fixed.read_bytes().replace(b"ttyAMA0", b"ttyS0"))
         fixed.write_text(fixed.read_text().replace("syst-lab login:", "[FAILED] dbus.service\nsyst-lab login:"))
         with self.assertRaises(ValueError):
             check(self.root, "debian")

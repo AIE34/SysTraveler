@@ -331,3 +331,7 @@ v3.8.9 使用同一 [python-distro 快照](https://github.com/python-distro/dist
 ### v3.8.35 可移动 EFI 空文件
 
 打包版 boot-files --efi 配合 --architecture 验证 JSON、详情与简报。零字节 BOOTAA64.EFI 保留路径并提示核实，缺失文件不报警。另用两份虚拟盘的 GRUB EFI 文件验证架构匹配。单测覆盖 36 列 ASCII 简报和空文件不读头部。
+
+### v3.8.36 BCD 参考样本
+
+打包版 boot-files 检查合成头部，拒绝未对齐及固定区容纳不下的根偏移。boot-lab 对有根标志和合规名称的样本完成内存回滚，拒绝无根标志或名称越界的参考样本。单测另覆盖 UTF-16 名称长度。未读取真实 Windows 注册表或执行磁盘修复。

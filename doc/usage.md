@@ -292,7 +292,7 @@ macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.
 
 ### Windows BCD 文件头
 
-`syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --json` 只在明确要求时读取 EFI 副本中 `EFI/Microsoft/Boot/BCD` 的前 512 字节，检查 REGF 标识、头部校验、写入序号、根偏移和声明的数据长度。不会输出内嵌文件名。先独立确认系统卷和 EFI 分区的归属。
+`syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --json` 只在明确要求时读取 EFI 副本中 `EFI/Microsoft/Boot/BCD` 的前 512 字节，检查 REGF 标识、头部校验、写入序号、根偏移的 8 字节对齐、最小单元空间和声明的数据长度。不会输出内嵌文件名。先独立确认系统卷和 EFI 分区的归属。
 
 | bcd_header | 如何处理 |
 | --- | --- |
@@ -587,7 +587,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 
 | 模式 | 异常副本 | 独立参考副本 |
 | --- | --- | --- |
-| bcd | `broken/BCD` 为空，或有 REGF 标识且截断、头部校验不符 | `reference/BCD` 通过基块、HBIN 范围和单元边界检查，根偏移须落在已分配的 NK 单元起点，单文件最多 4 MiB |
+| bcd | `broken/BCD` 为空，或有 REGF 标识且截断、头部校验不符 | `reference/BCD` 通过基块、HBIN 范围和单元边界检查，根偏移须落在已分配且有根标志的 NK 单元起点，名称长度非零且在单元内，未压缩名称长度须为偶数，单文件最多 4 MiB |
 | macos-version | `broken/SystemVersion.plist` 为空 | `reference/SystemVersion.plist` 能提取版本声明，最多 4095 字节 |
 
 从已验证的同一目标备份记录中取得参考文件的 SHA-256，替换示例占位符。临时计算陌生文件的摘要无法证明其来源。确认原始采集、备份和卷归属后运行预览。

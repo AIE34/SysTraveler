@@ -40,8 +40,11 @@ def _bcd_layout(data):
                 # 必须是已分配的 NK 单元，固定字段和名字均须位于同一单元。
                 if signed > 0 or size < 80 or data[pos + 4:pos + 6] != b"nk":
                     return False
+                flags, = struct.unpack_from("<H", data, pos + 6)
                 name_size, = struct.unpack_from("<H", data, pos + 76)
-                if name_size > size - 80:
+                # KEY_HIVE_ENTRY 表示根，未设 KEY_COMP_NAME 时名称按 UTF-16 计字节。
+                if (not flags & 0x04 or not name_size or name_size > size - 80
+                        or (not flags & 0x20 and name_size % 2)):
                     return False
                 found = True
             pos += size

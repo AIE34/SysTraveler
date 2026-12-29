@@ -28,7 +28,10 @@ class BootLabTests(unittest.TestCase):
         data = bytearray(inventory.BcdHeaderTests.header(root=root, bins=bins).ljust(4096 + bins, b"\0"))
         for start in range(4096, len(data), 4096):
             struct.pack_into("<4sII", data, start, b"hbin", start - 4096, 4096)
-            struct.pack_into("<i2s", data, start + 32, -88, b"nk")
+            flags = 0x24 if start + 32 == 4096 + root else 0x20
+            struct.pack_into("<i2sH", data, start + 32, -88, b"nk", flags)
+            struct.pack_into("<H", data, start + 108, 3)
+            data[start + 112:start + 115] = b"BCD"
             struct.pack_into("<i", data, start + 120, 4096 - 120)
         return bytes(data)
 
@@ -40,6 +43,7 @@ class BootLabTests(unittest.TestCase):
         for offset, fmt, value in ((4096, "4s", b"bad!"), (4100, "I", 8), (4104, "I", 0),
                                    (4104, "I", 4097), (4104, "I", 8192), (4128, "i", 88),
                                    (4128, "i", -8), (4132, "2s", b"vk"), (4204, "H", 9),
+                                   (4134, "H", 0x20), (4134, "H", 4), (4204, "H", 0),
                                    (4216, "i", 0), (4216, "i", 9), (4216, "i", -4096)):
             data = bytearray(self.bcd)
             struct.pack_into("<" + fmt, data, offset, value)
@@ -50,6 +54,14 @@ class BootLabTests(unittest.TestCase):
                 self.assertEqual(lab.state("bcd", data), "unexpected_layout")
                 with self.assertRaises(ValueError):
                     lab.rehearse(self.root, "bcd", lab.sha(data))
+
+    def test_utf16_root_name_in_reference(self):
+        data = bytearray(self.bcd)
+        struct.pack_into("<H", data, 4134, 4)
+        struct.pack_into("<H", data, 4204, 6)
+        data[4208:4214] = "BCD".encode("utf-16-le")
+        args = self.samples("bcd", b"regf", data)
+        self.assertFalse(self.cli(args)["simulated"])
 
     def samples(self, kind, original, good):
         self.source, self.reference = (self.root / folder / lab.FILES[kind] for folder in ("broken", "reference"))

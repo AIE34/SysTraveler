@@ -32,6 +32,11 @@ UUID=11111111-1111-4111-8111-111111111111 / ext4 rw 0 0
 UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro,noload,x-systemd.device-timeout=30s 0 0
 FSTAB
     fi
+    extra_report=
+    if ((extra_size)); then
+        echo 'UUID=22222222-2222-4222-8222-222222222222 /boot ext4 ro,noload,x-systemd.device-timeout=30s 0 0' >> etc/fstab
+        extra_report='ExecStart=/usr/bin/findmnt -rn -M /boot -o TARGET,UUID,FSTYPE'
+    fi
     cd etc/systemd/system
     ln -s /usr/lib/systemd/system/multi-user.target default.target
     mkdir -p multi-user.target.wants getty.target.wants
@@ -44,6 +49,7 @@ After=local-fs.target
 Before=getty.target
 [Service]
 Type=oneshot
+$extra_report
 ExecStart=/usr/bin/findmnt -rn -M $mountpoint -o TARGET,UUID,FSTYPE
 StandardOutput=tty
 TTYPath=/dev/${serial}

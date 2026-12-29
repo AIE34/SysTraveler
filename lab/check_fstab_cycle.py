@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def check_debian(stage, lines, uuid, missing, serial, efi):
+def check_debian(stage, lines, uuid, missing, serial, efi, split=False):
     # Use the checked-out classifier, never import code from a log directory.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     try:
@@ -14,7 +14,8 @@ def check_debian(stage, lines, uuid, missing, serial, efi):
         sys.path.pop(0)
     text = _strip_ansi("\n".join(lines))
     if efi:
-        evidence = classify_boot_log(text, expected_esp_uuid=uuid, firmware="uefi")
+        evidence = classify_boot_log(text, expected_esp_uuid=uuid, firmware="uefi",
+                                     expected_boot_uuid="22222222-2222-4222-8222-222222222222" if split else None)
         dependency = "boot-efi.mount - /boot/efi."
     else:
         evidence = classify_boot_log(text, expected_boot_uuid=uuid)
@@ -23,6 +24,8 @@ def check_debian(stage, lines, uuid, missing, serial, efi):
     device = "/dev/disk/by-uuid/" + missing if efi else missing[-22:]
     if "Debian GNU/Linux 13" not in text:
         raise ValueError(stage + ": missing Debian boot")
+    if split and stage != "fixed" and "[  OK  ] Mounted boot.mount - /boot." not in text.splitlines():
+        raise ValueError(stage + ": missing successful parent mount")
     if stage == "fixed":
         if f"Debian GNU/Linux 13 syst-lab {serial}" not in lines:
             raise ValueError(stage + ": wrong serial console")
@@ -40,7 +43,7 @@ def check_debian(stage, lines, uuid, missing, serial, efi):
 def check(root, profile="ext4"):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
-    if profile in ("efi", "arm64-efi", "debian-efi", "arm64-debian-efi"):
+    if profile in ("efi", "arm64-efi", "debian-efi", "debian-split-efi", "arm64-debian-efi"):
         bad, good = b"C707-7421", b"C707-7420"
     elif profile not in ("ext4", "arm64", "debian", "arm64-debian"):
         raise ValueError("unknown profile")
@@ -48,6 +51,11 @@ def check(root, profile="ext4"):
     fixed = (root / "fixed.fstab").read_bytes()
     mount, fs = (b"/boot/efi", b"vfat") if profile.endswith("efi") else (b"/boot", b"ext4")
     entries = [line.split() for line in original.splitlines() if not line.lstrip().startswith(b"#")]
+    split = profile.endswith("-split-efi")
+    if split:
+        boots = [row[:3] for row in entries if len(row) > 1 and row[1] == b"/boot"]
+        if boots != [[b"UUID=22222222-2222-4222-8222-222222222222", b"/boot", b"ext4"]]:
+            raise ValueError("unexpected separate /boot")
     targets = [row for row in entries if len(row) > 1 and row[1] == mount]
     if (len(targets) != 1 or len(targets[0]) != 6 or targets[0][:3] != [b"UUID=" + bad, mount, fs]
             or original.count(bad) != 1 or fixed != original.replace(bad, good)):
@@ -66,10 +74,10 @@ def check(root, profile="ext4"):
         lines = (root / (stage + ".log")).read_text().splitlines()
         if stage in ("fix", "back"):
             expected = ["SYST-PREVIEW-UNCHANGED", "SYST-APPLIED", "SYST-CLEAN"]
-        elif profile in ("debian", "arm64-debian", "debian-efi", "arm64-debian-efi"):
+        elif profile in ("debian", "arm64-debian", "debian-efi", "debian-split-efi", "arm64-debian-efi"):
             serial = "ttyAMA0" if profile.startswith("arm64-") else "ttyS0"
             efi = profile.endswith("-efi")
-            check_debian(stage, lines, good.decode(), bad.decode(), serial, efi)
+            check_debian(stage, lines, good.decode(), bad.decode(), serial, efi, split)
             expected = ["SYST-UEFI"] if efi else []
         else:
             mounted = stage == "fixed"

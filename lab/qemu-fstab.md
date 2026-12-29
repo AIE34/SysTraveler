@@ -126,3 +126,17 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-efi /path/to/arm64
 ## v3.8.68 复核挂载证据
 
 2026-12-30，v3.8.67 在 x86_64 最小 EFI 客机用 6.12.122 内核复测通过。重建环境后，v3.8.68 用 QEMU 10.0.13 和 6.12.117+deb13-amd64 内核重新运行 `efi` 模式。两次预览不改盘，确认修复后成功挂载，回滚后再次报告 `mount: /boot/efi: can't find UUID=C707-7421.`。EFI 分区逐字节一致。原始、备份及回滚 fstab 的 SHA-256 均为 `968fba5c8ae5f3ba39686cf90c43113b6e0df658a6f0dd6a5193cd35cc8766c5`。只验证最小客机，未复用上轮日志。
+
+## v3.8.69 Debian 13 独立 /boot 与 EFI 分区
+
+沿用 amd64 Debian 基础包、OVMF 和 GRUB 工具，使用普通用户执行。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools debian-split-efi /path/to/base-debs
+```
+
+目标是实验生成的 GPT 镜像。第一分区为 320 MiB ext4 根，第二分区为 64 MiB EFI 系统分区，第三分区为 96 MiB ext4，挂在 /boot。ESP 只放 BOOTX64.EFI。GRUB 按第三分区 UUID 加载带版本的内核与实验 initrd.gz。三次目标引导均通过盘内文件，救援客机仍直接加载内核。修复及回滚后分别逐字节比较两个启动分区。
+
+2026-12-30 在 QEMU 10.0.13 TCG、Debian 13 amd64、6.12.117+deb13-amd64 验证。原始与回滚启动都先成功挂载 /boot，再等待 C707-7421 超时并发生 boot-efi.mount 依赖失败。打包版修复后，findmnt 分别报告 /boot 的 ext4 UUID 和 /boot/efi 的 C707-7420 vfat，出现 ttyS0 登录提示。仅验证挂载引用，不修复 GRUB 本身，未执行登录认证。
+
+验证时首轮在五次客机关机后，摘要命令误选了 kernel/efi 目录。改为单列内核与 initrd 后，在同一实验目录重跑摘要与验收阶段通过。原始、备份和还原配置的 SHA-256 均为 `7c4817a6e1606785a4449262bef1bc3c35239496fb28fa494db810401574468c`。打包版历史日志探针及离线查卡在故障和回滚日志检出 boot_dependency 和 boot.mount，修复日志无告警。

@@ -112,6 +112,38 @@ class CycleEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(self.root, "debian")
 
+    def test_split_efi_needs_both_mounts_and_matching_config(self):
+        self.evidence(efi=True)
+        prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"
+        failure = ("[  OK  ] Mounted boot.mount - /boot.\n"
+                   "Timed out waiting for device dev-d…vice - /dev/disk/by-uuid/C707-7421.\n"
+                   "Dependency failed for boot-efi.mount - /boot/efi.\n")
+        uuid = "22222222-2222-4222-8222-222222222222"
+        boot = f"/boot {uuid} ext4\n"
+        esp = "/boot/efi C707-7420 vfat\n"
+        passed = boot + esp + "Debian GNU/Linux 13 syst-lab ttyS0\nsyst-lab login: \n"
+        with self.assertRaisesRegex(ValueError, "separate /boot"):
+            check(self.root, "debian-split-efi")
+        self.evidence(efi=True, custom=(f"UUID={uuid} /boot ext4 ro 0 0\n"
+                                        "UUID=C707-7421 /boot/efi vfat ro 0 0\n").encode())
+        for stage in ("baseline", "fixed", "restored"):
+            body = passed if stage == "fixed" else failure
+            (self.root / (stage + ".log")).write_text(prefix + body + "reboot: Power down\n")
+        check(self.root, "debian-split-efi")
+        for stage in ("baseline", "restored"):
+            path = self.root / (stage + ".log")
+            original = path.read_text()
+            path.write_text(original.replace("Mounted boot.mount", "Mounting boot.mount"))
+            with self.assertRaisesRegex(ValueError, "parent mount"):
+                check(self.root, "debian-split-efi")
+            path.write_text(original)
+        path = self.root / "fixed.log"
+        raw = path.read_text()
+        for missing in (boot, esp, "ttyS0", "SYST-UEFI"):
+            path.write_text(raw.replace(missing, ""))
+            with self.assertRaises(ValueError):
+                check(self.root, "debian-split-efi")
+
     def test_debian_efi_requires_firmware_getty_and_expected_volume(self):
         self.evidence(efi=True)
         prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"

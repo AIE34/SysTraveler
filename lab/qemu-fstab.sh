@@ -4,13 +4,13 @@ set -euo pipefail
 profile=${3:-ext4}
 case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
-    debian|debian-efi) expected=amd64; count=4 ;;
+    debian|debian-efi|debian-split-efi) expected=amd64; count=4 ;;
     arm64-debian|arm64-debian-efi) expected=arm64; count=5 ;;
     arm64|arm64-efi) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
 if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|{debian|debian-efi} DEB_DIR|{arm64-debian|arm64-debian-efi} ARM64_ROOT DEB_DIR]' >&2
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi} ARM64_ROOT|{debian|debian-efi|debian-split-efi} DEB_DIR|{arm64-debian|arm64-debian-efi} ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -31,6 +31,8 @@ if [[ $profile == *debian* ]]; then
     root_size=320
 fi
 boot_start=$((root_size + 1))
+extra_size=0
+if [[ $profile == *-split-efi ]]; then extra_size=96; fi
 debian_args="console=$serial panic=-1 quiet stage=debian systemd.mask=systemd-hwdb-update.service systemd.show_status=yes systemd.unit=multi-user.target"
 umask 077
 work=$(mktemp -d "${TMPDIR:-/tmp}"/syst-fstab.XXXXXXXX)
@@ -197,22 +199,34 @@ if [[ $profile == *efi ]]; then
     fi
     args="console=$serial panic=-1 quiet stage=boot"
     if [[ $profile == *debian* ]]; then args="$debian_args syst_esp"; fi
+    kernel_uuid=C707-7420
+    linux_file=vmlinuz
+    if ((extra_size)); then
+        kernel_uuid=22222222-2222-4222-8222-222222222222
+        linux_file=vmlinuz-$k
+    fi
     cat > grub.cfg <<GRUB
-search --no-floppy --fs-uuid --set=root C707-7420
-linux /vmlinuz $args
+search --no-floppy --fs-uuid --set=root $kernel_uuid
+linux /$linux_file $args
 initrd /initrd.gz
 boot
 GRUB
     grub-mkstandalone -d "$G/usr/lib/grub/$grub_platform" -O "$grub_platform" \
-        --locales="" --fonts="" --themes="" --modules="part_gpt fat search search_fs_uuid linux" \
+        --locales="" --fonts="" --themes="" --modules="part_gpt fat ext2 search search_fs_uuid linux" \
         -o "$boot_file" "boot/grub/grub.cfg=grub.cfg"
     gzip -1c initrd > initrd.gz
     truncate -s "${boot_size}M" boot.img
     mkfs.fat -F 32 -i C7077420 boot.img
     mmd -i boot.img ::/EFI ::/EFI/BOOT
     mcopy -i boot.img "$boot_file" ::/EFI/BOOT/
-    mcopy -i boot.img "${kernels[0]}" ::/vmlinuz
-    mcopy -i boot.img initrd.gz ::/
+    if ((extra_size)); then
+        mkdir kernel/efi
+        cp initrd.gz kernel/
+        mke2fs -q -t ext4 -d kernel -U "$kernel_uuid" separate.img "${extra_size}M"
+    else
+        mcopy -i boot.img "${kernels[0]}" ::/vmlinuz
+        mcopy -i boot.img initrd.gz ::/
+    fi
     partition="size=$((boot_size * 2048)),type=U"
 else
     boot_size=32
@@ -220,13 +234,20 @@ else
     mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img "${boot_size}M"
     partition="size=$((boot_size * 2048))"
 fi
-truncate -s "$((root_size + 4 + boot_size))M" outer/demo/disk.raw
-printf 'label: gpt\nstart=2048,size=%s\nstart=%s,%s\n' \
-    "$((root_size * 2048))" "$((boot_start * 2048))" "$partition" |
-    sfdisk --no-reread --no-tell-kernel outer/demo/disk.raw >/dev/null
+truncate -s "$((root_size + 4 + boot_size + extra_size))M" outer/demo/disk.raw
+{
+    printf 'label: gpt\nstart=2048,size=%s\nstart=%s,%s\n' \
+        "$((root_size * 2048))" "$((boot_start * 2048))" "$partition"
+    if ((extra_size)); then
+        printf 'start=%s,size=%s\n' "$(((boot_start + boot_size) * 2048))" "$((extra_size * 2048))"
+    fi
+} | sfdisk --no-reread --no-tell-kernel outer/demo/disk.raw >/dev/null
+if ((extra_size)); then
+    dd if=separate.img of=outer/demo/disk.raw bs=1M seek="$((boot_start + boot_size))" conv=notrunc,sparse status=none
+fi
 dd if=root.img of=outer/demo/disk.raw bs=1M seek=1 conv=notrunc,sparse status=none
 dd if=boot.img of=outer/demo/disk.raw bs=1M seek="$boot_start" conv=notrunc,sparse status=none
-mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size))M"
+mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size + extra_size))M"
 guest() {
     local mode=on before
     [[ -f $2 && ! -L $2 ]]
@@ -272,7 +293,7 @@ for stage in fix back; do
     grep -q '^SYST-CLEAN' "$stage.log"
     grep -q '^SYST-APPLIED' "$stage.log"
     debugfs -R "dump /demo/disk.raw $name.raw" state.img
-    cmp -i "${boot_start}M" -n "${boot_size}M" outer/demo/disk.raw "$name.raw"
+    cmp -i "${boot_start}M" -n "$((boot_size + extra_size))M" outer/demo/disk.raw "$name.raw"
     dd if="$name.raw" of="$name-root.img" bs=1M skip=1 count="$root_size" status=none
     debugfs -R "dump /etc/fstab $name.fstab" "$name-root.img"
     guest boot "$name.raw" "$name"
@@ -280,5 +301,6 @@ done
 digest=$(sha256sum fixed.fstab | cut -d' ' -f1)
 debugfs -R "dump /demo/$digest.bak original.bak" state.img
 debugfs -R 'dump /demo/audit.jsonl audit.jsonl' state.img
-sha256sum pkg/syst kernel/* bootroot/etc/fstab fixed.fstab restored.fstab original.bak
+if ((extra_size)); then sha256sum kernel/initrd.gz; fi
+sha256sum pkg/syst kernel/vmlinuz-* bootroot/etc/fstab fixed.fstab restored.fstab original.bak
 /usr/bin/python3.13 -I "$repo/lab/check_fstab_cycle.py" "$profile"

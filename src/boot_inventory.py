@@ -83,6 +83,26 @@ def efi_application(data, size, filename):
     # 可执行映像，排除 DLL 和 EFI 驱动。标准文件名必须与机器码一致。
     if not flags & 0x02 or flags & 0x2000 or subsystem != 10:
         return False
+    # 修复比仅报告架构需要更强证据。节表必须完整出现在限长前缀内。
+    count, = struct.unpack_from("<H", data, offset + 6)
+    optional, = struct.unpack_from("<H", data, offset + 20)
+    table = offset + 24 + optional
+    end = table + count * 40
+    entry, = struct.unpack_from("<I", data, offset + 24 + 16)
+    if not entry or end > len(data):
+        return False
+    mapped = False
+    for section in range(table, end, 40):
+        virtual, address, length, start = struct.unpack_from("<4I", data, section + 8)
+        if length and (start < end or start + length > size):
+            return False
+        if address <= entry < address + virtual:
+            attributes, = struct.unpack_from("<I", data, section + 36)
+            if mapped or not attributes & 0x20000000 or entry - address >= length:
+                return False
+            mapped = True
+    if not mapped:
+        return False
     stem, _, suffix = filename.rpartition(".")
     expected = EFI_IMAGES.get(stem.upper())
     return bool(stem and suffix.lower() == "efi" and (not expected or expected[0] == machine))

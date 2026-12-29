@@ -48,7 +48,26 @@ class BootInventory(unittest.TestCase):
         struct.pack_into("<I", data, 152 + (92 if narrow else 108), 16)
         struct.pack_into("<H", data, 150, 0x02)
         struct.pack_into("<H", data, 220, 10)
+        section = 152 + (224 if narrow else 240)
+        struct.pack_into("<I", data, 168, 4096)
+        struct.pack_into("<4I", data, section + 8, 64, 4096, 64, 448)
+        struct.pack_into("<I", data, section + 36, 0x60000020)
         return bytes(data)
+
+    def test_repair_requires_an_entry_backed_by_executable_file_data(self):
+        for machine in (0x8664, 0xAA64, 0x014C, 0x5064, 0x6264):
+            data = self.pe(machine)
+            self.assertTrue(boot.efi_application(data, len(data), "loader.efi"))
+        data = self.pe(0x8664)
+        self.assertFalse(boot.efi_application(data[:-1], len(data) - 1, "loader.efi"))
+        self.assertFalse(boot.efi_application(data[:431], len(data), "loader.efi"))
+        for offset, value in ((168, 0), (168, 4160), (400, 0), (408, 0),
+                              (412, 431), (412, 449), (428, 0x40000040)):
+            with self.subTest(offset=offset, value=value):
+                changed = bytearray(data)
+                struct.pack_into("<I", changed, offset, value)
+                self.assertFalse(boot.efi_application(changed, len(data), "loader.efi"))
+                self.assertEqual(boot.pe_architecture(changed), "x86_64")
 
     def test_brief_prioritizes_warnings_without_claiming_bootability(self):
         self.put(boot.WINDOWS["kernel"][0])

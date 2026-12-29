@@ -55,6 +55,22 @@ class BootLabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     lab.rehearse(self.root, "bcd", lab.sha(data))
 
+    def test_invalid_root_name_stops_before_confirmation(self):
+        for flags, name in ((0x24, b"B\0D"), (4, b"B\0\0\0D\0"), (4, b"\x00\xd8"), (4, b"\x00\xdc")):
+            with self.subTest(name=name):
+                data = bytearray(self.bcd)
+                struct.pack_into("<H", data, 4134, flags)
+                struct.pack_into("<H", data, 4204, len(name))
+                data[4208:4208+len(name)] = name
+                args = self.samples("bcd", b"regf", data)
+                with (patch("sys.stderr", new_callable=io.StringIO),
+                      patch("sys.stdout", new_callable=io.StringIO) as output,
+                      patch.object(lab, "simulate", side_effect=AssertionError)):
+                    self.assertEqual(lab.main(args), 1)
+                self.assertEqual(output.getvalue(), "")
+                self.assertEqual(self.reference.read_bytes(), data)
+                self.assertEqual(self.source.read_bytes(), b"regf")
+
     def test_utf16_root_name_in_reference(self):
         data = bytearray(self.bcd)
         struct.pack_into("<H", data, 4134, 4)

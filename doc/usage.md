@@ -292,7 +292,7 @@ macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.
 
 ### Windows BCD 文件头
 
-`syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --json` 只在明确要求时读取 EFI 副本中 `EFI/Microsoft/Boot/BCD` 的前 512 字节，检查 REGF 标识、头部校验、写入序号、根偏移的 8 字节对齐、最小单元空间和声明的数据长度。不会输出内嵌文件名。先独立确认系统卷和 EFI 分区的归属。
+`syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --json` 只在明确要求时读取 EFI 副本中 `EFI/Microsoft/Boot/BCD` 的前 512 字节，检查 REGF 标识、头部校验、写入序号、根偏移的 8 字节对齐、含非空名称的最小单元空间（88 字节）和声明的数据长度。不会输出内嵌文件名。先独立确认系统卷和 EFI 分区的归属。
 
 | bcd_header | 如何处理 |
 | --- | --- |
@@ -601,7 +601,7 @@ syst boot-lab macos-version samples --reference-sha256 <独立参考摘要> --js
 
 复核两份摘要、模式和异常后，在对应命令末尾追加 `--confirm <confirmation 的值>`。程序重新读取样本，确认码只适用于相同模式和相同文件内容。内存备份后替换、复查，即使验证失败也尝试回滚。成功时 `rolled_back` 为真，`restored_sha256` 与 `source_sha256` 相同。
 
-演练只核对 BCD 副本的有限结构，不解析键名或启动对象，不能证明它属于目标系统。`boot-files --bcd-header` 仍只核对头部，不扫描数据区。
+演练只核对 BCD 副本的有限结构，核对根名称是否含空字符、未压缩名称是否为有效 UTF-16LE，不展示名称或解析启动对象，不能证明它属于目标系统。`boot-files --bcd-header` 仍只核对头部，不扫描数据区。
 
 缺失、超限、链接、BCD 写入序号不同或非空的未知版本文件均拒绝演练。保留原始事务日志。程序不写回文件、不导出替换件、不回放日志，也不改变 BCD 启动项、系统签名或 APFS 卷组。演练成功仅说明内存操作可逆，不能验证真实启动恢复。
 

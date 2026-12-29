@@ -46,6 +46,16 @@ def _bcd_layout(data):
                 if (not flags & 0x04 or not name_size or name_size > size - 80
                         or (not flags & 0x20 and name_size % 2)):
                     return False
+                name = data[pos + 80:pos + 80 + name_size]
+                if flags & 0x20:
+                    if 0 in name:
+                        return False
+                else:
+                    try:
+                        if "\x00" in name.decode("utf-16-le"):
+                            return False
+                    except UnicodeDecodeError:
+                        return False
                 found = True
             pos += size
         offset += length

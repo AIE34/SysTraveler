@@ -121,9 +121,9 @@ def bcd_header(data, size):
     if words[5] != 1 or words[7] != 0 or words[8] != 1:
         return "unconfirmed"
     root_offset, bins_size = words[9:11]
-    # NK 单元至少需要 4 字节长度与 76 字节固定区。
+    # NK 单元含 4 字节长度、76 字节固定区与非空名称，按 8 字节对齐。
     if (not bins_size or bins_size % 4096 or root_offset < 32 or root_offset % 8
-            or root_offset + 80 > bins_size):
+            or root_offset + 88 > bins_size):
         return "unexpected_layout"
     if 4096 + bins_size > size:
         return "truncated"

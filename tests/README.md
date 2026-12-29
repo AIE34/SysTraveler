@@ -493,3 +493,5 @@ v3.8.72 `test_settings.py` 覆盖查询和卡片批次的模型名冲突。用�
 v3.8.73 `test_script_checks.py` 从真实 CLI 输出改写启动明细、配对状态和执行标记，确认不一致时拒绝判定。打包版另用合成 Debian 目录与个人规则核对正常和矛盾输入。
 
 v3.8.74 按 [父挂载实验](../lab/qemu-fstab.md) 执行五次客机启动。`test_fstab_cycle.py` 拒绝错误 ESP、缺少任一依赖失败、设备超时不符或缺少任一挂载证据。验收器也复查之前的两份三分区 EFI 故障实验记录。
+
+v3.8.75 `test_reports.py` 核对两种 BIOS 结论在 Markdown、JSON 中标注范围，历史或未知字段不推断固件。`test_efi_paths.py` 在模拟有 ESP 的独立 /boot 副本上检查交互反馈和审计。打包 CLI 验收 `repair --help`。

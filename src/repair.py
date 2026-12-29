@@ -128,13 +128,13 @@ def boot(disk, expected, quiet=False):
             if evidence.emergency_seen:
                 if quiet:
                     return False
-                print("启动失败", [line[:170] for line in clean.splitlines()
+                print("传统 BIOS 启动失败", [line[:170] for line in clean.splitlines()
                                 if any(s in line for s in (b"/boot", b"emergency mode",
                                                           b"Timed out", b"FAILED", b"by-uuid"))][-10:])
                 return False
             if evidence.passed:
                 if not quiet:
-                    print("已验证串口登录提示及实际挂载 /boot", expected, "ext4")
+                    print("传统 BIOS 测试已验证串口登录提示及实际挂载 /boot", expected, "ext4")
                 return True
             time.sleep(2)
         raise RuntimeError("未取得完整串口证据，无法确认启动结果")
@@ -658,15 +658,16 @@ def execute_repair(request, directory, expected):
         raise ValueError("复诊与已选方案不一致")
     if boot_ref(report)["reference"] != "UUID=" + request.uuid:
         raise ValueError("复诊与已选方案不一致")
-    print("  启动设置已修复，正在检查测试系统能否启动。" if simple else
-          "  配置正常，正在测试启动…", flush=True)
+    print("  启动设置已修复，正在测试传统 BIOS 启动。" if simple else
+          "  配置正常，正在测试传统 BIOS 启动…", flush=True)
     try:
         ok = boot(disk, request.uuid, quiet=simple)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
         audit(directory, "verification-incomplete", updated, updated)
-        return "暂时无法确认测试系统能否启动。"
-    audit(directory, "verified" if ok else "boot-failed", updated, updated)
-    return "测试系统已能正常启动。" if ok else "测试系统仍未能正常启动。"
+        return "暂时无法确认传统 BIOS 启动结果。未验证 UEFI 启动。"
+    audit(directory, "verified" if ok else "boot-failed", updated, updated, firmware="bios")
+    result = "传统 BIOS 测试系统已能正常启动。" if ok else "传统 BIOS 启动测试未通过。"
+    return result + "未验证 UEFI 启动。"
 
 
 def case_menu(args, directory):
@@ -714,11 +715,11 @@ def case_menu(args, directory):
             else:
                 print("  无符合条件的修复方案，请人工核对。")
         elif not verification:
-            print("  配置正常。按 4 测试启动。")
+            print("  配置正常。按 4 测试传统 BIOS 启动。")
         if verification:
             print("  上次启动验证 ·", verification)
         print("  [1] 复查   [2] 详细检查   " +
-              ("[3] 选择方案" if options else "[3] 修复锁定") + "   [4] 测试启动")
+              ("[3] 选择方案" if options else "[3] 修复锁定") + "   [4] 测试传统 BIOS 启动")
         if demo:
             print("  [5] 故障注入   ·   /boot 挂载失败")
         print("  [6] 保存快照   [7] 回滚快照")
@@ -750,13 +751,13 @@ def case_menu(args, directory):
                 if target_mount == "/boot/efi":
                     print("  仅复查挂载配置，不验证 UEFI 启动。")
                 else:
-                    print("  写入后复查配置，再尝试隔离启动。")
+                    print("  写入后复查配置，再尝试隔离的传统 BIOS 启动。")
                 index = input(f"  选择 {target_mount} 分区编号，回车取消 > ").strip()
                 if index not in [str(i) for i in range(1, len(options) + 1)]:
                     continue
                 request.uuid = options[int(index) - 1]["uuid"]
             elif key == "4":
-                print("  正在测试启动…", flush=True)
+                print("  正在测试传统 BIOS 启动…", flush=True)
                 request.verify = True
             elif key == "5" and demo:
                 if report.status != "clear" or not (directory / (digest(before) + ".bak")).exists():
@@ -772,7 +773,7 @@ def case_menu(args, directory):
                 continue
             status = run(request, directory, expected=(disk, rows, root, before))
             if request.verify:
-                verification = "未通过" if status else "通过，登录提示与 /boot 实际挂载均匹配"
+                verification = "传统 BIOS 未通过" if status else "传统 BIOS 通过，登录提示与 /boot 挂载匹配，未验证 UEFI"
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             print("  操作未完成", repr(str(error)))
         print("  正在复查…")
@@ -877,7 +878,7 @@ def run(args, directory, expected=None):
         except (RuntimeError, OSError, subprocess.SubprocessError, KeyboardInterrupt):
             audit(directory, "verification-incomplete", before, before)
             raise
-        audit(directory, "verified" if ok else "boot-failed", before, before)
+        audit(directory, "verified" if ok else "boot-failed", before, before, firmware="bios")
         return 0 if ok else 1
     if args.rollback:
         backup_file = private_file(directory / (digest(before) + ".bak"))
@@ -1000,7 +1001,7 @@ def main(argv):
     action.add_argument("--source-uuid", help="核对来源根分区后进入副本交互")
     action.add_argument("--uuid", help="手动指定 /boot 或 /boot/efi 文件系统 UUID")
     action.add_argument("--rollback", action="store_true", help="恢复故障配置")
-    action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上验证启动")
+    action.add_argument("--verify", action="store_true", help="在带串口探针的实验副本上测试传统 BIOS 启动，不验证 UEFI")
     from remedies import INDEX
     parser.add_argument("--skill", choices=["repair." + k for k in INDEX], help="只检查指定的修复项")
     parser.add_argument("--apply", action="store_true", help="确认后写入副本")

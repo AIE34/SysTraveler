@@ -739,3 +739,7 @@ syst search --plan boot.mount --system debian
 ### 个人 Linux 规则的输入检查
 
 `capabilities --target` 导出的 JSON 中，启动状态必须与配对明细、证据缺口一致。缺少已配对内核无法判定正常。版本或执行标记异常时 `scripts check` 拒绝使用该报告，请重新只读采集。字段一致性检查无法确认报告来源，报告不能授予写入权限。
+
+### 如何看实验副本的启动报告
+
+`syst repair --case demo --verify` 在临时写层上测试传统 BIOS 启动。即使分区表里有 ESP，测试通过也只表示取得串口登录提示和预期的 /boot 挂载证据。UEFI 需要单独验证。新报告仅在该测试明确记录 bios 时显示固件范围。历史记录缺少此字段时保留原文。

@@ -529,8 +529,10 @@ class EfiEntrypointFeedbackTests(unittest.TestCase):
         ):
             msg = repair.execute_repair(req, Path("demo"), (None, rows, root, before))
             boot.assert_called_once_with(None, boot_part["uuid"], quiet=False)
-            audit.assert_called_once_with(Path("demo"), "verified", after, after)
+            audit.assert_called_once_with(Path("demo"), "verified", after, after, firmware="bios")
             self.assertIn("已能正常启动", msg)
+            self.assertIn("传统 BIOS", msg)
+            self.assertIn("未验证 UEFI", msg)
 
     def test_run_explicit_uuid_rejects_multiple_efi_candidates(self):
         """多个 EFI 候选时，repair.run 显式传入 --uuid 不得绕过歧义拒绝。"""

@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-LABELS = {"joint-approved": "已批准联合修复", "joint-cancelled": "已取消联合修复",
+LABELS = {"verification-incomplete": "启动验证未完成",
+          "joint-approved": "已批准联合修复", "joint-cancelled": "已取消联合修复",
           "joint-verified": "联合修复配置复诊完成", "joint-stopped": "联合修复中止",
           "blank-install-ok": "空盘安装已回读校验，待启动验证",
           "migration-import": "数据导入并校验", "migration-export": "数据导出并校验",
@@ -34,6 +35,9 @@ def history(folder):
                     raise ValueError()
                 stamp = datetime.fromtimestamp(event["time"], timezone.utc).isoformat(timespec="seconds")
                 row = dict(time=stamp, action=action, result=LABELS.get(action, action))
+                if action in ("verified", "boot-failed") and event.get("firmware") == "bios":
+                    row["firmware"] = "bios"
+                    row["result"] = "传统 BIOS " + row["result"] + "，未验证 UEFI 启动"
                 for field in ("skill", "fault", "before", "after", "backup"):
                     value = event.get(field)
                     if isinstance(value, str) and re.fullmatch(r"[\w.-]{1,110}", value):

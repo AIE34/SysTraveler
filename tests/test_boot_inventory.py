@@ -70,6 +70,34 @@ class BootInventory(unittest.TestCase):
         with self.assertRaises(SystemExit), patch("sys.stderr", new_callable=io.StringIO):
             boot.main(args + ["--json"])
 
+    def test_next_step_tracks_empty_files_and_preserves_bcd_priority(self):
+        self.put(boot.WINDOWS["kernel"][0])
+        self.put(boot.WINDOWS["loader"][1])
+        self.put(boot.WINDOWS["loader"][0], b"")
+        self.check_next_step("syst search --system windows --plan win.loader")
+        self.put("esp/" + boot.EFI["bcd"][0], b"")
+        self.check_next_step("syst search --system windows BCD", "--efi", str(self.root / "esp"))
+
+    def test_macos_empty_file_links_to_kernel_guide(self):
+        self.put(boot.MACOS["version_plist"][0])
+        self.check_next_step(None)
+        self.put(boot.MACOS["launchd"][0])
+        self.check_next_step("syst search --system macos APFS")
+        self.put(boot.MACOS["kernel"][1], b"")
+        self.check_next_step("syst search --system macos --plan mac.kernel")
+
+    def check_next_step(self, expected, *args):
+        for flags in ([], ["--brief"]):
+            with (patch("sys.stdout", new_callable=io.StringIO) as out,
+                  patch("shutil.get_terminal_size", return_value=os.terminal_size((80, 25)))):
+                boot.main([str(self.root), *args, *flags])
+                text = out.getvalue()
+                if expected:
+                    self.assertIn(expected, text)
+                    self.assertEqual(text.count("syst search"), 1)
+                else:
+                    self.assertNotIn("syst search", text)
+
     def test_pe_header_limits_and_unknown_types(self):
         data = self.pe(0xAA64)
         for machine, expected in ((0xAA64, "aarch64"), (0x8664, "x86_64"),

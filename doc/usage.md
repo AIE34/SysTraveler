@@ -276,7 +276,7 @@ node local_router.mjs qwen.gguf
 
 ### 核对离线文件架构
 
-窄屏可先运行 `syst boot-files /mnt/windows --efi /mnt/esp --brief` 或 `syst boot-files /Volumes/SystemCopy --brief`。简报优先提示归属不明和空文件，按需叠加文件头检查。没有提示不代表启动文件齐全。去掉 `--brief` 核对未确认项，脚本请单独使用 `--json`。
+窄屏可先运行 `syst boot-files /mnt/windows --efi /mnt/esp --brief` 或 `syst boot-files /Volumes/SystemCopy --brief`。简报优先提示归属不明和空文件，按需叠加文件头检查。若已识别的系统中有空的 Windows 加载器或 macOS 内核、内核集合、launchd，简报和详情会给出相应的只读查卡命令。Windows EFI 空文件或 BCD 异常优先。没有提示不代表启动文件齐全。去掉 `--brief` 核对未确认项，脚本请单独使用 `--json`。
 
 `syst boot-files /mnt/windows --efi /mnt/esp --architecture --json` 在 `architectures.system` 和 `architectures.efi` 逐文件列出架构。仅在明确指定 `--architecture` 时才读取文件头，默认仍只检查文件状态。每个固定路径最多读取 4096 字节，链接、多重硬链接、头部截断及未知类型均不推断架构。不会加载目标程序，不能据此确认签名、兼容性或启动成功。
 

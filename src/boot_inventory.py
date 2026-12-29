@@ -351,6 +351,27 @@ def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False
     return report
 
 
+def _manual_search(report):
+    """仅使用已采集的枚举值，保持命令可直接复制，不拼接目标路径。"""
+    system = report["system"]
+    if system == "windows":
+        header = report.get("bcd_header")
+        if header == "sequence_mismatch":
+            return "syst search --system windows sequence_mismatch"
+        efi = report["windows_efi"] or {}
+        if header in (None, "consistent_header", "unconfirmed") and "empty" not in efi.values():
+            win = report["candidates"]["windows"]
+            if any(win.get(k) == "empty" for k in ("winload_efi", "winload_exe")):
+                return "syst search --system windows --plan win.loader"
+        return "syst search --system windows BCD"
+    if system == "macos":
+        mac = report["candidates"]["macos"]
+        if any(mac.get(k) == "empty" for k in ("kernel_file", "kernel_collection", "launchd")):
+            return "syst search --system macos --plan mac.kernel"
+        return "syst search --system macos APFS"
+    return None
+
+
 def brief(report):
     """仅汇总既有报告，不为简报追加文件读取。"""
     import shutil
@@ -395,11 +416,9 @@ def brief(report):
     if pending:
         lines.append(tr("未确认的文件项") + "  " + str(pending))
     lines.append(tr("只读检查，未验证可启动性。去掉 --brief 查看逐项状态。"))
-    if system in ("windows", "macos"):
-        topic = "BCD" if system == "windows" else "APFS"
-        if system == "windows" and report.get("bcd_header") == "sequence_mismatch":
-            topic = "sequence_mismatch"
-        lines.extend([tr("下一步"), f"syst search --system {system} {topic}"])
+    command = _manual_search(report)
+    if command:
+        lines.extend([tr("下一步"), command])
     return wrap_brief("\n".join(lines), max(2, shutil.get_terminal_size().columns))
 
 
@@ -462,14 +481,9 @@ def main(argv):
         if not any(report["architectures"].values()):
             print("  ", tr("未找到可核对的非空文件"))
     print("未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")
-    if report["system"] == "ambiguous":
-        print("下一步  请先核对目录归属。")
-    elif "windows" in groups or (not groups.get("macos") and
-                                 any(v != "unconfirmed" for v in (report["windows_efi"] or {}).values())):
-        if report.get("bcd_header") == "sequence_mismatch":
-            print(tr("手动排查  syst search --system windows sequence_mismatch"))
-        else:
-            print("手动排查  syst search --system windows BCD")
-    elif "macos" in groups:
-        print("手动排查  syst search --system macos APFS")
+    command = _manual_search(report)
+    if command:
+        print(tr("手动排查"), command, sep="  ")
+    else:
+        print(tr("下一步  请先核对目录归属。"))
     return 0

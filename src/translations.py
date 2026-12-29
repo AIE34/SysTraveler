@@ -114,6 +114,7 @@ EXACT = {
     "历史": "History",
     "缺口": "Gap",
     "下一步": "Next",
+    "手动排查": "Manual check",
     "建议": "Advice",
     "初步诊断": "Initial Check",
     "本机初筛": "Local Check",

@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.8.63"
+VERSION = "3.8.64"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -454,32 +454,32 @@ def show_overview(knowledge, brief=False):
             field("省略", f"另有 {len(events)-20} 条，完整记录见 JSON")
 
 
-def show_hints(option):
+def show_hints(option, display=field):
     """输出知识卡附带的口述示例、补问与排查路线提示（仅供阅读）。"""
     from kb.model import hint_lines
     for label, text in hint_lines(option):
-        field(label, text)
+        display(label, text)
 
 
-def show_options(result, brief=False, *, hints=False):
+def show_options(result, brief=False, *, hints=False, display=field):
     """展示检索得到的故障候选及检索后端降级提示。"""
     if result.get("library_error"):
-        field("个人卡片", "读取失败，当前仅显示内置卡")
+        display("个人卡片", "读取失败，当前仅显示内置卡")
     if result.get("backend") == "bm25-fallback":
-        field("检索", "在线向量不可用，已使用本地全文检索")
+        display("检索", "在线向量不可用，已使用本地全文检索")
     elif result.get("backend", "").startswith("bm25+"):
-        field("检索", "在线向量 + 本地全文")
+        display("检索", "在线向量 + 本地全文")
     for i, option in enumerate(result.get("options", [])[:2 if brief else 5], 1):
-        field(f"候选 {i}", i18n.format_ai_output(option["title"]) + i18n.sep()
-              + i18n.tr("置信度") + " " + i18n.tr(option["confidence"]))
+        display(f"候选 {i}", i18n.format_ai_output(option["title"]) + i18n.sep()
+                + i18n.tr("置信度") + " " + i18n.tr(option["confidence"]))
         if not brief:
-            field("排除条件", i18n.format_ai_output(option["counter"]))
-            field("下一步", i18n.format_ai_output(option["check"]))
+            display("排除条件", i18n.format_ai_output(option["counter"]))
+            display("下一步", i18n.format_ai_output(option["check"]))
             if hints:
-                show_hints(option)
-            field("案例", option["id"] + "  " + " ".join(option["refs"][:4]))
+                show_hints(option, display)
+            display("案例", option["id"] + "  " + " ".join(option["refs"][:4]))
             if option.get("source", "").startswith("https://"):
-                field("参考", option["source"])
+                display("参考", option["source"])
 
 
 def show_knowledge(knowledge, brief):
@@ -878,13 +878,31 @@ def open_case(row, entry="repair"):
     lab_main([entry, identity(target)])
 
 
+def search_heading(title):
+    """窄屏用紧凑标题。先过滤输入控制符，再按显示列折行。"""
+    columns = max(2, shutil.get_terminal_size().columns)
+    if columns >= 76:
+        heading(title)
+        return field
+    from capabilities import wrap_brief
+
+    def display(key, value):
+        label = clean(i18n.tr(key))
+        text = clean(i18n.tr(value or "未知"))
+        print(wrap_brief(label + "  " + text, columns))
+
+    print(wrap_brief("SysTraveler v" + VERSION + "  " + i18n.tr("默认只读"), columns))
+    print(wrap_brief(clean(i18n.tr(title)), columns))
+    return display
+
+
 def show_plan(plan):
     """展示仅作阅读参考的修复指引（不直接授权执行任何写操作）。"""
-    heading("修复指引 · 仅供参考")
-    field("前提", i18n.format_ai_output(plan["prerequisite"]))
-    field("处理", i18n.format_ai_output(plan["guidance"]))
-    field("验证", i18n.format_ai_output(plan["verification"]))
-    field("关联能力", plan["related_skill"] or "需人工处理")
+    display = search_heading("修复指引 · 仅供参考")
+    display("前提", i18n.format_ai_output(plan["prerequisite"]))
+    display("处理", i18n.format_ai_output(plan["guidance"]))
+    display("验证", i18n.format_ai_output(plan["verification"]))
+    display("关联能力", plan["related_skill"] or "需人工处理")
 
 
 def candidate_page(report, row=None):
@@ -1363,10 +1381,13 @@ def search_page(argv):
         with i18n.raw_output():
             print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        heading("故障知识库 · " + result["backend"])
-        show_options(result, hints=True)
+        display = search_heading("故障知识库 · " + result["backend"])
+        show_options(result, hints=True, display=display)
         if not result["options"]:
-            print("  " + i18n.tr("未找到相关案例"))
+            if display is field:
+                print("  " + i18n.tr("未找到相关案例"))
+            else:
+                display("检索", "未找到相关案例")
     return 0
 
 

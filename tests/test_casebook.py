@@ -25,7 +25,7 @@ class SearchCLI(unittest.TestCase):
                 return subprocess.check_output(
                     [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "src"),
                      "--lang", lang, "search", "--system", "debian", "mount: /boot/efi: can't find UUID=C707-7421.", *args],
-                    env=dict(os.environ, XDG_CONFIG_HOME=root), cwd=root, timeout=20).decode("utf8")
+                    env=dict(os.environ, XDG_CONFIG_HOME=root, COLUMNS="100"), cwd=root, timeout=20).decode("utf8")
 
             self.assertIn("启动分区挂载依赖失败", run("zh"))
             original = json.loads(run("zh", "--json"))

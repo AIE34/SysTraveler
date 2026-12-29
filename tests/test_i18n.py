@@ -3,6 +3,7 @@ import builtins
 import importlib.util
 import io
 import json
+import os
 import sys
 import types
 import unittest
@@ -289,9 +290,34 @@ class TestCLIIntegration(unittest.TestCase):
     def tearDown(self):
         i18n.set_mode("zh")
 
+    def test_search_wraps_at_38_columns(self):
+        import unicodedata
+
+        def render(lang, width, args):
+            with (mock.patch.object(sys, "argv", ["syst", "--lang", lang, "search", *args]),
+                  mock.patch.object(cli.shutil, "get_terminal_size", return_value=os.terminal_size((width, 24))),
+                  mock.patch.object(cli, "COLOR", False),
+                  mock.patch("library.changes", return_value={}),
+                  mock.patch.object(sys, "stdout", new_callable=io.StringIO) as buf):
+                cli.main()
+                return buf.getvalue()
+
+        for lang in ("zh", "ascii", "en"):
+            for args in (["--plan", "boot.mount"], ["mount: /boot/efi: can't find UUID=C707-7421."]):
+                narrow = render(lang, 38, args)
+                self.assertNotIn("\\x1b", narrow)
+                for line in narrow.splitlines():
+                    self.assertLessEqual(sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+                                             for c in line), 38, line)
+                flat = "".join(narrow.split())
+                self.assertIn("UUID", flat)
+                self.assertIn(("回滚" if lang == "zh" else "rollback") if "--plan" in args else "probe.offline_fstab", flat)
+                self.assertEqual(render(lang, 38, args + ["--json"]), render(lang, 100, args + ["--json"]))
+
     def test_boot_guides_are_readable_and_json_is_unchanged(self):
         def render(lang, args):
             with (mock.patch.object(sys, "argv", ["syst", "--lang", lang, "search", *args]),
+                  mock.patch.object(cli.shutil, "get_terminal_size", return_value=os.terminal_size((100, 24))),
                   mock.patch.object(sys, "stdout", new_callable=io.StringIO) as buf):
                 cli.main()
                 return buf.getvalue()

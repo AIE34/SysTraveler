@@ -725,3 +725,5 @@ syst search --plan boot.mount --system debian
 `mount: /boot/efi: can't find UUID=C707-7421.` 表示当时挂载工具没有找到所列卷。独立报错行中的 `/boot` 和 `/boot/efi` 支持完整的 FAT 卷号或常见的 36 字符 UUID。个人规则可检查 `boot_uuid` 是否为 `observed`。先确认磁盘连接和解锁状态，核对当前副本中的分区与 fstab，不能仅凭历史报错改写引用。
 
 单独粘贴上述启动挂载报错或 systemd 启动分区依赖报错时，未指定架构时，内置卡聚焦 `boot.mount`，不根据路径推测处理器、交换分区或磁盘阵列。个人卡继续按原有规则匹配。要查板级引导文件，请直接搜索文件名，例如 `syst search BOOTAA64.EFI --arch arm64`。
+
+终端不足 76 列时，查卡和处理指引自动使用无色短标题并按显示宽度换行。复制给脚本时请使用 `--json`，该输出不随终端宽度改变。

@@ -747,3 +747,7 @@ syst search --plan boot.mount --system debian
 ### 同时看到两个启动挂载错误
 
 如果日志同时出现 `boot.mount` 和 `boot-efi.mount` 依赖失败，先查 `/boot` 的设备和 fstab。父挂载失败会影响下层，即使 ESP 正常。复制这两条错误到 `syst search` 即可查卡。仅凭挂载路径无法判断 CPU 架构。如需查固件架构，请一并提供引导文件名。
+
+### 托管系统文件头检查
+
+Portable checks 在 GitHub 托管的 Windows 和 macOS 上使用临时目录，取固定系统文件的至多 4096 字节前缀并保留文件长度。打包版 `boot-files --architecture --macos-version --json` 只扫描临时样本。Windows 核对内核和 EFI 加载器，macOS 对照版本声明和 launchd。损坏副本须返回未确认。测试不上传系统文件，不涉及注册表、用户目录、挂载、写盘修复或启动验证。

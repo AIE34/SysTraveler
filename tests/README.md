@@ -497,3 +497,5 @@ v3.8.74 按 [父挂载实验](../lab/qemu-fstab.md) 执行五次客机启动。`
 v3.8.75 `test_reports.py` 核对两种 BIOS 结论在 Markdown、JSON 中标注范围，历史或未知字段不推断固件。`test_efi_paths.py` 在模拟有 ESP 的独立 /boot 副本上检查交互反馈和审计。打包 CLI 验收 `repair --help`。
 
 v3.8.76 `test_casebook.py` 核对带颜色、空行、显式架构和型号混查。打包版回放三分区父挂载故障与回滚中的两条依赖失败，仅返回 `boot.mount`。`offline_retrieval.py` 含 44 个正例、3 个拒答及 23 个排除用例。
+
+v3.8.77 `test_boot_inventory.py` 中 HostedBootFiles 只在 GitHub 托管的 Portable checks Windows 和 macOS 任务运行。核对日志 `Hosted boot-files OS header and damaged-copy check passed`，跳过不计入验证。Linux 本地仅用合成样本运行两个分支。

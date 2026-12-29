@@ -13,6 +13,77 @@ import boot_inventory as boot
 import i18n
 
 
+@unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true"
+                     and os.environ.get("GITHUB_WORKFLOW") == "Portable checks"
+                     and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                     and sys.platform in ("win32", "darwin"),
+                     "requires an ephemeral GitHub-hosted Windows or macOS runner")
+class HostedBootFiles(unittest.TestCase):
+    """Only OS headers in disposable fixtures. Never pass a live volume to syst."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.cli = Path(__file__).resolve().parents[1] / "portable" / "运行 样本" / "syst"
+        self.assertTrue(self.cli.is_file())
+
+    def sample(self, source, relative):
+        import stat
+        self.assertFalse(source.is_symlink())
+        with source.open("rb") as stream:
+            meta = os.fstat(stream.fileno())
+            self.assertTrue(stat.S_ISREG(meta.st_mode))
+            self.assertTrue(0 < meta.st_size <= 64 * 1024 * 1024)
+            prefix = stream.read(4096)
+        dest = self.root / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("xb") as stream:
+            stream.write(prefix)
+            stream.truncate(meta.st_size)
+        return dest
+
+    def inspect(self):
+        import subprocess
+        output = subprocess.check_output([sys.executable, "-I", "-X", "utf8", str(self.cli),
+                                          "boot-files", str(self.root), "--architecture",
+                                          "--macos-version", "--json"])
+        report = json.loads(output)
+        self.assertIs(report["read_only"], True)
+        self.assertIs(report["authorized"], False)
+        return report
+
+    def test_hosted_headers_and_damaged_copy(self):
+        if sys.platform == "win32":
+            kernel = boot.WINDOWS["kernel"][0]
+            loader = boot.WINDOWS["loader"][0]
+            base = Path("C:/Windows/System32")
+            damaged = self.sample(base / "ntoskrnl.exe", kernel)
+            self.sample(base / "winload.efi", loader)
+            report = self.inspect()
+            self.assertEqual(report["system"], "windows")
+            arches = report["architectures"]["system"]
+            self.assertEqual(arches[kernel], "x86_64")
+            self.assertEqual(arches[loader], "x86_64")
+            damaged.write_bytes(b"MZ")
+            self.assertEqual(self.inspect()["architectures"]["system"][kernel], "unconfirmed")
+        else:
+            import plistlib
+            version = boot.MACOS["version_plist"][0]
+            launchd = boot.MACOS["launchd"][0]
+            damaged = self.sample(Path("/") / version, version)
+            self.sample(Path("/") / launchd, launchd)
+            reference = plistlib.loads(damaged.read_bytes())
+            report = self.inspect()
+            self.assertEqual(report["system"], "macos")
+            self.assertEqual(report["macos_version"]["version"], reference["ProductVersion"])
+            self.assertEqual(report["macos_version"]["build"], reference["ProductBuildVersion"])
+            import platform
+            expected = "aarch64" if platform.machine().lower() == "arm64" else "x86_64"
+            self.assertIn(expected, report["architectures"]["system"][launchd].split("+"))
+            damaged.write_bytes(b"")
+            self.assertEqual(self.inspect()["macos_version"]["status"], "unconfirmed")
+        print("Hosted boot-files OS header and damaged-copy check passed", sys.platform)
+
+
 class BootInventory(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

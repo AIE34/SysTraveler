@@ -499,3 +499,5 @@ v3.8.75 `test_reports.py` 核对两种 BIOS 结论在 Markdown、JSON 中标注�
 v3.8.76 `test_casebook.py` 核对带颜色、空行、显式架构和型号混查。打包版回放三分区父挂载故障与回滚中的两条依赖失败，仅返回 `boot.mount`。`offline_retrieval.py` 含 44 个正例、3 个拒答及 23 个排除用例。
 
 v3.8.77 `test_boot_inventory.py` 中 HostedBootFiles 只在 GitHub 托管的 Portable checks Windows 和 macOS 任务运行。核对日志 `Hosted boot-files OS header and damaged-copy check passed`，跳过不计入验证。Linux 本地仅用合成样本运行两个分支。
+
+v3.8.78 在 ARM64 客机执行三分区父挂载失败、打包版修复、启动、回滚和再次故障的五次启动。核对两份启动分区、配置备份、审计摘要和串口记录。对照三分区四组实验，验收器拒绝串口错误和缺失架构标记。离线探针仅在前后两次故障日志检出 boot_dependency。

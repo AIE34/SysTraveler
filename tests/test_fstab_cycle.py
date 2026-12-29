@@ -140,6 +140,20 @@ class CycleEvidence(unittest.TestCase):
                 check(self.root, profile)
             log.write_text(original)
 
+        arm = "arm64-" + profile
+        for stage in ("baseline", "fix", "fixed", "back", "restored"):
+            log = self.root / (stage + ".log")
+            log.write_text(log.read_text().replace("SYST-INIT", "SYST-INIT\nSYST-ARM64"))
+        with self.assertRaisesRegex(ValueError, "wrong serial"):
+            check(self.root, arm)
+        fixed = self.root / "fixed.log"
+        fixed.write_text(fixed.read_text().replace("ttyS0", "ttyAMA0"))
+        check(self.root, arm)
+        back = self.root / "back.log"
+        back.write_text(back.read_text().replace("SYST-ARM64\n", ""))
+        with self.assertRaises(ValueError):
+            check(self.root, arm)
+
     def test_split_efi_needs_both_mounts_and_matching_config(self):
         self.evidence(efi=True)
         prefix = "SYST-INIT\nSYST-UEFI\nWelcome to Debian GNU/Linux 13 (trixie)!\n"

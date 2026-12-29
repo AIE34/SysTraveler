@@ -51,7 +51,7 @@ def check(root, profile="ext4"):
     variant = profile.removeprefix("arm64-")
     if variant in ("efi", "debian-efi", "debian-split-efi"):
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile not in ("ext4", "arm64", "debian", "arm64-debian", "debian-parent-efi"):
+    elif profile not in ("ext4", "arm64") and variant not in ("debian", "debian-parent-efi"):
         raise ValueError("unknown profile")
     original = (root / "bootroot/etc/fstab").read_bytes()
     fixed = (root / "fixed.fstab").read_bytes()

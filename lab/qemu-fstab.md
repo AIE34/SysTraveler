@@ -160,3 +160,11 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools debian-parent-efi /path/to/amd6
 与 amd64 三分区实验使用相同的 OVMF 和盘内 GRUB 布局。只在根分区 fstab 中把 /boot 的 ext4 UUID 写错，保持 /boot/efi 的 C707-7420 不变。2026-12-30 在 Debian 13 amd64、6.12.117+deb13-amd64、QEMU 10.0.13 TCG 下，启动时 systemd 等待父设备超时，同时出现 boot.mount 和 boot-efi.mount 依赖失败。
 
 救援客机中打包版 `syst repair --case demo --uuid 22222222-2222-4222-8222-222222222222` 仅预览，确认后仅改动父挂载引用。修复后的目标引导报告两个正确的 UUID 和文件系统，出现 ttyS0 登录提示。回滚后再现两条依赖失败。前后比对两个启动分区的原始字节及备份、审计摘要。未验证用户登录或实体机。
+
+### ARM64 父挂载故障
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-parent-efi /path/to/arm64 /path/to/arm64-base-debs
+```
+
+2026-12-30，QEMU 10.0.13 TCG virt、AAVMF、GRUB、Debian 13、6.12.117+deb13-arm64。三分区布局与 ARM64 ESP 失配用例一致。完整 UUID 来自生成的副本和分区清单，串口中的截断名称只作超时佐证。原始和回滚引导均在 /boot 的设备超时后发生父子挂载依赖失败。修正 /boot 后两个实际挂载点、UUID 和类型匹配，串口到达 ttyAMA0 登录提示，未认证。仅在 QEMU 验证。

@@ -277,6 +277,25 @@ class BootHealthTests(unittest.TestCase):
         self.assertEqual(report["status"], "unknown", report["summary"])
         self.assertIn("仅发现救援内核", report["summary"])
 
+    def test_unversioned_grub_image_does_not_prove_absence_or_a_match(self):
+        def scan(text, size=30):
+            acc = pm.make_memory_accessor({"usr/lib/modules/6.1"}, files={"boot/grub/grub.cfg": text},
+                                          sizes={"boot/vmlinuz-6.1": 20, "boot/initrd.gz": size})
+            return bh.diagnose_boot_health(acc, {"id": "debian"})
+
+        config = "linux /vmlinuz-6.1 ro\ninitrd /initrd.gz\n"
+        report = scan(config)
+        self.assertEqual(report["status"], "unknown")
+        self.assertFalse(report["pairing"]["paired_kernels"])
+        self.assertFalse(report["pairing"]["missing_initramfs"])
+        self.assertTrue(any("initrd.gz" in gap for gap in report["gaps"]))
+        self.assertNotIn("boot.rebuild_initramfs", [s["id"] for s in report["suggestions"]])
+        for text, size in ((config, 0), (config * 2, 30), ("linux /vmlinuz-6.1", 30),
+                           (config.replace("initrd /", "boot\ninitrd /"), 30),
+                           (config.replace("initrd.gz", "absent"), 30)):
+            self.assertTrue(scan(text, size)["pairing"]["missing_initramfs"])
+        self.assertTrue(scan("blscfg\n" + config)["pairing"]["missing_initramfs"])
+
     def test_grub_quotes_comments_and_multiple_images(self):
         text = ("linux '/vmlinuz-6.1' ro # root=UUID=old\n"
                 'initrd "/intel-ucode.img" /initrd.img-6.1 # /absent\n')

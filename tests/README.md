@@ -481,3 +481,7 @@ v3.8.40 的 CI #113 在 Windows 重复项测试中先报文件变化。改为句
 ## v3.8.69 独立启动分区
 
 `test_fstab_cycle.py` 覆盖父挂载缺失、仅开始挂载、缺少任一 findmnt 记录及缺固件或串口标记。参见[三分区验证步骤](../lab/qemu-fstab.md)。
+
+## v3.8.70 无版本号 initrd
+
+复制 v3.8.69 三分区实验的内核、initrd.gz 和 GRUB 配置源到临时 Debian 目录。通过打包版 capabilities --target 检查，缺少模块目录与版本匹配证据时报告 unknown。单元测试另检查空镜像、不同路径、多个条目和 BLS。

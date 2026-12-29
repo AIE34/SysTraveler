@@ -631,12 +631,65 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
             gaps.append("目标 boot/ 目录内未发现 vmlinuz-* 内核文件")
         elif all(k["naming"] == "rescue" for k in kernels):
             gaps.append("仅发现救援内核，无法核对常规内核与启动镜像")
-        if not initramfs:
-            gaps.append("目标 boot/ 目录内未发现已知 initramfs/initrd 镜像")
+
 
     module_dirs = _scan_module_dirs(accessor)
     if module_dirs is None:
         gaps.append("无法完整列举目标模块目录，请核对 lib/modules 或 usr/lib/modules")
+
+    # 检查 GRUB 配置与可选 BLS 配置
+    expected_variant, grub_candidates = _select_grub_candidates(distro_id)
+    grub_cfg = None
+    grub_text = None
+    truncated = False
+    for candidate in grub_candidates:
+        text = _safe_read_text(accessor, candidate)
+        if text is not None:
+            grub_cfg = candidate
+            grub_text = text
+            size = _safe_file_size(accessor, candidate)
+            if (size is not None and size > MAX_CONFIG_BYTES) or len(text.encode("utf-8")) > MAX_CONFIG_BYTES:
+                # 不把被读取上限截断的末行当作完整路径。
+                truncated = True
+                prefix = text.encode("utf-8")[:MAX_CONFIG_BYTES]
+                grub_text = prefix.rpartition(b"\n")[0].decode("utf-8", errors="replace")
+                gaps.append("GRUB 配置超过读取上限，仅核对已读取的完整行")
+            break
+
+    default_grub = _safe_read_text(accessor, "etc/default/grub", max_bytes=MAX_BLS_BYTES)
+    bls_enabled = bool(
+        default_grub and re.search(r"^\s*GRUB_ENABLE_BLSCFG\s*=\s*['\"]?true['\"]?", default_grub, re.M | re.I)
+    )
+    bls_info = _scan_bls_entries(accessor, boot_file_map, root_info)
+
+    if grub_text is not None:
+        parsed = _parse_grub_cfg(grub_text, boot_file_map, root_info=root_info)
+        grub_variant = "grub2" if grub_cfg.startswith("boot/grub2/") else "grub"
+    else:
+        parsed = {
+            "entries": [],
+            "missing_targets": [],
+            "empty_targets": [],
+            "root_mismatches": [],
+            "unresolved": [],
+        }
+        grub_variant = expected_variant
+        gaps.append(f"未读取到 GRUB 主配置（已检查：{', '.join(grub_candidates)}）")
+
+    # 单一静态引导项可引用无版本号的镜像。不能从文件名确认其内容或内核版本。
+    uses_bls = bool(grub_text and re.search(r"^\s*blscfg(?:\s|$)", grub_text, re.M))
+    unversioned = None
+    refs = parsed["entries"]
+    if (not truncated and not parsed["unresolved"] and not bls_info["present"]
+            and not uses_bls
+            and len(refs) == 2 and refs[0]["kind"] == "kernel" and refs[0]["bytes"]
+            and refs[1]["kind"] == "initrd" and refs[1]["bytes"]
+            and refs[1]["line"] == refs[0]["line"] + 1
+            and refs[1]["name"] in ("initrd", "initrd.gz", "initrd.img", "initramfs.img")):
+        unversioned = refs[0]["name"]
+
+    if boot_file_map is not None and not initramfs and not unversioned:
+        gaps.append("目标 boot/ 目录内未发现已知 initramfs/initrd 镜像")
 
     # 配对内核与 initramfs
     paired_kernels = []
@@ -668,6 +721,8 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
                 if img["bytes"] == 0:
                     empty_media.append({"kind": "initrd", "name": img["name"], "key": img["key"]})
                     findings.append(f"initramfs 镜像为空：{img['path']}")
+        elif not candidates and k["naming"] == "versioned" and k["name"] == unversioned:
+            gaps.append(f"GRUB 引用无版本号的 {refs[1]['name']}，需人工核对与 {k['name']} 的对应关系")
         elif not candidates:
             missing_initramfs.append({"kernel": k["name"], "key": k["key"]})
             findings.append(f"内核 {k['name']} 缺少配对的 initramfs 镜像")
@@ -686,43 +741,6 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         and (img["key"], img["naming"]) not in kernel_keys
     ]
 
-    # 检查 GRUB 配置与可选 BLS 配置
-    expected_variant, grub_candidates = _select_grub_candidates(distro_id)
-    grub_cfg = None
-    grub_text = None
-    for candidate in grub_candidates:
-        text = _safe_read_text(accessor, candidate)
-        if text is not None:
-            grub_cfg = candidate
-            grub_text = text
-            size = _safe_file_size(accessor, candidate)
-            if (size is not None and size > MAX_CONFIG_BYTES) or len(text.encode("utf-8")) > MAX_CONFIG_BYTES:
-                # 不把被读取上限截断的末行当作完整路径。
-                prefix = text.encode("utf-8")[:MAX_CONFIG_BYTES]
-                grub_text = prefix.rpartition(b"\n")[0].decode("utf-8", errors="replace")
-                gaps.append("GRUB 配置超过读取上限，仅核对已读取的完整行")
-            break
-
-    default_grub = _safe_read_text(accessor, "etc/default/grub", max_bytes=MAX_BLS_BYTES)
-    bls_enabled = bool(
-        default_grub and re.search(r"^\s*GRUB_ENABLE_BLSCFG\s*=\s*['\"]?true['\"]?", default_grub, re.M | re.I)
-    )
-    bls_info = _scan_bls_entries(accessor, boot_file_map, root_info)
-
-    if grub_text is not None:
-        parsed = _parse_grub_cfg(grub_text, boot_file_map, root_info=root_info)
-        grub_variant = "grub2" if grub_cfg.startswith("boot/grub2/") else "grub"
-    else:
-        parsed = {
-            "entries": [],
-            "missing_targets": [],
-            "empty_targets": [],
-            "root_mismatches": [],
-            "unresolved": [],
-        }
-        grub_variant = expected_variant
-        gaps.append(f"未读取到 GRUB 主配置（已检查：{', '.join(grub_candidates)}）")
-
     # 合并 BLS 发现的问题
     missing_grub_targets = list(parsed["missing_targets"]) + list(bls_info["missing_targets"])
     empty_grub_targets = list(parsed["empty_targets"]) + list(bls_info["empty_targets"])
@@ -740,7 +758,6 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         findings.append(f"BLS {item['file']!r} L{item['line']} root 引用失配：{item['reference']!r}")
     if parsed["unresolved"]:
         gaps.append(f"GRUB 存在 {len(parsed['unresolved'])} 条动态或未核实引用，未将其判定为正常")
-    uses_bls = bool(grub_text and re.search(r"^\s*blscfg(?:\s|$)", grub_text, re.M))
     if grub_text is not None and not uses_bls and not any(
             ref["kind"] == "kernel" for ref in parsed["entries"]):
         gaps.append("GRUB 配置中未核实到内核启动项，请检查转发配置或其他引导方式")

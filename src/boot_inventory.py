@@ -197,7 +197,7 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
 
 
 def mac_version(root):
-    """只接受有界的扁平 XML 字典，不处理自定义实体或导出其他字段。"""
+    """只接受有界的扁平字符串字典，不处理自定义实体或导出其他字段。"""
     unknown = {"status": "unconfirmed"}
     accessor = make_dir_accessor(root)
     path = MACOS["version_plist"][0]
@@ -210,33 +210,89 @@ def mac_version(root):
     return parse_mac_version(data)
 
 
-def parse_mac_version(data):
-    import re
+def _binary_plist_strings(data):
+    """只解析 bplist00 的单层字符串字典，拒绝嵌套、重复键与越界引用。"""
+    if len(data) < 41 or data[-32:-26] != bytes(6):
+        raise ValueError
+    width, ref, count, root, table = struct.unpack_from(">BBQQQ", data, len(data) - 26)
+    if (width not in (1, 2, 4, 8) or ref not in (1, 2, 4, 8)
+            or not 1 <= count <= 129 or root >= count
+            or table < 9 or table + count * width != len(data) - 32):
+        raise ValueError
+    offsets = [int.from_bytes(data[i:i + width], "big")
+               for i in range(table, len(data) - 32, width)]
+    ordered = sorted(offsets)
+    if ordered[0] != 8 or ordered[-1] >= table or len(set(offsets)) != count:
+        raise ValueError
+    ends = dict(zip(ordered, ordered[1:] + [table]))
+    strings = {}
+    for index, start in enumerate(offsets):
+        obj = data[start:ends[start]]
+        kind, size = divmod(obj[0], 16)
+        pos = 1
+        if size == 15:
+            if len(obj) < 2 or obj[1] not in (0x10, 0x11, 0x12, 0x13):
+                raise ValueError
+            pos = 2 + (1 << (obj[1] & 15))
+            size = int.from_bytes(obj[2:pos], "big")
+        if index == root:
+            if kind != 13 or not 1 <= size <= 64 or pos + 2 * size * ref != len(obj):
+                raise ValueError
+            refs = [int.from_bytes(obj[i:i + ref], "big") for i in range(pos, len(obj), ref)]
+        else:
+            if kind not in (5, 6) or pos + size * (kind - 4) != len(obj):
+                raise ValueError
+            strings[index] = obj[pos:].decode("ascii" if kind == 5 else "utf-16-be")
+    if set(refs) != set(strings):
+        raise ValueError
+    half = len(refs) // 2
+    fields = {}
+    for key_ref, value_ref in zip(refs[:half], refs[half:]):
+        key = strings[key_ref]
+        if not key or key in fields:
+            raise ValueError
+        fields[key] = strings[value_ref]
+    return fields
+
+
+def _xml_plist_strings(data):
     from xml.etree import ElementTree
 
-    unknown = {"status": "unconfirmed"}
-    if not data or len(data) >= 4096:
-        return unknown
     try:
         text = data.decode("utf-8-sig")
         standard = '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
         if "\x00" in text or "<!" in text.replace(standard, "", 1):
-            return unknown
+            return None
         plist = ElementTree.fromstring(text)
     except (UnicodeError, ElementTree.ParseError, ValueError):
-        return unknown
+        return None
     if (plist.tag != "plist" or len(plist) != 1 or plist[0].tag != "dict"
             or len(plist[0]) % 2 or (plist.text or "").strip()
             or (plist[0].text or "").strip() or (plist[0].tail or "").strip()):
-        return unknown
+        return None
     fields = {}
     pairs = iter(plist[0])
     for key, value in zip(pairs, pairs):
         if (key.tag != "key" or not key.text or key.text in fields or len(key) or len(value)
                 or value.tag != "string" or key.attrib or value.attrib
                 or (key.tail or "").strip() or (value.tail or "").strip()):
-            return unknown
+            return None
         fields[key.text] = value.text or ""
+    return fields
+
+
+def parse_mac_version(data):
+    import re
+
+    unknown = {"status": "unconfirmed"}
+    if not data or len(data) >= 4096:
+        return unknown
+    try:
+        fields = _binary_plist_strings(data) if data.startswith(b"bplist00") else _xml_plist_strings(data)
+    except ValueError:
+        return unknown
+    if not fields:
+        return unknown
     version = fields.get("ProductVersion", "")
     build = fields.get("ProductBuildVersion", "")
     if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){1,2}", version):

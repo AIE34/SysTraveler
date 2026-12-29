@@ -77,7 +77,9 @@ class BootLabTests(unittest.TestCase):
 
     def test_confirm_replace_verify_rollback_and_unchanged_files(self):
         for kind, original, good in (("bcd", b"regf", self.bcd),
-                                     ("macos-version", b"", self.plist)):
+                                     ("macos-version", b"", self.plist),
+                                     ("macos-version", b"", plistlib.dumps(dict(ProductVersion="15.0"),
+                                                                           fmt=plistlib.FMT_BINARY))):
             args = self.samples(kind, original, good)
             with patch.object(lab, "simulate", side_effect=AssertionError):
                 preview = self.cli(args)

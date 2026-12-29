@@ -288,7 +288,7 @@ macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.
 
 ### macOS 版本文件
 
-`syst boot-files /Volumes/SystemCopy --macos-version --json` 从系统目录的 `System/Library/CoreServices/SystemVersion.plist` 读取版本声明。只接受小于 4096 字节的 UTF-8 XML 平面字符串字典，可带标准 Apple plist 声明。不读取外部资源。二进制 plist、重复键、自定义实体、异常值或读取失败时，`macos_version.status` 为 `unconfirmed`。结果为 `reported` 时可查看 `version` 和可选的 `build`。请另行核对系统卷归属，版本文件本身不能确认 APFS 卷组、系统签名或启动状态。
+`syst boot-files /Volumes/SystemCopy --macos-version --json` 从系统目录的 `System/Library/CoreServices/SystemVersion.plist` 读取版本声明。只接受小于 4096 字节的平面字符串字典。UTF-8 XML 可带标准 Apple plist 声明。二进制 `bplist00` 仅核对最多 64 对 ASCII 或 UTF-16BE 字符串，不递归解析。不读取外部资源。嵌套对象、重复键、自定义实体、异常值或读取失败时，`macos_version.status` 为 `unconfirmed`。结果为 `reported` 时可查看 `version` 和可选的 `build`。请另行核对系统卷归属，版本文件本身不能确认 APFS 卷组、系统签名或启动状态。
 
 ### Windows BCD 文件头
 

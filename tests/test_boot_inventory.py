@@ -346,6 +346,40 @@ class MacVersionTests(unittest.TestCase):
             self.assertNotIn("SECRET", out.getvalue())
             self.assertEqual(self.path.read_bytes(), raw)
 
+    def test_binary_plist_only_reports_version_strings(self):
+        import plistlib
+        raw = plistlib.dumps({"ProductVersion": "15.4", "ProductBuildVersion": "24E248",
+                              "Private": "隐私" * 99, "Alias": "15.4"}, fmt=plistlib.FMT_BINARY)
+        self.path.write_bytes(raw)
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            boot.main([str(self.root), "--macos-version", "--json"])
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["macos_version"], dict(status="reported", version="15.4", build="24E248"))
+        self.assertFalse(result["authorized"])
+        self.assertNotIn("Private", out.getvalue())
+        self.assertEqual(result["system"], "unknown")
+        self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_binary_plist_invalid_records(self):
+        import plistlib
+        def dump(fields):
+            return plistlib.dumps(fields, fmt=plistlib.FMT_BINARY)
+        valid = dump(dict(ProductVersion="15.4", ProductBuildVersion="24E248"))
+        self.assertEqual(boot.parse_mac_version(valid)["status"], "reported")
+        bad = [valid[:-1], valid + b"x", valid.ljust(4096),
+               dump(dict(ProductVersion="15.4", Nested={})), dump(dict(ProductVersion=15)),
+               dump(dict(ProductVersion="15.4", ProductBuildVersion="bad")),
+               dump(dict(ProductVersion="15.4", InvalidVersion="14.0")).replace(b"InvalidVersion", b"ProductVersion")]
+        table = int.from_bytes(valid[-8:], "big")
+        for i, value in ((-26, 0), (-25, 255), (-17, 255), (-9, 255), (8, 0xdf),
+                         (9, 0), (10, 255), (table, 7), (table + 1, 8)):
+            corrupt = bytearray(valid)
+            corrupt[i] = value
+            bad.append(bytes(corrupt))
+        for raw in bad:
+            with self.subTest(size=len(raw)):
+                self.assertEqual(boot.parse_mac_version(raw), {"status": "unconfirmed"})
+
     def test_bad_plists_are_inconclusive(self):
         pair = b"<key>ProductVersion</key><string>15.2</string>"
         xml = b"<plist><dict>" + pair + b"</dict></plist>"

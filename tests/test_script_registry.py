@@ -101,6 +101,30 @@ class RegistrationTests(unittest.TestCase):
             registry.register(self.path, digest)
         self.assertFalse(self.target.exists())
 
+    def test_later_read_invalidates_prior_manifest_or_file(self):
+        doc = json.loads(self.path.read_text())
+        doc["scripts"].append(dict(doc["scripts"][0], id="user.last", file="last.sh"))
+        self.path.write_text(json.dumps(doc))
+        last = self.source / "last.sh"
+        last.write_bytes(b"exit 92")
+        read = registry.read_file
+        for source in (self.path, self.script):
+            with self.subTest(source=source.name):
+                token = registry.register(self.path, None)["digest"]
+
+                def change_on_last(path, *args, **kwargs):
+                    data = read(path, *args, **kwargs)
+                    if path == last:
+                        tmp = source.with_suffix(".new")
+                        tmp.write_bytes(source.read_bytes())
+                        tmp.replace(source)
+                    return data
+
+                with patch.object(registry, "read_file", side_effect=change_on_last):
+                    with self.assertRaisesRegex(ValueError, "变化"):
+                        registry.register(self.path, token)
+                self.assertFalse(self.target.exists())
+
     def test_read_rejects_changes_before_return(self):
         for change in ("replace", "edit", "permission", "link"):
             with self.subTest(change=change):

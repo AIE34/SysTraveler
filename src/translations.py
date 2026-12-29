@@ -25,6 +25,7 @@ EXACT = {
     "确认原机磁盘齐全、卷已解锁，保留 fstab 备份和同次启动日志": "Account for all original disks and unlock the volumes. Keep an fstab backup and logs from the same boot.",
     "只读核对挂载点、文件系统和完整 UUID。仅在引用确实失效且候选唯一时，经批准修复隔离副本": "Check the mount point, file system and full UUID read-only. Repair only an approved isolated copy after confirming a stale reference and a single replacement.",
     "复查实际挂载点、UUID 和类型，按原引导模式试启动至登录提示。失败则保留日志并回滚副本": "Recheck the mounted path, UUID and type. Boot in the original mode to the login prompt. Preserve logs and roll back the copy on failure.",
+    "核对清单期间文件已变化，请重新预览": "Files changed during manifest validation. Preview again.",
     # 品牌与通用标签
     "系统旅人": "SysTraveler",
     "默认只读": "READ-ONLY",

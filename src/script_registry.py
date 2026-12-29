@@ -42,7 +42,7 @@ def _unchanged(before, after):
             and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns)
 
 
-def read_file(path, limit):
+def read_file(path, limit, *, observed=None):
     # O_NONBLOCK 防止在检查与打开之间被替换为管道时阻塞。
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode):
@@ -60,6 +60,8 @@ def read_file(path, limit):
         if (len(data) != actual.st_size or not _unchanged(actual, os.fstat(fd))
                 or not _unchanged(actual, path.lstat())):
             raise ValueError("读取期间文件已变化，请重新核对")
+        if observed is not None:
+            observed[path] = actual
         return data
 
 
@@ -70,18 +72,24 @@ def digest(snapshot):
 def snapshot(path):
     path = path.absolute()
     trusted(path.parent)
-    manifest = parse(read_file(path, LIMIT), path)
+    observed = {}
+    manifest = parse(read_file(path, LIMIT, observed=observed), path)
     rows = []
     rules = {}
     for row in manifest:
         if row["permission"] != "read":
             raise ValueError("仅允许登记声明只读的脚本")
         rule = row["file"].lower().endswith(".syst")
-        raw = read_file(path.parent / row["file"], RULE_LIMIT if rule else SCRIPT_LIMIT)
+        raw = read_file(path.parent / row["file"], RULE_LIMIT if rule else SCRIPT_LIMIT,
+                        observed=observed)
         if rule:
             system, expected = conditions(raw)
             rules[row["id"]] = dict(system=system, expected=expected)
         rows.append(dict(row, sha256=hashlib.sha256(raw).hexdigest()))
+    # 后续条目读取期间，清单或先前文件可能已被更新。
+    trusted(path.parent)
+    if any(not _unchanged(before, source.lstat()) for source, before in observed.items()):
+        raise ValueError("核对清单期间文件已变化，请重新预览")
     return dict(schema="syst.scripts.registry/1", directory=str(path.parent), scripts=rows), rules
 
 

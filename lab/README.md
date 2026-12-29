@@ -1,5 +1,7 @@
 # VMware 救援环境与验证步骤
 
+[QEMU 中的 ext4 /boot 修复与回滚](qemu-fstab.md)
+
 [镜像来源](../catalog/sources.json) · [测试记录](../tests/README.md) · [实测与对比](../doc/evaluation.md)
 
 1. Ubuntu 24.04.5 独立启动后记录根分区 UUID，关机、建立快照并制作独立副本。原盘与副本 UUID 相同，避免同时接入。

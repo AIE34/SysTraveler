@@ -290,6 +290,16 @@ class TestCLIIntegration(unittest.TestCase):
     def tearDown(self):
         i18n.set_mode("zh")
 
+    def test_local_vector_label_follows_request_even_with_same_model_name(self):
+        for backend in ("bm25+shared", "bm25-fallback"):
+            for option, expected, other in (("--local", "Loopback", "Online"), ("--online", "Online", "Loopback")):
+                with (mock.patch.object(sys, "argv", ["syst", "--lang", "ascii", "search", option, "BCD"]),
+                      mock.patch("retrieval.search", return_value=dict(backend=backend, options=[])),
+                      mock.patch.object(sys, "stdout", new_callable=io.StringIO) as buf):
+                    cli.main()
+                    self.assertIn(expected, buf.getvalue())
+                    self.assertNotIn(other, buf.getvalue())
+
     def test_search_wraps_at_38_columns(self):
         import unicodedata
 

@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.8.64"
+VERSION = "3.8.65"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -461,14 +461,14 @@ def show_hints(option, display=field):
         display(label, text)
 
 
-def show_options(result, brief=False, *, hints=False, display=field):
+def show_options(result, brief=False, *, hints=False, display=field, local=False):
     """展示检索得到的故障候选及检索后端降级提示。"""
     if result.get("library_error"):
         display("个人卡片", "读取失败，当前仅显示内置卡")
     if result.get("backend") == "bm25-fallback":
-        display("检索", "在线向量不可用，已使用本地全文检索")
+        display("检索", "本机向量不可用，已使用本地全文检索" if local else "在线向量不可用，已使用本地全文检索")
     elif result.get("backend", "").startswith("bm25+"):
-        display("检索", "在线向量 + 本地全文")
+        display("检索", "本机向量 + 本地全文" if local else "在线向量 + 本地全文")
     for i, option in enumerate(result.get("options", [])[:2 if brief else 5], 1):
         display(f"候选 {i}", i18n.format_ai_output(option["title"]) + i18n.sep()
                 + i18n.tr("置信度") + " " + i18n.tr(option["confidence"]))
@@ -1382,7 +1382,7 @@ def search_page(argv):
             print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         display = search_heading("故障知识库 · " + result["backend"])
-        show_options(result, hints=True, display=display)
+        show_options(result, hints=True, display=display, local=args.local)
         if not result["options"]:
             if display is field:
                 print("  " + i18n.tr("未找到相关案例"))

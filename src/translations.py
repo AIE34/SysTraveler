@@ -331,6 +331,8 @@ EXACT = {
     "本轮未能生成汇总": "Summary unavailable in this run",
     "读取失败，当前仅显示内置卡": "Failed to load local cards; showing built-in only",
     "在线向量不可用，已使用本地全文检索": "Online vectors unavailable; using local BM25",
+    "本机向量 + 本地全文": "Loopback embeddings + local BM25",
+    "本机向量不可用，已使用本地全文检索": "Loopback embeddings unavailable. Using local BM25.",
     "在线向量 + 本地全文": "Online vectors + local BM25",
     "暂无匹配证据": "No matching evidence",
     "检索不可用，已保留原始诊断": "Retrieval unavailable; raw diagnosis kept",

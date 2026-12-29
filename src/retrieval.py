@@ -100,15 +100,15 @@ def search(query, online=False, evidence=None, **context):
             continue
         matches = [r for r in (evidence or []) if set(card.signals).intersection(r["codes"])]
         # 同一探针的多行只计一次。历史日志和模拟启动不能证明原机当前状态。
-        current = {r["source"] for r in matches if r["scope"] not in ("history", "simulation")}
+        current = [r for r in matches if r["scope"] not in ("history", "simulation")]
+        multiple = len({r["source"] for r in current}) >= 2
+        risk = any(r["status"] == "risk" for r in current)
         grade = "待核实"
         if current:
-            grade = "中" if len(current) >= 2 or any(
-                r["status"] == "risk" and r["scope"] not in ("history", "simulation") for r in matches) else "低"
-        if len(current) >= 2 and any(r["status"] == "risk" and r["source"] in current for r in matches):
-            grade = "高"
+            grade = "高" if multiple and risk else "中" if multiple or risk else "低"
         if (card.key.startswith("user.") or card.key in ("disk.absent", "disk.changed", "disk.quota", "memory.limit")
-                or card.key in ("disk.inode", "disk.space") and card.signals[0] not in present):
+                or card.key in ("disk.inode", "disk.space") and not any(
+                    card.signals[0] in r["codes"] for r in current)):
             grade = "待核实"
         score = lexical[i]/high if vec is None else .45*lexical[i]/high + .55*vec
         options.append(dict(id=card.key, source="local" if card.key in data else reference(card.key), auto=bool(card.signals), title=card.title, symptoms=card.symptoms,

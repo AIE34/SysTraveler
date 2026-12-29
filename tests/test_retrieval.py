@@ -65,6 +65,28 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(options["disk.space"]["confidence"], "待核实")
         self.assertEqual(len(options["disk.inode"]["refs"]), 2)
 
+    @patch("library.changes", return_value={})
+    def test_noncurrent_risk_cannot_borrow_a_current_source(self, _changes):
+        rows = [dict(source="probe", scope="offline", codes=["io_error"], ref="a", status="clue"),
+                dict(source="skill", scope="offline", codes=["io_error"], ref="b", status="clue")]
+        for scope in ("history", "simulation", "offline"):
+            with self.subTest(scope=scope):
+                extra = dict(rows[0], scope=scope, ref="c", status="risk")
+                found = search("I/O", evidence=rows + [extra], mode="offline", system="debian")
+                option = next(x for x in found["options"] if x["id"] == "disk.io")
+                self.assertEqual(option["confidence"], "高" if scope == "offline" else "中")
+                self.assertEqual(option["refs"], ["a", "b", "c"])
+
+    @patch("library.changes", return_value={})
+    def test_historical_metric_cannot_confirm_generic_current_space_error(self, _changes):
+        for metric in ("inode", "space"):
+            rows = [dict(source="probe", scope="offline", codes=["full"], ref="a", status="risk"),
+                    dict(source="log", scope="history", codes=[metric], ref="b", status="risk")]
+            found = search("ENOSPC", evidence=rows, mode="offline", system="debian")
+            option = next(x for x in found["options"] if x["id"] == "disk." + metric)
+            self.assertTrue(option["current"])
+            self.assertEqual(option["confidence"], "待核实")
+
     def test_history_cannot_displace_current_candidates(self):
         r = new_report("offline", "/dev/demo", "Linux")
         apply_skills("UUID=absent /boot ext4 defaults", [dict(path="demo", uuid="x")], r)

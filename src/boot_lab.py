@@ -21,6 +21,9 @@ def sha(data):
 def _bcd_layout(data):
     """仅在通过基块检查的限长副本中沿 HBIN 与 cell 边界前进，不跟随记录指针。"""
     root, total = struct.unpack_from("<II", data, 36)
+    # 演练会复制整个参考文件，不能把声明数据区之外的内容一起当作已核对数据。
+    if len(data) != 4096 + total:
+        return False
     offset = 0
     found = False
     while offset < total:

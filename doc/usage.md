@@ -591,7 +591,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 
 | 模式 | 异常副本 | 独立参考副本 |
 | --- | --- | --- |
-| bcd | `broken/BCD` 为空，或有 REGF 标识且截断、头部校验不符 | `reference/BCD` 通过基块、HBIN 范围和单元边界检查，根偏移须落在已分配且有根标志的 NK 单元起点，名称长度非零且在单元内，未压缩名称长度须为偶数，单文件最多 4 MiB |
+| bcd | `broken/BCD` 为空，或有 REGF 标识且截断、头部校验不符 | `reference/BCD` 长度恰为基块加声明的数据区长度，通过基块、HBIN 范围和单元边界检查，根偏移须落在已分配且有根标志的 NK 单元起点，名称长度非零且在单元内，未压缩名称长度须为偶数，单文件最多 4 MiB |
 | macos-version | `broken/SystemVersion.plist` 为空 | `reference/SystemVersion.plist` 能提取版本声明，最多 4095 字节 |
 
 从已验证的同一目标备份记录中取得参考文件的 SHA-256，替换示例占位符。临时计算陌生文件的摘要无法证明其来源。确认原始采集、备份和卷归属后运行预览。

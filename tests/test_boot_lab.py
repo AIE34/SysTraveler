@@ -35,6 +35,17 @@ class BootLabTests(unittest.TestCase):
             struct.pack_into("<i", data, start + 120, 4096 - 120)
         return bytes(data)
 
+    def test_reference_rejects_bytes_outside_declared_bins_even_with_matching_digest(self):
+        for tail in (b"X", bytes(4096), self.hive(bins=8192)[8192:]):
+            data = self.bcd + tail
+            with self.subTest(length=len(tail)):
+                self.samples("bcd", b"regf", data)
+                self.assertEqual(lab.state("bcd", data), "unexpected_layout")
+                with self.assertRaisesRegex(ValueError, "参考样本"):
+                    lab.rehearse(self.root, "bcd", lab.sha(data))
+                self.assertEqual(self.reference.read_bytes(), data)
+                self.assertEqual(self.source.read_bytes(), b"regf")
+
     def test_reference_requires_complete_bins_and_allocated_root_cell(self):
         valid = self.hive(root=4128, bins=8192)
         self.assertEqual(lab.state("bcd", valid), "consistent_header")

@@ -611,7 +611,6 @@ class CopyEfiRollback(unittest.TestCase):
         self.rows = [self.root, self.efi]
         self.config.write_bytes(self.bad)
         self.enterContext(patch("sys.stdout", new_callable=io.StringIO))
-        self.enterContext(patch("repair.os.geteuid", return_value=0))
         self.enterContext(patch("repair.os.umask"))
         self.enterContext(patch("repair.case_path", return_value=self.case))
         self.enterContext(patch("repair.locked_case", return_value=nullcontext()))
@@ -623,7 +622,11 @@ class CopyEfiRollback(unittest.TestCase):
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("禁止外部进程")))
 
     def cli(self, *args, answer="demo"):
-        with patch("builtins.input", return_value=answer):
+        # Only the CLI privilege gate is simulated. Audit files belong to the test user.
+        from itertools import chain, repeat
+        users = chain([0], repeat(self.case.stat().st_uid))
+        with (patch("builtins.input", return_value=answer),
+              patch("repair.os.geteuid", side_effect=users)):
             return repair.main(["--case", "demo", *args])
 
     def apply(self):

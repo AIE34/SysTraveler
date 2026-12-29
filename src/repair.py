@@ -465,9 +465,38 @@ def read_config(disk, root):
         return config(path).read_bytes()
 
 
+def _case_append(path):
+    """案例已在私有目录中。拒绝链接、特殊文件及校验后被替换的锁或审计文件。"""
+    def check(info):
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or (hasattr(os, "geteuid") and (info.st_uid != os.geteuid() or info.st_mode & 0o022))):
+            raise ValueError("案例记录权限或类型异常")
+
+    flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        original = path.lstat()
+    except FileNotFoundError:
+        original = None
+        flags |= os.O_CREAT | os.O_EXCL
+    else:
+        check(original)
+    fd = os.open(path, flags, 0o600)
+    try:
+        actual = os.fstat(fd)
+        check(actual)
+        if ((original is not None and not os.path.samestat(original, actual))
+                or not os.path.samestat(path.lstat(), actual)):
+            raise ValueError("案例记录已变化")
+        stream = os.fdopen(fd, "a", encoding="utf-8")
+    except BaseException:
+        os.close(fd)
+        raise
+    return stream
+
+
 def audit(directory, action, before, after, **details):
     """记录前后摘要和操作结果，报告生成失败时仍保留审计日志。"""
-    with (directory / "audit.jsonl").open("a") as out:
+    with _case_append(directory / "audit.jsonl") as out:
         print(json.dumps(dict(time=time.time(), action=action, user=os.getenv("SUDO_UID", "0"),
                               before=digest(before), after=digest(after), **details)), file=out)
         out.flush()
@@ -1006,7 +1035,7 @@ def locked_case(directory):
     """非阻塞地独占副本，并在私有挂载命名空间内操作，避免传播挂载变更。"""
     import fcntl
     import ctypes
-    with (directory / ".case.lock").open("a") as stream:
+    with _case_append(directory / ".case.lock") as stream:
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:

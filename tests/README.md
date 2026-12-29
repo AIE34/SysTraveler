@@ -369,3 +369,7 @@ v3.8.40 的 CI #113 在 Windows 重复项测试中先报文件变化。改为句
 ### v3.8.43 启动证据核对
 
 `test_boot_evidence.py` 用分段串口输入验证 repair.boot 与 UEFI 分类器。核对独立登录提示及 `findmnt -rn -M /boot -o TARGET,UUID,FSTYPE` 的完整三列，EFI 目标另查 /boot/efi。拒绝命令回显、截断或冲突的挂载记录、错误类型、伪登录行与内核崩溃。模拟监视器不能代替系统登录实测。
+
+## v3.8.45 案例文件保护
+
+`python3 -B -m unittest discover -s tests -p test_case_records.py` 在独立临时目录复核审计追加、替换文件和不安全的锁文件。POSIX 另测硬链接、软链接、FIFO 和可被组写入的文件。Linux 的锁测试在进入挂载命名空间前中止。

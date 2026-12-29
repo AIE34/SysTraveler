@@ -115,6 +115,7 @@ def config(path):
 def boot(disk, expected, quiet=False):
     """通过临时写层启动副本。仅同时看到登录提示和预期启动分区的挂载证据才判定通过。"""
     from simulation import layer, machine, accelerator, Monitor
+    from uefi_lab import classify_boot_log
     with disk.open("rb") as stream, layer(disk.stat().st_size) as overlay, \
             machine(stream.fileno(), overlay, accelerator(), False) as proc:
         monitor = Monitor(proc)
@@ -123,14 +124,15 @@ def boot(disk, expected, quiet=False):
             data = monitor.query("ringbuf-read", device="boot", size=65536, format="base64")
             log = (log + base64.b64decode(data))[-262144:]
             clean = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", log)
-            if b"emergency mode" in clean or b"Dependency failed for /boot" in clean:
+            evidence = classify_boot_log(clean, expected_boot_uuid=expected)
+            if evidence.emergency_seen:
                 if quiet:
                     return False
                 print("启动失败", [line[:170] for line in clean.splitlines()
                                 if any(s in line for s in (b"/boot", b"emergency mode",
                                                           b"Timed out", b"FAILED", b"by-uuid"))][-10:])
                 return False
-            if expected and b" login:" in clean and f"/boot {expected} ext4".encode() in clean:
+            if evidence.passed:
                 if not quiet:
                     print("已验证串口登录提示及实际挂载 /boot", expected, "ext4")
                 return True

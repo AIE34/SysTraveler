@@ -449,44 +449,19 @@ def _strip_ansi(raw):
 
 
 def _match_mount_line(text, mount_point, expected_uuid, expected_fs):
-    """核对串口日志中是否存在指定挂载点、文件系统与精确 UUID 的实际挂载证据。
-
-    严格排除 /etc/fstab 配置回显、blkid 文本、注释行、失败行与子串 UUID 碰撞。
-    """
+    """只认可 findmnt -rn -M ... -o TARGET,UUID,FSTYPE 的完整三列输出。"""
     if not expected_uuid:
         return False
-    mp = rf"(?<![/\w.-]){re.escape(mount_point)}(?![/\w.-])"
-    uid = rf"(?<![A-Za-z0-9-]){re.escape(expected_uuid)}(?![A-Za-z0-9-])"
-    fs = rf"\b{re.escape(expected_fs)}\b"
-    negative = (
-        "failed", "fail", "error", "dependency failed", "cannot", "can't",
-        "not found", "timed out", "timeout", "unable", "refused", "denied",
-        "skipped", "unmount", "umount", "not mounted", "could not",
-        "fstab", "blkid",
-    )
-    # 仅认可两类真实挂载输出：
-    # 1) 结构化 findmnt/挂载探针行：<mount_point> <uuid> <fs> ...
-    # 2) systemd 挂载完成行：[OK] Mounted ... <mount_point> ... <uuid>
-    patterns = (
-        rf"^\s*{mp}\s+{uid}\s+{fs}(?:\s|$)",
-        rf"^\s*(?:\[\s*OK\s*\]\s*)?(?:systemd\[\d+\]:\s*)?Mounted\s+.*{mp}.*{uid}",
-    )
+    found = False
     for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        fields = line.split()
+        if len(fields) != 3 or fields[0] != mount_point:
             continue
-        # 直接排除 fstab 配置行（UUID=... / PARTUUID=... / LABEL=... 开头）
-        if re.match(r"^(?:UUID|PARTUUID|LABEL)=", stripped, re.I):
-            continue
-        # 排除 shell 命令回显（cat/echo/grep）
-        if re.match(r"^(?:cat|echo|grep|sed|awk)\b", stripped, re.I):
-            continue
-        low = stripped.lower()
-        if any(marker in low for marker in negative):
-            continue
-        if any(re.search(pat, stripped, re.I) for pat in patterns):
-            return True
-    return False
+        # 不能把过期的正确记录与另一次不同的挂载拼成一次成功。
+        if fields[1].lower() != expected_uuid.lower() or fields[2] != expected_fs:
+            return False
+        found = True
+    return found
 
 
 def classify_boot_log(raw_log, *, process_started=True, expected_esp_uuid=None,
@@ -514,14 +489,10 @@ def classify_boot_log(raw_log, *, process_started=True, expected_esp_uuid=None,
     )
     emergency_seen = any(m in low_text for m in emergency_markers)
     kernel_seen = "Linux version " in text or "systemd[1]" in text
-    login_seen = False
-    for line in text.splitlines():
-        if re.search(r"(?:^|\s)login:\s*$", line):
-            low_line = line.lower()
-            if any(bad in low_line for bad in ("failed", "failure", "incorrect", "invalid", "denied", "error")):
-                continue
-            login_seen = True
-            break
+    # getty 的独立提示行，拒绝 echo、日志说明和失败信息中的 login: 片段。
+    login_seen = any(re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}[ \t]+)?login:", line.strip())
+                     and not line.strip().lower().startswith(("failed ", "error ", "echo ", "invalid ", "last ", "incorrect ", "denied "))
+                     for line in text.splitlines())
     esp_mounted = _match_mount_line(text, "/boot/efi", expected_esp_uuid, "vfat")
     boot_mounted = _match_mount_line(text, "/boot", expected_boot_uuid, "ext4")
     details = []

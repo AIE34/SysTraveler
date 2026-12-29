@@ -51,6 +51,9 @@ def conditions(raw):
 
 def linux_states(report):
     """只投影离线目录的状态和矩阵 ID。报告内的路径仅用于一致性核对。"""
+    from boot_health import SCHEMA_VERSION as boot_schema, pairing_status
+    from platform_matrix import SCHEMA_VERSION as platform_schema
+
     try:
         target = report["discovery"]["target"]
         scope = report["evidence_separation"]
@@ -65,7 +68,11 @@ def linux_states(report):
                 or scope["mixed"] is not False or scope["target_scope"] != "offline_target"
                 or not isinstance(path, str) or not path or path != scope["target_source"]
                 or path == scope["rescue_source"] or normalize_distro_id(target["os"]) != distro
-                or boot["auto_execute"] is not False
+                or report["executed_host_commands"] is not False
+                or platform["schema"] != platform_schema or boot["schema"] != boot_schema
+                or boot["executed_host_commands"] is not False or boot["auto_execute"] is not False
+                or boot["status"] != boot["pairing"]["status"]
+                or boot["status"] != pairing_status(boot["pairing"], boot["gaps"])
                 or any(part["source"] != path or part["evidence_scope"] != "offline_target"
                        or part["distro_id"] != distro or part["executed_target_programs"] is not False
                        for part in (platform, boot))):

@@ -539,6 +539,19 @@ def _armbian_files(accessor):
     return files
 
 
+def pairing_status(pairing, gaps):
+    """目录诊断和个人规则按相同优先级核对配对明细。"""
+    risks = ("missing_initramfs", "empty_media", "missing_grub_targets", "root_mismatches", "missing_modules")
+    fields = (*risks, "paired_kernels", "orphan_initramfs")
+    if not isinstance(gaps, list) or any(not isinstance(pairing[key], list) for key in fields):
+        raise ValueError("启动配对明细不完整")
+    if any(pairing[key] for key in risks):
+        return "risk"
+    if gaps or not pairing["paired_kernels"]:
+        return "unknown"
+    return "clue" if pairing["orphan_initramfs"] else "clear"
+
+
 def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_info=None):
     """对离线根目录样本执行跨发行版 GRUB + initramfs + 内核版本配对只读诊断。"""
     distro_id = normalize_distro_id(os_info)
@@ -784,24 +797,14 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         "missing_modules": missing_modules,
     }
 
-    has_risk = bool(
-        missing_initramfs
-        or empty_media
-        or missing_grub_targets
-        or pairing["root_mismatches"]
-        or missing_modules
-    )
-    if has_risk:
-        status = "risk"
+    status = pairing_status(pairing, gaps)
+    if status == "risk":
         summary = "发现内核/initramfs/GRUB 配对风险：" + "；".join(findings[:2])
-    elif gaps:
-        status = "unknown"
+    elif status == "unknown":
         summary = "证据不足，无法确认引导配对健康：" + "；".join(gaps[:2])
-    elif orphan_initramfs:
-        status = "clue"
+    elif status == "clue":
         summary = f"发现 {len(orphan_initramfs)} 个孤立 initramfs 镜像，已配对内核 {len(paired_kernels)} 个"
     else:
-        status = "clear"
         summary = (
             f"静态核对通过：{len(paired_kernels)} 对内核与 initramfs 匹配"
             + (f"，GRUB 引用 {len(parsed['entries'])} 条" if parsed["entries"] else "")

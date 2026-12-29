@@ -162,6 +162,8 @@ class CheckCLI(unittest.TestCase):
         self.assertNotIn("private-target", json.dumps(result))
         for section, field, value in (
             ("platform", "evidence_scope", "rescue_host"), ("boot_health", "distro_id", "ubuntu"),
+            ("boot_health", "status", "clear"), ("boot_health", "executed_host_commands", True),
+            ("boot_health", "schema", "unknown"), ("platform", "schema", "unknown"),
             ("boot_health", "source", "/different"), ("boot_health", "auto_execute", True),
             ("evidence_separation", "mixed", True), ("discovery", "target", None),
             ("platform", "components", []), ("platform", "executed_target_programs", True),
@@ -170,8 +172,20 @@ class CheckCLI(unittest.TestCase):
             changed[section] = {**report[section], field: value}
             with self.assertRaises(ValueError):
                 observations(json.dumps(changed).encode(), "linux")
-        self.report.write_text(json.dumps(dict(report, authorized=True)))
+        boot = report["boot_health"]
+        for status, detail in (("clear", {}), ("unknown", {"missing_modules": ["6.1"]}),
+                              ("unknown", {"empty_media": {}})):
+            pairing = dict(boot["pairing"], status=status, **detail)
+            changed = dict(report, boot_health=dict(boot, status=status, pairing=pairing))
+            self.report.write_text(json.dumps(changed))
+            self.cli(*self.args, ok=False)
+        empty = dict(boot["pairing"], status="clear", paired_kernels=[])
+        changed = dict(report, boot_health=dict(boot, status="clear", gaps=[], pairing=empty))
+        self.report.write_text(json.dumps(changed))
         self.cli(*self.args, ok=False)
+        for field in ("authorized", "executed_host_commands"):
+            self.report.write_text(json.dumps({**report, field: True}))
+            self.cli(*self.args, ok=False)
 
     def test_register_validates_whole_batch_and_displays_conditions(self):
         native = dict(id="user.native", file="other.py", purpose="check", permission="read", enabled=False)

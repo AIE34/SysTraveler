@@ -282,7 +282,7 @@ node local_router.mjs qwen.gguf
 
 可移动介质的零字节标准引导文件在 `removable_checks` 中标为 `empty`，保留路径，`machine` 为空。缺失或不可访问的文件不会被推断为空。非空标准文件按 [UEFI 2.10 §3.5.1.1](https://uefi.org/sites/default/files/resources/UEFI_Spec_2_10_Aug29.pdf#page=170) 核对。可同时放置 x86、x64、IA64、ARM、AArch64、RISC-V 和 LoongArch 文件。查看 `removable_checks` 中的 `status`，`match` 表示机器码符合文件名，`mismatch` 表示已识别的机器码不符，`unconfirmed` 表示头部无法识别。请先核对介质来源，勿直接重命名。
 
-`--architecture` 在 Windows 只核对内核、加载器、微软 EFI 启动管理器和可移动介质标准启动文件的 [PE/COFF Machine 字段](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)。不读取 BCD 或注册表内容。相同 EFI 分区可能有多个架构的启动文件，需结合原机固件与启动路径核对，不能按救援机的 CPU 推断。
+`--architecture` 在 Windows 只核对内核、加载器、微软 EFI 启动管理器和可移动介质标准启动文件的 [PE/COFF Machine 字段](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)。同时核对 PE32 或 PE32+ 位宽、可选头长度、数据目录数量及节表是否落在文件范围内。不解析节正文，不读取 BCD 或注册表内容。相同 EFI 分区可能有多个架构的启动文件，需结合原机固件与启动路径核对，不能按救援机的 CPU 推断。
 
 macOS 只查看内核、内核集合与 launchd 的 [Mach-O 头](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)或[通用二进制切片表](https://github.com/apple-oss-distributions/cctools/blob/main/include/mach-o/fat.h)。例如 `aarch64+x86_64` 表示文件声明包含两类架构，不能据此确定原机型号。单架构头核对加载命令数量、总长度和文件边界。通用文件最多核对 32 个切片的范围、对齐、CPU 与子类型组合和保留字段，不读取切片正文。
 

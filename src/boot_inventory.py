@@ -47,14 +47,29 @@ PE_MACHINES.update({0x01C4: "arm", 0xA641: "arm64ec", 0xA64E: "arm64x"})
 REMOVABLE = {key.lower(): (f"EFI/BOOT/{key}.EFI",) for key in EFI_IMAGES}
 
 
-def _pe_machine(data):
-    """只取文件头的 COFF Machine 字段，不验证映像完整性或签名。"""
+def _pe_machine(data, size=None):
+    """核对机器码与 PE 头部范围，不验证映像完整性或签名。"""
     if not data or len(data) < 64 or data[:2] != b"MZ":
         return None
     offset = int.from_bytes(data[60:64], "little")
     if offset < 64 or offset + 24 > len(data) or data[offset:offset + 4] != b"PE\0\0":
         return None
-    return int.from_bytes(data[offset + 4:offset + 6], "little")
+    machine, sections = struct.unpack_from("<HH", data, offset + 4)
+    optional, = struct.unpack_from("<H", data, offset + 20)
+    start = offset + 24
+    # 只读取已有前缀。节表可以延伸到前缀之外，但必须在文件内。
+    file_size = len(data) if size is None else size
+    if not sections or start + optional + sections * 40 > file_size:
+        return None
+    narrow = machine in (0x014C, 0x01C2, 0x01C4, 0x5032, 0x6232)
+    fixed, expected = (96, 0x10B) if narrow else (112, 0x20B)
+    if optional < fixed or start + fixed > len(data):
+        return None
+    magic, = struct.unpack_from("<H", data, start)
+    directories, = struct.unpack_from("<I", data, start + fixed - 4)
+    if magic != expected or directories * 8 > optional - fixed:
+        return None
+    return machine
 
 
 def pe_architecture(data):
@@ -188,7 +203,7 @@ def inspect_files(root, spec, *, ignore_case=False, architectures=None, checks=N
                     checks.append(dict(path=path, expected=arch, expected_machine=expected,
                                        machine=None, status="empty"))
                 elif value and path.lower().endswith((".exe", ".efi")):
-                    machine = _pe_machine(access["read_prefix"](path))
+                    machine = _pe_machine(access["read_prefix"](path), value)
                     architectures[path] = PE_MACHINES.get(machine, "unconfirmed")
                     if checks is not None:
                         expected, arch = EFI_IMAGES[key.upper()]

@@ -37,11 +37,15 @@ class BootInventory(unittest.TestCase):
 
     @staticmethod
     def pe(machine):
-        data = bytearray(200)
+        data = bytearray(512)
         data[:2] = b"MZ"
         data[60:64] = (128).to_bytes(4, "little")
         data[128:132] = bytes([80, 69, 0, 0])
-        data[132:134] = machine.to_bytes(2, "little")
+        struct.pack_into("<HH", data, 132, machine, 1)
+        narrow = machine in (0x014C, 0x01C2, 0x01C4, 0x5032, 0x6232)
+        struct.pack_into("<H", data, 148, 224 if narrow else 240)
+        struct.pack_into("<H", data, 152, 0x10B if narrow else 0x20B)
+        struct.pack_into("<I", data, 152 + (92 if narrow else 108), 16)
         return bytes(data)
 
     def test_brief_prioritizes_warnings_without_claiming_bootability(self):
@@ -106,6 +110,19 @@ class BootInventory(unittest.TestCase):
         for malformed in (None, b"MZ", data[:134], data[2:], self.pe(0xffff),
                           data[:60] + bytes([255] * 4) + data[64:], data[:128] + bytes(32)):
             self.assertEqual(boot.pe_architecture(malformed), "unconfirmed")
+
+    def test_pe_optional_header_and_section_bounds(self):
+        for code, wrong in ((0x014C, 0x20B), (0xAA64, 0x10B)):
+            for offset, value in ((134, 0), (134, 300), (148, 0), (148, 50),
+                                  (152, wrong), (244 if code == 0x014C else 260, 17)):
+                data = bytearray(self.pe(code))
+                struct.pack_into("<H", data, offset, value)
+                self.assertEqual(boot.pe_architecture(data), "unconfirmed")
+        data = self.pe(0xAA64)
+        self.assertEqual(boot.pe_architecture(data[:431]), "unconfirmed")
+        self.assertEqual(boot.pe_architecture(data[:432]), "aarch64")
+        self.assertEqual(boot._pe_machine(data[:264], 432), 0xAA64)
+        self.assertIsNone(boot._pe_machine(data[:263], 432))
 
     def test_uefi_removable_architectures_are_checked_independently(self):
         for stem, code in (("BOOTARM", 0x01C2), ("BOOTRISCV64", 0x5064),

@@ -17,12 +17,12 @@ class CycleEvidence(unittest.TestCase):
         self.root = Path(work.name)
         self.evidence()
 
-    def evidence(self, efi=False):
+    def evidence(self, efi=False, *, custom=None):
         root = self.root
         (root / "bootroot/etc").mkdir(parents=True, exist_ok=True)
         bad = "C707-7421" if efi else "33333333-3333-4333-8333-333333333333"
         mount = "/boot/efi vfat" if efi else "/boot ext4"
-        raw = f"UUID={bad} {mount} ro 0 2\n".encode()
+        raw = custom or f"UUID={bad} {mount} ro 0 2\n".encode()
         fixed = raw.replace(b"7421", b"7420") if efi else raw.replace(b"3", b"2")
         for name in ("bootroot/etc/fstab", "restored.fstab", "original.bak"):
             (root / name).write_bytes(raw)
@@ -38,10 +38,32 @@ class CycleEvidence(unittest.TestCase):
             elif stage == "fixed":
                 body = "SYST-TARGET-INIT\nSYST-TARGET-MOUNTED"
             else:
-                body = f"SYST-TARGET-INIT\nmount: can't find UUID={bad}.\nSYST-TARGET-FAILED"
+                body = f"SYST-TARGET-INIT\nmount: {mount.split()[0]}: can't find UUID={bad}.\nSYST-TARGET-FAILED"
             if efi:
                 body = body.replace("SYST-TARGET-INIT", "SYST-TARGET-INIT\nSYST-UEFI")
             (root / (stage + ".log")).write_text(f"SYST-INIT\n{body}\nreboot: Power down\n")
+
+    def test_consistent_audit_cannot_validate_a_wrong_fstab_target(self):
+        row = b"UUID=C707-7421 /boot/efi vfat ro 0 2\n"
+        for wrong in (b"#" + row, row.replace(b"/boot/efi", b"/data"),
+                      row.replace(b"vfat", b"ext4"), row + b"LABEL=other /boot/efi vfat ro 0 2\n"):
+            self.evidence(efi=True, custom=wrong)
+            with self.assertRaisesRegex(ValueError, "unexpected fstab diff"):
+                check(self.root, "efi")
+
+    def test_failure_must_identify_the_expected_mount_and_only_on_failure(self):
+        self.evidence(efi=True)
+        error = b"mount: /boot/efi: can't find UUID=C707-7421."
+        for stage in ("baseline", "restored", "fixed"):
+            path = self.root / (stage + ".log")
+            raw = path.read_bytes()
+            if stage == "fixed":
+                path.write_bytes(error + b"\n" + raw)
+            else:
+                path.write_bytes(raw.replace(error, error.replace(b"/boot/efi", b"/data")))
+            with self.assertRaisesRegex(ValueError, "inconsistent missing UUID"):
+                check(self.root, "efi")
+            path.write_bytes(raw)
 
     def test_cycle(self):
         check(self.root)

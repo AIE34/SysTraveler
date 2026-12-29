@@ -122,3 +122,7 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-efi /path/to/arm64
 目标从 96 MiB EFI 分区的 BOOTAA64.EFI、内核和实验 initramfs 启动。除 amd64 盘内引导的验证条件外，逐次检查五个客机的 aarch64 标记，修复后须有 ttyAMA0 横幅。只覆盖 QEMU virt，不代表原板固件或原生硬件。
 
 2026-12-30 实测通过。AAVMF 从 BOOTAA64.EFI 加载 GRUB，进入 Debian 13，内核为 6.12.122+deb13-arm64。初始与恢复后均等待 C707-7421 超时并出现 boot-efi.mount 依赖失败。修复后看到 `/boot/efi C707-7420 vfat` 和 ttyAMA0 登录提示，未登录。两次预览保持副本摘要不变，备份与回滚后的 fstab 和原件一致，EFI 分区两次逐字节比较通过。打包版离线探针在初始及回滚日志识别 boot_dependency，查卡首项均为 boot.mount，修复后未报信号。
+
+## v3.8.68 复核挂载证据
+
+2026-12-30，v3.8.67 在 x86_64 最小 EFI 客机用 6.12.122 内核复测通过。重建环境后，v3.8.68 用 QEMU 10.0.13 和 6.12.117+deb13-amd64 内核重新运行 `efi` 模式。两次预览不改盘，确认修复后成功挂载，回滚后再次报告 `mount: /boot/efi: can't find UUID=C707-7421.`。EFI 分区逐字节一致。原始、备份及回滚 fstab 的 SHA-256 均为 `968fba5c8ae5f3ba39686cf90c43113b6e0df658a6f0dd6a5193cd35cc8766c5`。只验证最小客机，未复用上轮日志。

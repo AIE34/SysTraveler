@@ -67,6 +67,13 @@ def request(batch, host, timeout):
         check_model = bool(cfg.get("local_embed_model")) if local_http else not cfg["url"]
         if check_model and data.get("model", cfg["model"]) != cfg["model"]:
             raise ValueError("model mismatch")
+        if local_http and not check_model:
+            # 本次检索独占 local_cfg。仅用服务声明区分缓存，不回显或转发该值。
+            declared = data.get("model")
+            if "model" in data and (not isinstance(declared, str) or not declared.strip() or len(declared) > 256):
+                raise ValueError("invalid default model")
+            if cfg.setdefault("_response_model", declared) != declared:
+                raise ValueError("model mismatch")
         rows = data["data"]
         if not isinstance(rows, list) or len(rows) != len(batch) or any(
             not isinstance(row, dict) or type(row.get("index")) is not int for row in rows
@@ -146,6 +153,11 @@ def index(texts, host):
         root = None
     # 旧本机缓存可能来自名称不一致的响应，明确指定模型后不再复用。
     schema = "local-model-v2" if host.startswith("http://") and profile().get("local_embed_model") else "card-v1"
+    if host.startswith("http://") and not profile().get("local_embed_model"):
+        declared = profile().get("_response_model")
+        if not declared:
+            root = None
+        schema = ["local-default-v1", declared]
     namespace = json.dumps([host, profile()["model"], os.getenv("SYST_VECTOR_REVISION", "1"), profile()["dim"], schema])
     folder = root / hashlib.sha256(namespace.encode()).hexdigest() if root else None
     paths = {t: folder / hashlib.sha256(t.encode()).hexdigest() if folder else None for t in texts}

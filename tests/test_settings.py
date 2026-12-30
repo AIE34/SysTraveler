@@ -169,6 +169,32 @@ class SettingsTests(unittest.TestCase):
             response.read.side_effect = [reply("default-model")]
             self.assertEqual(embedding.probe_local(dict(cfg, local_embed_model="")), [(1.0, 0.0)])
 
+    def test_default_model_pins_one_response_identity_per_search(self):
+        cfg = dict(self.cfg, local_embed_url="http://127.0.0.1:8081/v1/embeddings",
+                   local_embed_model="", local_embed_dim=2)
+
+        def reply(name, row=(1, 0)):
+            data = dict(data=[dict(index=0, embedding=row)])
+            if name is not None:
+                data["model"] = name
+            return json.dumps(data).encode()
+
+        with (patch("http.client.HTTPConnection") as factory,
+              patch("embedding.cache_root", return_value=self.path.parent / "cache")):
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            for pair in (("a", "b"), ("a", None), (None, "a"), ("", ""), (42, 42)):
+                response.read.side_effect = [reply(name) for name in pair]
+                with self.assertRaises(ValueError):
+                    embedding.similarity_local("query", ["doc"], cfg)
+            for name, vector, expected in (("a", (1, 0), 1.), ("b", (0, 1), 0.),
+                                           (None, (1, 0), 1.), (None, (0, 1), 0.)):
+                response.read.side_effect = [reply(name), reply(name, vector)]
+                self.assertEqual(embedding.similarity_local("query", ["doc"], cfg), [expected])
+            response.read.side_effect = [reply("a")]
+            self.assertEqual(embedding.similarity_local("query", ["doc"], cfg), [1.])
+            self.assertNotIn("_response_model", cfg)
+
     def test_local_loopback_embedding(self):
         local_cfg = dict(self.cfg, local_embed_url="http://127.0.0.1:8081/v1/embeddings",
                          local_embed_model="bge-m3", local_embed_dim=2, key="")

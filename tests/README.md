@@ -501,3 +501,5 @@ v3.8.76 `test_casebook.py` 核对带颜色、空行、显式架构和型号混�
 v3.8.77 `test_boot_inventory.py` 中 HostedBootFiles 只在 GitHub 托管的 Portable checks Windows 和 macOS 任务运行。核对日志 `Hosted boot-files OS header and damaged-copy check passed`，跳过不计入验证。Linux 本地仅用合成样本运行两个分支。
 
 v3.8.78 在 ARM64 客机执行三分区父挂载失败、打包版修复、启动、回滚和再次故障的五次启动。核对两份启动分区、配置备份、审计摘要和串口记录。对照三分区四组实验，验收器拒绝串口错误和缺失架构标记。离线探针仅在前后两次故障日志检出 boot_dependency。
+
+v3.8.79 托管任务须区分 `Hosted boot-lab memory rollback passed` 与 `Hosted boot-lab rejected BCD`。后者仅验证拒绝路径。Linux 上使用合成 REGF、追加尾部的反例和 plistlib 样本验证 CLI，托管检查单列。

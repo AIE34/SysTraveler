@@ -51,6 +51,56 @@ class HostedBootFiles(unittest.TestCase):
         self.assertIs(report["authorized"], False)
         return report
 
+    def test_hosted_memory_rollback(self):
+        import subprocess
+        if sys.platform == "win32":
+            # /createstore targets a new, empty standalone file. Never open the system BCD.
+            source = self.root / "standalone.bcd"
+            subprocess.run([r"C:\Windows\System32\bcdedit.exe", "/createstore", str(source)],
+                           check=True, timeout=30, stdout=subprocess.DEVNULL)
+            self.assertTrue(0 < source.stat().st_size <= 4 * 1024 * 1024)
+            reference = source.read_bytes()
+            self.assertEqual(reference[:4], b"regf")
+            self.exercise_rollback("bcd", "BCD", reference, reference[:512])
+        else:
+            source = self.sample(Path("/") / boot.MACOS["version_plist"][0], "version.plist")
+            self.assertLess(source.stat().st_size, 4096)
+            self.exercise_rollback("macos-version", "SystemVersion.plist", source.read_bytes(), b"")
+
+    def exercise_rollback(self, kind, filename, reference, damaged):
+        import hashlib
+        import subprocess
+        folder = self.root / "memory lab"
+        good = folder / "reference" / filename
+        bad = folder / "broken" / filename
+        good.parent.mkdir(parents=True)
+        bad.parent.mkdir()
+        good.write_bytes(reference)
+        bad.write_bytes(damaged)
+        args = [sys.executable, "-I", "-X", "utf8", str(self.cli), "boot-lab", kind, str(folder),
+                "--reference-sha256", hashlib.sha256(reference).hexdigest(), "--json"]
+        preview = subprocess.run(args, capture_output=True, timeout=30)
+        if kind == "bcd" and len(reference) > 4096 + int.from_bytes(reference[40:44], "little"):
+            # Some tools preallocate a tail outside the declared bins. Do not truncate it to pass.
+            self.assertEqual(preview.returncode, 1)
+            self.assertEqual(preview.stdout, b"")
+            print("Hosted boot-lab rejected BCD with bytes outside declared bins")
+        else:
+            preview.check_returncode()
+            plan = json.loads(preview.stdout)
+            self.assertFalse(plan["simulated"])
+            self.assertFalse(plan["authorized"])
+            confirmed = args + ["--confirm", plan["confirmation"]]
+            result = json.loads(subprocess.check_output(confirmed, timeout=30))
+            self.assertEqual(result["scope"], "memory")
+            self.assertTrue(result["read_only"] and result["simulated"] and result["rolled_back"])
+            self.assertFalse(result["authorized"])
+            self.assertEqual(result["restored_sha256"], hashlib.sha256(damaged).hexdigest())
+            self.assertEqual(result["after"], "consistent_header" if kind == "bcd" else "reported")
+            print("Hosted boot-lab memory rollback passed", kind)
+        self.assertEqual(bad.read_bytes(), damaged)
+        self.assertEqual(good.read_bytes(), reference)
+
     def test_hosted_headers_and_damaged_copy(self):
         if sys.platform == "win32":
             kernel = boot.WINDOWS["kernel"][0]

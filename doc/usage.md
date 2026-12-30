@@ -751,3 +751,7 @@ syst search --plan boot.mount --system debian
 ### 托管系统文件头检查
 
 Portable checks 在 GitHub 托管的 Windows 和 macOS 上使用临时目录，取固定系统文件的至多 4096 字节前缀并保留文件长度。打包版 `boot-files --architecture --macos-version --json` 只扫描临时样本。Windows 核对内核和 EFI 加载器，macOS 对照版本声明和 launchd。损坏副本须返回未确认。测试不上传系统文件，不涉及注册表、用户目录、挂载、写盘修复或启动验证。
+
+### 托管环境的内存演练
+
+仅在 GitHub 托管的 Portable checks 上，Windows 使用 `bcdedit /createstore` 在新建临时目录生成空存储，macOS 读取限长版本声明。演练输入为同一临时目录下的两份独立文件，BCD 故障样本仅保留 512 字节，版本故障样本为空。`syst boot-lab` 的替换和回滚限定在内存。若 BCD 有声明区域之外的预留字节，必须拒绝并记录，不裁剪参考文件。没有读取在用的 BCD，也没有修改启动项、验证系统启动或写回系统卷。

@@ -277,6 +277,26 @@ class BootHealthTests(unittest.TestCase):
         self.assertEqual(report["status"], "unknown", report["summary"])
         self.assertIn("仅发现救援内核", report["summary"])
 
+    def test_entry_does_not_pair_different_versions_just_because_both_exist(self):
+        sizes = {"boot/" + name: 40 for name in (
+            "vmlinuz-6.1", "vmlinuz-6.2", "initrd.img-6.1", "initrd.img-6.2", "intel-ucode.img")}
+        modules = {"usr/lib/modules/6.1", "usr/lib/modules/6.2"}
+        for bls in (False, True):
+            for version in ("6.1", "6.2"):
+                text = f"linux /boot/vmlinuz-6.1\ninitrd /intel-ucode.img /boot/initrd.img-{version}\n"
+                files = {"boot/grub/grub.cfg": "blscfg\n" if bls else text}
+                if bls:
+                    files["boot/loader/entries/linux.conf"] = text
+                acc = pm.make_memory_accessor(modules, files=files, sizes=sizes)
+                report = bh.diagnose_boot_health(acc, {"id": "debian"})
+                self.assertEqual(len(report["pairing"]["paired_kernels"]), 2)
+                self.assertEqual(report["status"], "clear" if version == "6.1" else "unknown")
+                self.assertFalse(report["auto_execute"])
+                if version == "6.2":
+                    self.assertIn("版本名不一致", report["summary"])
+                    self.assertIn("BLS" if bls else "GRUB L1", report["gaps"][0])
+                    self.assertFalse(report["pairing"]["missing_initramfs"])
+
     def test_unversioned_grub_image_does_not_prove_absence_or_a_match(self):
         def scan(text, size=30):
             acc = pm.make_memory_accessor({"usr/lib/modules/6.1"}, files={"boot/grub/grub.cfg": text},

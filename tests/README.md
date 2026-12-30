@@ -505,3 +505,7 @@ v3.8.78 在 ARM64 客机执行三分区父挂载失败、打包版修复、启�
 v3.8.79 托管任务须区分 `Hosted boot-lab memory rollback passed` 与 `Hosted boot-lab rejected BCD`。后者仅验证拒绝路径。Linux 上使用合成 REGF、追加尾部的反例和 plistlib 样本验证 CLI，托管检查单列。
 
 v3.8.80 `test_settings.py` 模拟模型切换、名称缺失及响应不一致。打包版使用回环合成服务切换默认模型再切回，核对文档请求次数和全文检索回退，不使用外部模型。
+
+v3.8.81 `test_boot_health.py` 和打包 CLI 使用并存的两套内核与 initrd，分别核对 GRUB 和 BLS 的匹配、跨版本、微码前置情况。旧包对四种输入均返回 clear，新包仅在引用匹配的两个对照中返回 clear。
+
+2026-12-30 [运行 165](https://github.com/AIE34/SysTraveler/actions/runs/52641692819) 的 windows-2022 作业记录了 win32 系统文件头及损坏副本检查通过，以及 bcd 内存回滚通过。参考文件为托管环境新建的空存储，未测试已安装系统的 BCD 或启动。

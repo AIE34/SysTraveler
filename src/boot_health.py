@@ -539,6 +539,33 @@ def _armbian_files(accessor):
     return files
 
 
+def _entry_version_gaps(refs, bls, kernels, images):
+    """仅比较相邻 GRUB 指令或同一 BLS 文件中的显式版本名，不推断镜像内容。"""
+    def versions(items):
+        return {row["name"]: row["key"] for row in items
+                if row["naming"] == "versioned" and row["bytes"]}
+
+    kernel_versions, image_versions = versions(kernels), versions(images)
+    gaps = []
+
+    def compare(source, kernel, name):
+        if kernel in kernel_versions and name in image_versions and kernel_versions[kernel] != image_versions[name]:
+            gaps.append(f"{source} 引用的 {kernel} 与 {name} 版本名不一致，请核对启动项")
+
+    previous = None
+    for ref in refs:
+        if ref["kind"] == "kernel":
+            previous = ref
+        elif previous and ref["line"] == previous["line"] + 1:
+            compare(f"GRUB L{previous['line']}", previous["name"], ref["name"])
+    for entry in bls["entries"]:
+        if entry["file"] in bls["unresolved"] or not entry["linux"]:
+            continue
+        for image in entry["initrd"]:
+            compare(f"BLS {entry['file']!r}", entry["linux"].rsplit("/", 1)[-1], image.rsplit("/", 1)[-1])
+    return gaps
+
+
 def pairing_status(pairing, gaps):
     """目录诊断和个人规则按相同优先级核对配对明细。"""
     risks = ("missing_initramfs", "empty_media", "missing_grub_targets", "root_mismatches", "missing_modules")
@@ -797,6 +824,7 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         "missing_modules": missing_modules,
     }
 
+    gaps.extend(_entry_version_gaps(refs, bls_info, kernels, initramfs))
     status = pairing_status(pairing, gaps)
     if status == "risk":
         summary = "发现内核/initramfs/GRUB 配对风险：" + "；".join(findings[:2])

@@ -125,6 +125,41 @@ class Compare(unittest.TestCase):
             self.assertEqual(compare(self.root)["status"], "inconclusive")
             path.write_bytes(raw)
 
+    def test_riscv_systemd_needs_login_arch_and_mount_on_correct_console(self):
+        fixture = lab.CycleEvidence()
+        fixture.root = self.root
+        profile = "riscv64-debian"
+        row = "UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro 0 2\n"
+        fixture.evidence(custom=(row + f"# syst-case {self.case} {profile}\n").encode())
+        for stage in STAGES:
+            path = self.root / (stage + ".log")
+            head = f"SYSTCASE {self.case} {profile} {stage}\nSYST-INIT\nSYST-RISCV64\n"
+            if stage in ("fix", "back"):
+                body = path.read_text().split("SYST-INIT\n", 1)[1]
+            else:
+                body = "Welcome to Debian GNU/Linux 13 (trixie)!\n"
+                if stage == "fixed":
+                    body += ("/boot 22222222-2222-4222-8222-222222222222 ext4\n"
+                             "Debian GNU/Linux 13 syst-lab ttyS0\nsyst-lab login: \n")
+                else:
+                    body += ("Timed out waiting for device dev-d…333333-3333-4333-8333-333333333333.\n"
+                             "Dependency failed for boot.mount - /boot.\n")
+                body += "reboot: Power down\n"
+            path.write_bytes((head + body).encode())
+        self.seal()
+        result = json.loads(self.cli("--json"))
+        self.assertEqual((result["architecture"], result["status"]), ("riscv64", "verified"))
+        for stage, token in (("baseline", b"boot.mount"), ("fix", b"SYST-RISCV64"),
+                             ("fixed", b"ttyS0"), ("fixed", b"login:"), ("fixed", b"ext4"),
+                             ("back", b"SYST-APPLIED"), ("restored", b"8333-333333333333")):
+            path = self.root / (stage + ".log")
+            raw = path.read_bytes()
+            path.write_bytes(raw.replace(token, b"invalid"))
+            self.seal()
+            with self.subTest(stage=stage, token=token):
+                self.assertEqual(compare(self.root)["status"], "inconclusive")
+            path.write_bytes(raw)
+
     def test_opensbi_requires_partition_menu_image_and_initrd(self):
         fixture = lab.CycleEvidence()
         fixture.root = self.root

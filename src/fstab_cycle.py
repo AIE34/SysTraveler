@@ -45,10 +45,16 @@ def check_debian(stage, lines, uuid, missing, serial, efi, split=False, parent=F
         raise ValueError(stage + ": expected boot mount dependency failure")
 
 
+def _variant(profile):
+    if profile == "riscv64-debian":
+        return "debian"
+    return profile.removeprefix("arm64-")
+
+
 def expected_uuids(profile):
     bad = b"33333333-3333-4333-8333-333333333333"
     good = b"22222222-2222-4222-8222-222222222222"
-    variant = profile.removeprefix("arm64-")
+    variant = _variant(profile)
     if variant in ("efi", "debian-efi", "debian-split-efi"):
         bad, good = b"C707-7421", b"C707-7420"
     elif profile not in ("ext4", "riscv64", "riscv64-uboot", "arm64", "arm64-uboot") and variant not in ("debian", "debian-parent-efi"):
@@ -58,7 +64,7 @@ def expected_uuids(profile):
 
 def check_config(files, profile):
     bad, good = expected_uuids(profile)
-    variant = profile.removeprefix("arm64-")
+    variant = _variant(profile)
     original = files["bootroot/etc/fstab"]
     fixed = files["fixed.fstab"]
     parent = variant == "debian-parent-efi"
@@ -123,7 +129,7 @@ def _check_uboot(lines, profile):
 
 def check_stage(stage, lines, profile):
     bad, good = expected_uuids(profile)
-    variant = profile.removeprefix("arm64-")
+    variant = _variant(profile)
     parent = variant == "debian-parent-efi"
     split = parent or variant == "debian-split-efi"
     mount = b"/boot/efi" if profile.endswith("efi") and not parent else b"/boot"

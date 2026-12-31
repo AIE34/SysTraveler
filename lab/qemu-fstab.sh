@@ -6,12 +6,13 @@ case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
     debian|debian-efi|debian-split-efi|debian-parent-efi) expected=amd64; count=4 ;;
     arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi) expected=arm64; count=5 ;;
+    riscv64-debian) expected=riscv64; count=5 ;;
     riscv64|riscv64-uboot) expected=riscv64; count=4 ;;
     arm64|arm64-efi|arm64-uboot) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
 if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{riscv64|riscv64-uboot} RISCV64_ROOT|{arm64|arm64-efi|arm64-uboot} ARM64_ROOT|{debian|debian-efi|debian-split-efi|debian-parent-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi} ARM64_ROOT DEB_DIR]' >&2
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{riscv64|riscv64-uboot} RISCV64_ROOT|riscv64-debian RISCV64_ROOT DEB_DIR|{arm64|arm64-efi|arm64-uboot} ARM64_ROOT|{debian|debian-efi|debian-split-efi|debian-parent-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi} ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -283,7 +284,7 @@ dd if=boot.img of=outer/demo/disk.raw bs=1M seek="$boot_start" conv=notrunc,spar
 mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size + extra_size))M"
 guest() {
     local mode=on before limit=180
-    if [[ $expected == riscv64 && $1 != boot ]]; then limit=420; fi
+    if [[ $expected == riscv64 && ( $1 != boot || $profile == riscv64-debian ) ]]; then limit=420; fi
     if [[ $profile == arm64-debian-split-efi && $1 == boot ]]; then limit=300; fi
     [[ -f $2 && ! -L $2 ]]
     if [[ $1 != boot ]]; then

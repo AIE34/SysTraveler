@@ -4,6 +4,10 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.16.1 RISC-V systemd 挂载恢复
+
+QEMU TCG virt、Linux 6.12.117+deb13-riscv64、Debian 13 systemd 257.13。隔离实验包基于 v3.15.0 加入本档案，三次直接加载内核。错误 UUID 导致 boot.mount 依赖失败，救援预览不变，确认后 findmnt 见正确 /boot 和 ext4，ttyS0 出现登录提示。回滚后复现原故障，十项摘要一致，原件、备份、回滚逐字节相同。v3.16.1 打包版 compare 和简报复核 verified，24 项对比与实验测试通过。未验证认证或实体设备。
+
 ## v3.16.0 离线证据起草个人卡
 
 本地 878 项，876 项通过、2 项平台限定跳过。打包版按三种语言验证预览、正反例筛选、拒绝覆盖和 cards test。在临时用户中核对 SHA-256 后导入并从 search --report 找回新卡。模拟全码输入按 17 个发行版、76 种适用码各语言生成 1273 个可解析组合，仅验证配置和格式。

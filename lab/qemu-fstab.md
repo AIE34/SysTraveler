@@ -215,3 +215,11 @@ virt 机型、rv64 CPU 和 OpenSBI，QEMU 直接加载 Image 及救援 initramfs
 bash lab/qemu-fstab.sh --run "$T" riscv64-uboot "$G"
 ```
 目标启动时，QEMU 提供 OpenSBI 和 S 模式 U-Boot。后者从第 2 个分区读取 extlinux.conf、vmlinux 和 initrd.img。此分区为 128 MiB，设置 GPT LegacyBIOSBootable 属性。两次救援仍由 QEMU 直接加载内核与救援 initramfs。证据对比核对三次目标启动中的 OpenSBI、U-Boot、virtio 0:2、菜单、同版本内核与 initrd、串口参数、内核进入点和客机标记。仅覆盖此 QEMU virt 配置和最小 init。
+
+## RISC-V Debian 13 systemd
+
+沿用 riscv64 客机工具目录和主机工具目录。另用配置为 riscv64 的隔离 Debian 13 APT 索引，按上文 Debian 13 systemd 的空状态文件和下载清单准备基础包，确认 deb 仅含 riscv64 或 all。不要把宿主依赖混入客机。预留 4 GiB。
+
+    bash lab/qemu-fstab.sh --run "$T" riscv64-debian "$G" "$base/debs"
+
+QEMU virt 直接加载内核和救援 initramfs，通过 switch_root 启动 systemd。使用临时写层，检查三次目标启动前后镜像摘要。两次救援在独立客机中预览，确认后只改案例副本。单阶段限时 420 秒。五次启动均要求 RISC-V 客机标记。修复前与回滚后要看见错误 UUID 超时和 boot.mount 依赖失败，修复后要求 findmnt 给出正确的 /boot、UUID 及 ext4，串口 ttyS0 到达登录提示。没有验证密码、会话、包安装脚本或实体硬件。

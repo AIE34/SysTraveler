@@ -12,7 +12,7 @@ from platform_matrix import make_dir_accessor
 
 MANIFEST = "evidence.sha256"
 CONFIGS = ("bootroot/etc/fstab", "fixed.fstab", "restored.fstab", "original.bak")
-PROFILES = ("ext4", "riscv64", "riscv64-uboot", "efi", "arm64", "arm64-efi", "arm64-uboot") + tuple(
+PROFILES = ("ext4", "riscv64", "riscv64-uboot", "riscv64-debian", "efi", "arm64", "arm64-efi", "arm64-uboot") + tuple(
     arch + "debian" + mode for arch in ("", "arm64-")
     for mode in ("", "-efi", "-split-efi", "-parent-efi"))
 

@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.13.1"
+VERSION = "3.13.2"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1351,7 +1351,7 @@ def search_page(argv):
     from casebook import MODES
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("query", nargs="?", help=i18n.tr("故障描述"))
-    choice.add_argument("--report", metavar="FILE", help=i18n.tr("离线日志探针 JSON，只按历史证据本地查卡"))
+    choice.add_argument("--report", metavar="FILE", help=i18n.tr("使用离线日志或 boot-files JSON 本地查卡"))
     choice.add_argument("--plan", metavar="ID", help=i18n.tr("单独查看对应修复指引"))
     parser.add_argument("--system", help=i18n.tr("目标发行版 ID"))
     parser.add_argument("--release", help=i18n.tr("目标版本号"))
@@ -1390,12 +1390,17 @@ def search_page(argv):
     else:
         display = search_heading("故障知识库 · " + result["backend"])
         if args.report is not None:
-            display("历史记录", "仅供复核，不能确认当前故障，也不授权修复")
+            snapshot = result["scope"] == "snapshot"
+            if snapshot:
+                display("启动文件快照", result["system"])
+                display("只读", "仅供复核，不能证明当前启动状态或授权修复")
+            else:
+                display("历史记录", "仅供复核，不能确认当前故障，也不授权修复")
             if result.get("library_error"):
                 display("个人卡片", "读取失败，当前仅显示内置卡")
             for option in result["options"]:
                 display(option["id"], i18n.format_ai_output(option["title"]))
-                display("历史证据", ", ".join(option["refs"]))
+                display("文件线索" if snapshot else "历史证据", ", ".join(option["refs"]))
                 display("下一步", option.get("guide") or i18n.format_ai_output(option["check"]))
         else:
             show_options(result, hints=True, display=display, local=args.local)

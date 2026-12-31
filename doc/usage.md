@@ -927,3 +927,23 @@ syst scripts preview my-check/scripts.json
 第一步只读，不写文件。第二步在新目录生成 `boot.syst` 和 `scripts.json`，已有目录不会被覆盖。两次都读取当前报告，请核对摘要是否一致。只保留选中的枚举值，忽略目录名、原始日志及报告中的任意文本。历史日志只能选取确实命中的受支持证据码。匹配表示条件相同，不能证明当前状态健康。
 
 生成后可自行编辑。默认禁用，不登记、不执行，也不授权修复。需要使用时再按[自定义报告规则](#自定义报告规则)在受支持的 POSIX 环境中预览并确认登记，随后用 `scripts check-all` 对照新报告。
+
+### 从 Windows 或 macOS 启动文件报告查卡
+
+```sh
+syst boot-files /mnt/windows-copy --efi /mnt/esp-copy --bcd-header --architecture --json > win.json
+syst search --report win.json
+syst boot-files /mnt/macos-copy --architecture --json > mac.json
+syst search --report mac.json --json
+```
+
+只读取本地 JSON，原目录可以离线。可用 `--system windows` 或 `--system macos` 核对系统归属。不会调用个人脚本、模型或网络。按记录的异常查内置卡，结果的 `scope=snapshot`，仅供复核。
+
+| 已观察到的线索 | 复核卡 |
+| --- | --- |
+| BCD 头部写入序号不一致 | win.sequence |
+| BCD 头部其他结构异常，BCD 或 Windows 启动管理器为空 | win.bcd |
+| Windows 加载器为空或与内核架构冲突 | win.loader |
+| macOS 内核、内核集合或 launchd 为空，或内核与 launchd 没有共同架构 | mac.kernel |
+
+同卷架构冲突按逐文件记录重新计算。未确认、未扫描、单独的版本声明或一致的文件头不触发推荐。空列表不表示可启动。报告归属不明或证据冲突时，重新采集同一时间点的副本。报告内容无法证明副本来源，执行任何恢复操作前仍须验证备份和取得批准。

@@ -263,3 +263,92 @@ class HistorySearchTests(unittest.TestCase):
             self.skipTest("symlinks unavailable")
         with self.assertRaises(ValueError):
             self.lookup(link)
+
+
+class BootSearchTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        import boot_inventory
+        from retrieval import search_log_report
+        self.boot = boot_inventory
+        self.lookup = search_log_report
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path = self.root / "PRIVATE.json"
+
+    def put(self, path, data):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+
+    def query(self, report, system=None):
+        self.path.write_bytes(json.dumps(report).encode())
+        with patch("embedding.similarity", side_effect=AssertionError), patch("library.changes", side_effect=AssertionError):
+            result = self.lookup(self.path, system)
+        self.assertEqual(result["scope"], "snapshot")
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["authorized"])
+        self.assertNotIn("PRIVATE", str(result))
+        for row in result["options"]:
+            self.assertFalse(row["current"] or row["auto"])
+            self.assertEqual(row["guide"], f"syst search --system {result['system']} --plan {row['id']}")
+        return {r["id"]: r["refs"] for r in result["options"]}
+
+    def test_windows_multiple_clues_and_tamper(self):
+        from test_boot_inventory import BcdHeaderTests, BootInventory
+        self.put("WINDOWS/System32/NTOSKRNL.exe", BootInventory.pe(0x8664))
+        self.put("WINDOWS/System32/WinLoad.EFI", BootInventory.pe(0xAA64))
+        self.put("esp/EFI/Microsoft/Boot/BCD", BcdHeaderTests.header(second=2).ljust(8192))
+        doc = self.boot.inspect_root(self.root, self.root / "esp", architecture=True, bcd=True)
+        self.assertEqual(self.query(doc), {"win.sequence": ["bcd.sequence_mismatch"],
+                                          "win.loader": ["architecture_conflict"]})
+        for edit in (dict(architecture_conflicts=[]), dict(windows_efi=None), dict(authorized=True),
+                     dict(bcd_header="PRIVATE"), dict(architectures={"system": {}}),
+                     dict(system="unknown"), dict(probe="probe.offline_logs")):
+            with self.assertRaises(ValueError):
+                self.query(dict(doc, **edit))
+        with self.assertRaises(ValueError):
+            self.query(doc, "macos")
+        self.put("esp/EFI/Microsoft/Boot/BCD", b"")
+        self.put("WINDOWS/System32/WinLoad.EFI", b"MZ")
+        doc = self.boot.inspect_root(self.root, self.root / "esp", architecture=True, bcd=True)
+        self.assertEqual(self.query(doc), {"win.bcd": ["bcd.truncated", "bcd.empty"]})
+        with self.assertRaises(ValueError):
+            self.query(dict(doc, bcd_header="sequence_mismatch"))
+        self.put("esp/EFI/Microsoft/Boot/BCD", BcdHeaderTests.header().ljust(8192))
+        self.assertFalse(self.query(self.boot.inspect_root(self.root, self.root / "esp", architecture=True, bcd=True)))
+
+    def test_mac_consistent_and_unknown_abstain(self):
+        import struct
+        def image(cpu):
+            return struct.pack("<II", 0xFEEDFACF, cpu) + bytes(24)
+        self.put("System/Library/CoreServices/SystemVersion.plist", b"PRIVATE")
+        self.put("sbin/launchd", image(0x0100000C))
+        for data, refs in ((None, []), (b"unknown", []), (image(0x0100000C), []),
+                           (image(0x01000007), ["architecture_conflict"]), (b"", ["kernel_file.empty"])):
+            if data is not None:
+                self.put("System/Library/Kernels/kernel", data)
+            doc = self.boot.inspect_root(self.root, architecture=True, version=True)
+            self.assertEqual(self.query(doc, "macos"), {"mac.kernel": refs} if refs else {})
+        doc["architectures"]["system"]["sbin/launchd"] = "PRIVATE"
+        with self.assertRaises(ValueError):
+            self.query(doc)
+
+    def test_boot_cli_unavailable_source(self):
+        import subprocess
+        self.put("Windows/System32/ntoskrnl.exe", b"x")
+        self.put("Windows/System32/config/SYSTEM", b"x")
+        self.put("Windows/System32/winload.exe", b"")
+        cmd = [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "src"), "--lang", "ascii"]
+        self.path.write_bytes(subprocess.check_output(cmd + ["boot-files", str(self.root), "--json"]))
+        (self.root / "Windows").rename(self.root / "unavailable")
+        cmd += ["search", "--report", str(self.path)]
+        self.assertIn(b"win.loader", subprocess.check_output(cmd))
+        output = json.loads(subprocess.check_output(cmd + ["--json"]))
+        self.assertEqual(output["options"][0]["refs"], ["winload_exe.empty"])
+        guide = output["options"][0]["guide"].split()
+        self.assertIn(b"win.loader", subprocess.check_output(cmd[:-3] + guide[1:] + ["--json"]))
+        for opts in (["--online"], ["--local"], ["--system", "debian"]):
+            result = subprocess.run(cmd + opts, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(result.stdout)
+            self.assertNotIn(b"PRIVATE", result.stderr)

@@ -573,3 +573,81 @@ def main(argv):
     else:
         print(tr("下一步  请先核对目录归属。"))
     return 0
+
+
+def _reported_conflicts(report, states):
+    """Check fixed component names and recompute conflicts without opening reported paths."""
+    if "architectures" not in report:
+        if "architecture_conflicts" in report:
+            raise ValueError
+        return False
+    system = report["system"]
+    windows = system == "windows"
+    paths = (WINDOWS["kernel"] + WINDOWS["loader"] if windows
+             else MACOS["kernel"] + MACOS["launchd"])
+    fields = (("kernel", *DETAILS["loader"]) if windows else (*DETAILS["kernel"], "launchd"))
+    expected = {p.lower() if windows else p for p, k in zip(paths, fields) if states[k] == "present"}
+    group = report["architectures"]
+    if not isinstance(group, dict) or not isinstance(group.get("system"), dict):
+        raise ValueError
+    observed = {}
+    for name, value in group["system"].items():
+        key = name.lower() if windows else name
+        if key not in expected or key in observed or not isinstance(value, str):
+            raise ValueError
+        if value != "unconfirmed":
+            if windows:
+                if not name.isascii() or value not in PE_MACHINES.values():
+                    raise ValueError
+            else:
+                parts = value.split("+")
+                if parts != sorted(set(parts)) or not set(parts) <= set(MACH_CPUS.values()):
+                    raise ValueError
+        observed[key] = value
+    if set(observed) != expected:
+        raise ValueError
+    conflicts = _architecture_conflicts(system, observed)
+    if report.get("architecture_conflicts") != conflicts:
+        raise ValueError
+    return bool(conflicts)
+
+
+def report_cards(report, requested=None):
+    """Only positive observations can select a manual card. Missing files stay unknown."""
+    from script_checks import STATES, _project
+
+    system = report["system"]
+    if system not in ("windows", "macos") or requested not in (None, system):
+        raise ValueError
+    states = _project(report, system)
+    conflicts = _reported_conflicts(report, states)
+    refs = {}
+
+    def add(key, reason):
+        refs.setdefault(key, []).append(reason)
+
+    efi = report["windows_efi"]
+    if efi is not None and (not isinstance(efi, dict) or set(efi) != set(EFI)
+                            or any(v not in STATES for v in efi.values())):
+        raise ValueError
+    if "bcd_header" in report:
+        header = report["bcd_header"]
+        if (not efi or header not in BCD_LABELS
+                or efi["bcd"] == "unconfirmed" and header != "unconfirmed"
+                or efi["bcd"] == "empty" and header not in ("truncated", "unconfirmed")):
+            raise ValueError
+        if system == "windows" and header not in ("unconfirmed", "consistent_header"):
+            add("win.sequence" if header == "sequence_mismatch" else "win.bcd", "bcd." + header)
+    if system == "windows":
+        for key in EFI:
+            if efi and efi[key] == "empty":
+                add("win.bcd", key + ".empty")
+        card, keys = "win.loader", DETAILS["loader"]
+    else:
+        card, keys = "mac.kernel", (*DETAILS["kernel"], "launchd")
+    if conflicts:
+        add(card, "architecture_conflict")
+    for key in keys:
+        if states[key] == "empty":
+            add(card, key + ".empty")
+    return refs

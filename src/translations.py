@@ -5,6 +5,15 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "使用离线日志或 boot-files JSON 本地查卡": "Look up cards locally from offline logs or boot-files JSON",
+    "请核对报告格式、系统和证据，仅接受完整的离线日志或 boot-files JSON": "Check system and evidence. Use complete offline log or boot-files JSON.",
+    "启动文件快照": "Boot file snapshot",
+    "仅供复核，不能证明当前启动状态或授权修复": "Review only. Boot status unverified. No repair authorized.",
+    "文件线索": "File evidence",
+    "Windows 启动配置与 EFI 分区": "Windows boot settings and EFI partition",
+    "Windows 启动配置写入序号不一致": "Windows boot store sequence mismatch",
+    "Windows 系统加载器与内核": "Windows loader and kernel",
+    "macOS 内核集合与启动文件": "macOS kernel collection and boot files",
     "derive 选取一个报告字段，可重复指定": "Select a report field for derive. Repeat for multiple fields.",
     "--field 仅用于 derive": "--field is only for derive",
     "derive 需要 --report，创建新目录时须指定 --field": "derive needs --report. Use --field when creating a new folder.",

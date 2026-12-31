@@ -4,6 +4,10 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.13.2 启动文件报告离线查卡
+
+Linux x86_64，863 项中 861 通过，2 项托管检查跳过。首次打包联测发现指引漏传系统，修复后重跑检索 25 项并重新打包校验通过。用 PE、REGF 和 Mach-O 合成样本执行 boot-files、移走来源目录后执行 search --report，38 列中文、英文、ASCII 和 JSON 均核对成功。实际执行输出的三条指引，均为 advisory_only。拒绝冲突记录、错误系统及两种向量模式。未验证 Windows 或 Mac 实机启动。
+
 ## v3.13.1 RISC-V 客机实测
 
 Debian 13 工具，QEMU 10.0.13 TCG virt、rv64、OpenSBI 1.6，Linux 6.12.117+deb13-riscv64（Image SHA-256 6666d20333fbc37f4ed797cbce0e790abb73abba0c9a6ca8734e676dbbc05127）。首轮 max CPU 救援达到 180 秒上限。新建独立副本使用 rv64，救援限时 420 秒。三次目标启动的 /boot 依次为 UUID 错误、只读挂载成功、相同错误。两次救援预览未改盘，确认后应用，审计匹配。fstab 原件、备份和回滚 SHA-256 均为 b53c48ce021c3b5fd6595ada4d076afc84c87172694b2aac9b01a2ef4c80cdec，修复后为 acf0c93ec98f7d2aa9d160607c5479b2a6e937af13961f518bf48212a23a9ec7。仅最小 init，未验证硬件和盘内启动链。

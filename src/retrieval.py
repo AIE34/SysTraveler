@@ -161,21 +161,37 @@ def explain(report, online=False):
     return dict(evidence=pack, overview=overview(report, pack), **result)
 
 
+def _boot_lookup(report, system):
+    from boot_inventory import report_cards
+    refs = report_cards(report, system)
+    target = report["system"]
+    cards = {c.key: c for c in eligible(mode="offline", system=target)}
+    options = [dict(id=key, title=cards[key].title, refs=values, confidence="待核实",
+                    current=False, auto=False, guide=f"syst search --system {target} --plan {key}")
+               for key, values in refs.items()]
+    return dict(schema="syst.boot_search/1", scope="snapshot", system=target, backend="boot-files",
+                read_only=True, authorized=False, options=options)
+
+
 def search_log_report(path, system=None):
-    """离线日志导出到知识卡。只投影已校验的历史码，不重新打开目标或发送报告。"""
+    """Project one exported snapshot. No target access, model request or command execution."""
     from script_checks import decode, history_states, report_snapshot
     from kb.repair import PLANS
     from platform_matrix import MATRIX
 
-    if system is not None and system not in MATRIX:
-        raise ValueError("请指定支持的 Linux 发行版 ID 或省略 --system")
     try:
         report = decode(report_snapshot(path))
+        if report.get("schema") == "syst.boot_files/1":
+            if "probe" in report:
+                raise ValueError
+            return _boot_lookup(report, system)
         history_states(report)
         codes = report["result"]["codes"]
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
-        raise ValueError("请使用完整的离线日志探针 JSON，不接受链接或超限文件") from None
+        raise ValueError("请核对报告格式、系统和证据，仅接受完整的离线日志或 boot-files JSON") from None
 
+    if system is not None and system not in MATRIX:
+        raise ValueError("请指定支持的 Linux 发行版 ID 或省略 --system")
     context = dict(mode="offline", system=system)
     records = [dict(source="probe.offline_logs", scope="history", codes=[code],
                     ref=code, status="clue") for code in codes]

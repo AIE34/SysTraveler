@@ -854,3 +854,17 @@ printf 'DIR=%s\n' "$d"
 使用 `syst capabilities --target DIR --brief` 查看提示，改用 `--json` 后查看 `boot_health.extlinux.entries`。按 `line` 回到目标副本中 `boot/extlinux/extlinux.conf` 对应的 LABEL。普通和救援项分别核对，`declared_default` 只表示配置声明。
 
 检查限于 32 KiB、32 个启动项以内的菜单，以及直接指向启动目录文件的字面路径。空文件或明确版本冲突标为 review。动态路径、无法核实的文件、重复标签和外部引用保留为 unconfirmed。即使版本名相同也需人工核对实际启动分区、板型和设备树。程序不会解析启动参数、执行目标脚本或建议重建 GRUB。
+
+### 从离线日志报告查卡
+
+先导出已挂载 Linux 副本的日志摘要。将输出保存为新的 JSON 文件，保留原始报告。
+
+```sh
+syst probes probe.offline_logs --root /mnt/linux-copy --run --json > offline-logs.json
+syst search --report offline-logs.json --system debian
+syst search --report offline-logs.json --system debian --json
+```
+
+第二步可在断开目标后运行。省略 `--system` 时不会推断发行版。只支持完整的 `probe.offline_logs` 报告，最大 128 KiB，拒绝链接、截断、重复字段或明细与汇总不一致的输入。检查只能核对报告内部一致性，不能证明文件来源。
+
+结果列出命中的历史证据码、卡片编号和复核入口。比如 `unit_stdio` 对应 `syst search --plan service.stdio`。启用的个人卡可按已有证据码参与本地匹配。报告里的摘要、路径和原文不参与检索。只查本机知识库，不能同时指定 `--online` 或 `--local`。无命中不排除故障，有命中也不能证明问题仍然存在。程序不会重读目标、运行脚本或授权写盘。

@@ -166,3 +166,100 @@ class RetrievalTests(unittest.TestCase):
                 response.read.return_value = raw.ljust(2_000_001) if type(idx) is int and idx == 0 else raw
                 with self.subTest(index=idx), self.assertRaises(ValueError):
                     embedding.request(["x"], "test", 1)
+
+
+class HistorySearchTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from offline import BASE_LOGS
+        from retrieval import search_log_report
+        self.lookup = search_log_report
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "my report.json"
+        source, *missing = BASE_LOGS
+        result = dict(mode="offline", scope="history", copy=False, runtime="unknown", status="clue",
+                      sources=[source], missing=missing, signals={"服务标准流设置失败": 1},
+                      codes=["unit_stdio"], truncated=False, summary="PRIVATE",
+                      detail=[dict(signal="服务标准流设置失败", code="unit_stdio", count=1, source=source)])
+        self.doc = dict(probe="probe.offline_logs", mode="offline", result=result)
+        self.save()
+
+    def save(self):
+        self.path.write_bytes(json.dumps(self.doc).encode())
+
+    def test_history_cannot_become_current_or_leave_the_machine(self):
+        key = "user." + "a" * 32
+        custom = {key: dict(title="test", symptoms="test", counter="test", check="test",
+                            system="debian", mode="offline", code="unit_stdio")}
+        before = self.path.read_bytes()
+        with (patch("library.changes", return_value=custom),
+              patch("socket.socket", side_effect=AssertionError),
+              patch("embedding.similarity_local", side_effect=AssertionError) as local,
+              patch("embedding.similarity", side_effect=AssertionError) as remote):
+            result = self.lookup(self.path, "debian")
+            self.assertEqual({x["id"] for x in result["options"]}, {"service.stdio", key})
+            self.assertEqual([x["id"] for x in self.lookup(self.path)["options"]], ["service.stdio"])
+            local.assert_not_called()
+            remote.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertFalse(result["authorized"])
+        self.assertTrue(result["read_only"])
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertNotIn(str(self.path), str(result))
+        for item in result["options"]:
+            self.assertFalse(item["current"])
+            self.assertEqual(item["confidence"], "待核实")
+            self.assertEqual(item["refs"], ["unit_stdio"])
+            self.assertEqual("guide" in item, item["id"] != key)
+
+    def test_reject_incomplete_ambiguous_and_over_limit(self):
+        with self.assertRaises(ValueError):
+            self.lookup(self.path, "windows")
+        original = self.doc["result"]
+        for edit in (dict(scope="live"), dict(truncated=True), dict(codes=["missing"]),
+                     dict(authorized=True), dict(detail=[]), dict(runtime="running")):
+            self.doc["result"] = dict(original, **edit)
+            self.save()
+            with self.assertRaises(ValueError):
+                self.lookup(self.path)
+        for raw in (b'{"probe":1,"probe":2}', b"["*2000, b"x"*131073, b"\xff"):
+            self.path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                self.lookup(self.path)
+
+    def test_clean_log_does_not_create_diagnosis(self):
+        self.doc["result"].update(status="clear", codes=[], signals={}, detail=[])
+        self.save()
+        self.assertEqual(self.lookup(self.path)["options"], [])
+
+    def test_report_cli_no_source_or_external_service_required(self):
+        import os
+        import subprocess
+        root = self.path.parent
+        def run(*args, code=0):
+            cmd = [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "src"),
+                   "--lang", "ascii", "search", "--report", str(self.path), *args]
+            env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root), NO_COLOR="1", COLUMNS="38")
+            result = subprocess.run(cmd, cwd=root, env=env, timeout=30, capture_output=True)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertNotIn(b"PRIVATE", result.stdout + result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
+            if code:
+                self.assertFalse(result.stdout)
+            return result.stdout.decode("utf-8" if "--json" in args else "ascii")
+        result = json.loads(run("--json"))
+        self.assertEqual(result["options"][0]["guide"], "syst search --plan service.stdio")
+        self.assertIn("Historical clues", run())
+        for extra in ("--online", "--local", "--mode=live"):
+            run(extra, code=2)
+        self.doc["result"].update(status="clear", codes=[], signals={}, detail=[])
+        self.save()
+        self.assertIn("No matching cases", run())
+
+    def test_do_not_follow_links(self):
+        link = self.path.with_name("alias.json")
+        try:
+            link.symlink_to(self.path)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        with self.assertRaises(ValueError):
+            self.lookup(link)

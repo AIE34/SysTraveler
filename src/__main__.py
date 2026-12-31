@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.11.2"
+VERSION = "3.12.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1351,6 +1351,7 @@ def search_page(argv):
     from casebook import MODES
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("query", nargs="?", help=i18n.tr("故障描述"))
+    choice.add_argument("--report", metavar="FILE", help=i18n.tr("离线日志探针 JSON，只按历史证据本地查卡"))
     choice.add_argument("--plan", metavar="ID", help=i18n.tr("单独查看对应修复指引"))
     parser.add_argument("--system", help=i18n.tr("目标发行版 ID"))
     parser.add_argument("--release", help=i18n.tr("目标版本号"))
@@ -1363,7 +1364,12 @@ def search_page(argv):
     args = parser.parse_args(argv)
     try:
         context = dict(mode=args.mode, system=args.system, arch=args.arch, version=args.release)
-        if args.plan:
+        if args.report is not None:
+            if args.online or args.local or args.mode is not None or args.arch is not None or args.release is not None:
+                parser.error(i18n.tr("报告查卡仅支持 --system 和 --json"))
+            from retrieval import search_log_report
+            result = search_log_report(args.report, args.system)
+        elif args.plan:
             if args.online or args.local:
                 parser.error(i18n.tr("修复指引仅按编号本地查询"))
             from kb.repair import lookup
@@ -1374,7 +1380,8 @@ def search_page(argv):
             else:
                 show_plan(plan)
             return 0
-        result = search(args.query, "local" if args.local else args.online, **context)
+        else:
+            result = search(args.query, "local" if args.local else args.online, **context)
     except ValueError as error:
         parser.error(str(error))
     if args.json:
@@ -1382,7 +1389,16 @@ def search_page(argv):
             print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         display = search_heading("故障知识库 · " + result["backend"])
-        show_options(result, hints=True, display=display, local=args.local)
+        if args.report is not None:
+            display("历史记录", "仅供复核，不能确认当前故障，也不授权修复")
+            if result.get("library_error"):
+                display("个人卡片", "读取失败，当前仅显示内置卡")
+            for option in result["options"]:
+                display(option["id"], i18n.format_ai_output(option["title"]))
+                display("历史证据", ", ".join(option["refs"]))
+                display("下一步", option.get("guide") or i18n.format_ai_output(option["check"]))
+        else:
+            show_options(result, hints=True, display=display, local=args.local)
         if not result["options"]:
             if display is field:
                 print("  " + i18n.tr("未找到相关案例"))

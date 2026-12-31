@@ -159,3 +159,44 @@ def explain(report, online=False):
     query = " ".join(c.title for c in eligible(**context) if codes.intersection(c.signals))
     result = search(query, online, pack["records"], **context) if query else dict(backend="none", options=[])
     return dict(evidence=pack, overview=overview(report, pack), **result)
+
+
+def search_log_report(path, system=None):
+    """离线日志导出到知识卡。只投影已校验的历史码，不重新打开目标或发送报告。"""
+    from pathlib import Path
+    import os
+    from script_checks import decode, history_states
+    from platform_matrix import make_dir_accessor, MATRIX
+    from kb.repair import PLANS
+
+    if system is not None and system not in MATRIX:
+        raise ValueError("请指定支持的 Linux 发行版 ID 或省略 --system")
+    try:
+        path = Path(path)
+        if ".." in path.parts or not path.name:
+            raise ValueError
+        path = path.absolute()
+        for parent in path.parents:
+            if parent.is_symlink() or getattr(parent.lstat(), "st_file_attributes", 0) & 0x400:
+                raise ValueError
+        original = path.parent.lstat()
+        raw = make_dir_accessor(path.parent)["read_evidence"](path.name)
+        if not raw or not os.path.samestat(original, path.parent.lstat()):
+            raise ValueError
+        report = decode(raw)
+        history_states(report)
+        codes = report["result"]["codes"]
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        raise ValueError("请使用完整的离线日志探针 JSON，不接受链接或超限文件") from None
+
+    context = dict(mode="offline", system=system)
+    records = [dict(source="probe.offline_logs", scope="history", codes=[code],
+                    ref=code, status="clue") for code in codes]
+    selected = [c for c in eligible(**context) if set(c.signals).intersection(codes)]
+    query = " ".join(c.title for c in selected)[:1000]
+    matches = search(query, evidence=records, **context) if query else dict(backend="none", options=[])
+    for item in matches["options"]:
+        if item["id"] in PLANS:
+            item["guide"] = "syst search --plan " + item["id"]
+    return dict(schema="syst.log_search/1", scope="history", read_only=True, authorized=False,
+                system=system, codes=codes, **matches)

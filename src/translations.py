@@ -5,6 +5,12 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "离线日志探针 JSON，只按历史证据本地查卡": "Look up cards locally from an offline log probe JSON report",
+    "报告查卡仅支持 --system 和 --json": "Report lookup accepts only --system and --json",
+    "请使用完整的离线日志探针 JSON，不接受链接或超限文件": "Use a complete offline log probe JSON file. No links or oversized files.",
+    "请指定支持的 Linux 发行版 ID 或省略 --system": "Choose a supported Linux distribution ID or omit --system",
+    "历史证据": "Historical evidence",
+    "仅供复核，不能确认当前故障，也不授权修复": "Historical clues only. Current faults unverified. No repair authorized.",
     # systemd 服务退出记录、排除条件与人工指引
     "服务依赖 · probe.service（需 --unit） · 核对指定服务的加载与退出状态、直接依赖及当次启动日志特征": "probe.service (requires --unit) | Check load and exit status, direct dependencies and logs for this boot.",
     "离线单元依赖 · probe.offline_unit（需 --unit） · 读取目标系统的单元主文件静态依赖、屏蔽与覆盖线索，不推断服务当前运行状态": "probe.offline_unit (requires --unit) | Check static dependencies, masks and overrides. Runtime status is unknown.",
@@ -349,6 +355,7 @@ EXACT = {
     "  知识库暂不可用，继续使用脚本检查。": "  KB unavailable; continuing with rules check.",
     "  暂时无法检查这个系统。": "  Unable to inspect this system right now.",
     "暂时无法检查这个系统。": "Unable to inspect this system right now.",
+    "未找到相关案例": "No matching cases found",
     "  未找到相关案例": "  No matching cases found",
     "  指标                 最低      平均      最高    首末差": (
         "  Metric                Min      Mean       Max     Delta"

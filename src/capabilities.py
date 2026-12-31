@@ -932,6 +932,14 @@ def format_brief(report, *, explicit=False, english=False):
         elif read["allowed"]:
             lines.append(label("离线诊断  可读取静态配置", "Offline  Static configuration readable"))
             health = report["boot_health"]
+            if health.get("extlinux"):
+                menu = health["extlinux"]
+                count = len(menu["entries"])
+                message = {"review": "Check empty files or version mismatches",
+                           "same_version": "Version names match. Boot selection unverified",
+                           "unconfirmed": "References unverified"}[menu["status"]]
+                lines.append(label(f"extlinux.conf  {count} 项，按 LABEL 行号核对启动分区",
+                                   f"extlinux.conf  {count} entries. {message}"))
             status = {"risk": "Pairing risk detected", "clue": "Unpaired image found",
                       "clear": "Static checks passed"}.get(health.get("status"), "Insufficient evidence")
             lines.append(label("引导检查  " + (health.get("summary") or "证据不足"), "Boot files  " + status))

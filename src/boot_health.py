@@ -400,7 +400,7 @@ def _select_grub_candidates(distro_id):
     return ("unknown", ("boot/grub/grub.cfg", "boot/grub2/grub.cfg"))
 
 
-def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_report=None, *, armbian=False):
+def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_report=None, *, armbian=False, extlinux=False):
     """生成适配发行版的修复前置条件与需人工审批建议（绝不自动执行宿主命令）。"""
     plan = DISTRO_REPAIR_PLANS.get(distro_id)
     detected_initrd_tools = []
@@ -439,6 +439,15 @@ def _build_suggestions(distro_id, status, pairing, grub_info, gaps, platform_rep
             "approval_required": True,
             "auto_execute": False,
         })
+
+    if extlinux:
+        initramfs_tool = "unknown"
+        add_suggestion(
+            "boot.review_extlinux", "核对 extlinux.conf 的实际启动项",
+            "确认启动分区、板型、设备树和所选 LABEL，再逐项核对内核与 initrd",
+            "配置可能未启用，不能据此重建 GRUB 或覆盖引导文件",
+        )
+        return prerequisites, suggestions
 
     if armbian:
         initramfs_tool = "unknown"
@@ -539,6 +548,78 @@ def _armbian_files(accessor):
     return files
 
 
+def _scan_extlinux(accessor):
+    """按 LABEL 核对直接引用。不展开变量、不读取脚本、启动参数和标签不进入报告。"""
+    path = "boot/extlinux/extlinux.conf"
+    size = _safe_file_size(accessor, path)
+    if size is None:
+        return None
+    unknown = dict(status="unconfirmed", entries=[])
+    if not 0 < size <= 32768:
+        return unknown
+    text = _safe_read_text(accessor, path)
+    if not text or "\x00" in text or "\ufffd" in text or len(text.encode("utf-8")) != size:
+        return unknown
+    labels = {}
+    current = default = None
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        key = parts[0].lower()
+        value = parts[1] if len(parts) > 1 else ""
+        if key in ("label", "default"):
+            if not re.fullmatch(r"[a-zA-Z0-9_.+-]{1,64}", value):
+                return unknown
+            if key == "default":
+                if default is not None:
+                    return unknown
+                default = value
+            else:
+                if value in labels or len(labels) >= 32:
+                    return unknown
+                current = labels[value] = {"line": number}
+        elif key in ("linux", "kernel", "initrd"):
+            field = "initrd" if key == "initrd" else "kernel"
+            if current is None or field in current:
+                return unknown
+            current[field] = value
+        elif key not in ("menu", "timeout", "prompt", "append", "fdt", "fdtdir", "fdtoverlays"):
+            return unknown
+    if not labels or (default is not None and default not in labels):
+        return unknown
+
+    entries = []
+    for label, fields in labels.items():
+        row = dict(line=fields["line"], declared_default=label == default, pairing="unconfirmed")
+        versions = {}
+        for field in ("kernel", "initrd"):
+            match = re.fullmatch(r"/(?:boot/)?([A-Za-z0-9_+.-]{1,240})", fields.get(field, ""))
+            if not match or match[1] in (".", ".."):
+                row[field] = "unconfirmed"
+                continue
+            name = match[1]
+            length = _safe_file_size(accessor, "boot/" + name)
+            row[field] = "unconfirmed" if length is None else "empty" if length == 0 else "present"
+            patterns = (VERSIONED_KERNEL_RE,) if field == "kernel" else VERSIONED_INITRD_PATTERNS
+            for pattern in patterns:
+                version = pattern.fullmatch(name)
+                if version and length and not version[1].startswith("0-rescue-"):
+                    versions[field] = version[1]
+                    break
+        if len(versions) == 2:
+            row["pairing"] = "same_version" if versions["kernel"] == versions["initrd"] else "version_mismatch"
+        entries.append(row)
+    if any("empty" in (r["kernel"], r["initrd"]) or r["pairing"] == "version_mismatch" for r in entries):
+        status = "review"
+    elif all(r["pairing"] == "same_version" for r in entries):
+        status = "same_version"
+    else:
+        status = "unconfirmed"
+    return dict(status=status, entries=entries)
+
+
 def _entry_version_gaps(refs, bls, kernels, images):
     """仅比较相邻 GRUB 指令或同一 BLS 文件中的显式版本名，不推断镜像内容。"""
     def versions(items):
@@ -636,6 +717,15 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
 
     gaps = []
     findings = []
+
+    extlinux = _scan_extlinux(accessor)
+    if extlinux:
+        base_result["extlinux"] = extlinux
+        gaps.append({
+            "review": "extlinux.conf 存在空文件或版本名冲突，请按 LABEL 行号复核",
+            "same_version": "extlinux.conf 版本名一致，尚未确认所选启动项和设备树",
+            "unconfirmed": "extlinux.conf 引用未核实，请确认启动分区与实际启动项",
+        }[extlinux["status"]])
 
     armbian = _armbian_files(accessor) if distro_id in ("ubuntu", "debian") else None
     if armbian:
@@ -851,7 +941,8 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         "bls": bls_info,
     }
     prerequisites, suggestions = _build_suggestions(
-        distro_id, status, pairing, grub_info, gaps, platform_report, armbian=bool(armbian)
+        distro_id, status, pairing, grub_info, gaps, platform_report, armbian=bool(armbian),
+        extlinux=bool(extlinux)
     )
 
     base_result.update({

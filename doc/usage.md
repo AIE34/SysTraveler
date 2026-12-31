@@ -848,3 +848,9 @@ printf 'DIR=%s\n' "$d"
 仅接受上述生成器的固定布局。不同格式化参数、额外文件、链不连续、文件内容另有差异或参考摘要不匹配都会拒绝。此功能不分析 BCD 的启动对象，不写盘，不验证 Windows 能否启动。
 
 单独搜索 `status=209/STDOUT` 或粘贴完整的 systemd 服务进程退出行时，内置卡只显示与该状态对应的类别。适用于 208/STDIN、209/STDOUT、222/STDERR、216/GROUP、217/USER 和 226/NAMESPACE。多个状态或附带描述时保持综合检索。个人卡仍按原有资格参与本地检索。搜索命中只提供建议。
+
+### 核对 U-Boot 的 extlinux 菜单
+
+使用 `syst capabilities --target DIR --brief` 查看提示，改用 `--json` 后查看 `boot_health.extlinux.entries`。按 `line` 回到目标副本中 `boot/extlinux/extlinux.conf` 对应的 LABEL。普通和救援项分别核对，`declared_default` 只表示配置声明。
+
+检查限于 32 KiB、32 个启动项以内的菜单，以及直接指向启动目录文件的字面路径。空文件或明确版本冲突标为 review。动态路径、无法核实的文件、重复标签和外部引用保留为 unconfirmed。即使版本名相同也需人工核对实际启动分区、板型和设备树。程序不会解析启动参数、执行目标脚本或建议重建 GRUB。

@@ -589,5 +589,40 @@ class BootHealthTests(unittest.TestCase):
             self.assertIsNone(acc["file_size"]("boot/vmlinuz-6.8.0-link"))
 
 
+class ExtlinuxTests(unittest.TestCase):
+    def test_extlinux_keeps_labels_separate_and_never_rebuilds_grub(self):
+        files = {"boot/extlinux/extlinux.conf": (
+            "default l0\nmenu title U-Boot menu\nprompt 0\ntimeout 50\n"
+            "label l0\n menu label Debian\n linux /boot/vmlinuz-6.1\n initrd /boot/initrd.img-6.1\n"
+            " append root=SECRET\nlabel l0r\n kernel /vmlinuz-6.2\n initrd /initrd.img-6.1\n"),
+            "boot/grub/grub.cfg": "linux /vmlinuz-6.1\ninitrd /initrd.img-6.1\n"}
+        sizes = {"boot/" + name: 41 for name in ("vmlinuz-6.1", "vmlinuz-6.2", "initrd.img-6.1", "initrd.img-6.2")}
+        acc = pm.make_memory_accessor({"lib/modules/6.1", "lib/modules/6.2"}, files=files, sizes=sizes)
+        report = bh.diagnose_boot_health(acc, {"id": "debian"})
+        self.assertEqual(report["status"], "unknown")
+        self.assertEqual(report["extlinux"]["status"], "review")
+        first, second = report["extlinux"]["entries"]
+        self.assertEqual((first["line"], first["declared_default"], first["pairing"]), (5, True, "same_version"))
+        self.assertEqual((second["line"], second["declared_default"], second["pairing"]), (10, False, "version_mismatch"))
+        self.assertNotIn("SECRET", str(report))
+        self.assertEqual([s["id"] for s in report["suggestions"]], ["boot.review_extlinux"])
+        self.assertFalse(report["suggestions"][0]["auto_execute"])
+
+    def test_extlinux_does_not_follow_dynamic_or_ambiguous_entries(self):
+        def inspect(text):
+            acc = pm.make_memory_accessor(set(), files={"boot/extlinux/extlinux.conf": text},
+                                          sizes={"boot/vmlinuz-6.1": 61, "boot/initrd.img-6.1": 30, "boot/Image": 0})
+            return bh._scan_extlinux(acc)
+        line = "LABEL primary\nLINUX /vmlinuz-6.1\nINITRD /initrd.img-6.1\n"
+        self.assertEqual(inspect(line)["status"], "same_version")
+        self.assertEqual(inspect(line.replace("vmlinuz-6.1", "Image"))["status"], "review")
+        for path in ("../private", "/boot/../private", "/$kernel", "/missing", "/.", "//vmlinuz-6.1"):
+            self.assertEqual(inspect(line.replace("/vmlinuz-6.1", path))["entries"][0]["kernel"], "unconfirmed")
+        for text in ("", line * 2, "default absent\n" + line, "INCLUDE private\n" + line,
+                     line + "kernel /Image", line + "\x00", line + "#" * 32768,
+                     "".join("label l%d\n" % n for n in range(33))):
+            self.assertEqual(inspect(text), {"status": "unconfirmed", "entries": []})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -121,11 +121,73 @@ def import_file(path, apply, expected=None):
     print(f"已导入 {len(cards)} 张个人卡")
 
 
+def load_report(source):
+    from script_checks import decode, history_states, report_snapshot
+    data = report_snapshot(source)
+    doc = decode(data)
+    history_states(doc)
+    return set(doc["result"]["codes"]), hashlib.sha256(data).hexdigest()
+
+
+def draft(report, system, against=None, code=None):
+    """Offer only in-scope, observed codes absent from the optional control."""
+    from casebook import eligible
+    from platform_matrix import MATRIX
+    from i18n import get_mode
+    from translations import EXACT
+    if system not in MATRIX:
+        raise ValueError
+    positive, _ = load_report(report)
+    if against is not None:
+        positive -= load_report(against)[0]
+    if code is not None:
+        positive.intersection_update([code])
+    cards = {}
+    for base in eligible(mode="offline", system=system):
+        for signal in sorted(positive.intersection(base.signals)):
+            if get_mode() == "zh":
+                row = dict(title="个人草稿 · " + base.title, symptoms=base.symptoms,
+                           check=base.check, counter=base.counter)
+            else:
+                row = dict(title="Draft / " + EXACT.get(base.title, base.key),
+                           symptoms=EXACT.get(base.symptoms, base.key + " / " + signal),
+                           check=EXACT.get(base.check, "Review the original evidence and target."),
+                           counter=EXACT.get(base.counter, "Check other causes before acting."))
+            row.update(mode="offline", system=system, code=signal)
+            cards["user." + uuid4().hex] = row
+    if not cards:
+        raise ValueError
+    return cards
+
+
+def draft_cli(argv):
+    parser = argparse.ArgumentParser(prog="syst cards draft", description=tr("从历史证据生成个人卡草稿，不导入"))
+    parser.add_argument("--report", required=True, type=Path, help=tr("离线日志报告"))
+    parser.add_argument("--system", required=True, help=tr("目标发行版 ID"))
+    parser.add_argument("--against", type=Path, help=tr("可选的反例报告"))
+    parser.add_argument("--code", help=tr("仅生成指定证据码"))
+    parser.add_argument("--output", type=Path, help=tr("新建草稿 JSON 文件"))
+    args = parser.parse_args(argv)
+    try:
+        cards = draft(args.report, args.system, args.against, args.code)
+        text = json.dumps(dict(schema=SCHEMA, cards=cards), ensure_ascii=False, indent=2) + "\n"
+        parse(text.encode())
+        if args.output:
+            from safe_output import create
+            create(args.output, text, ".json")
+            print(tr("草稿已保存，请编辑并用 cards test 复核后再导入"))
+        else:
+            print(text, end="")
+        return 0
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        print(tr("请核对报告、发行版、新文件路径和正例独有的适用证据码"), file=sys.stderr)
+        return 1
+
+
 def trial(path, report_path, system=None, against=None):
     """Check evidence eligibility for drafts without reading the installed library."""
     from casebook import eligible
     from platform_matrix import MATRIX
-    from script_checks import decode, history_states, report_snapshot
 
     if system is not None and system not in MATRIX:
         raise ValueError
@@ -133,12 +195,6 @@ def trial(path, report_path, system=None, against=None):
     cards = parse(raw)
     if not cards:
         raise ValueError
-
-    def load_report(source):
-        data = report_snapshot(source)
-        doc = decode(data)
-        history_states(doc)
-        return set(doc["result"]["codes"]), hashlib.sha256(data).hexdigest()
 
     positive, digest = load_report(report_path)
     negative, other = (load_report(against) if against is not None else (None, None))
@@ -194,10 +250,12 @@ def trial_cli(argv):
 
 
 def main(argv):
+    if argv[:1] == ["draft"]:
+        return draft_cli(argv[1:])
     if argv[:1] == ["test"]:
         return trial_cli(argv[1:])
     parser = argparse.ArgumentParser(prog="syst cards", description="个人知识卡交换，直接运行 syst cards 可交互编辑")
-    parser.add_argument("action", choices=("template", "export", "import"), metavar="{template,export,import,test}")
+    parser.add_argument("action", choices=("template", "export", "import"), metavar="{template,export,import,test,draft}")
     parser.add_argument("file", type=Path)
     parser.add_argument("--apply", action="store_true", help="确认写入导入的个人卡")
     parser.add_argument("--expect-sha256", metavar="SHA256", help=tr("导入前核对预览时的文件摘要"))

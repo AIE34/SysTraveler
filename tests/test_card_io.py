@@ -164,6 +164,39 @@ class CardTrial(unittest.TestCase):
         path.write_bytes(subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", str(src),
             "probes", "probe.offline_logs", "--root", str(sample), "--run", "--json"], timeout=30))
 
+    def test_history_draft_round_trip_and_control(self):
+        path = self.root / "new draft.json"
+        args = ["draft", "--report", str(self.good), "--system", "debian", "--against", str(self.other)]
+        with (patch("socket.socket", side_effect=AssertionError),
+              patch("sys.stdout", new_callable=io.StringIO) as out,
+              patch("sys.stderr", new_callable=io.StringIO)):
+            self.assertEqual(card_io.main(args), 0)
+            preview = card_io.parse(out.getvalue().encode())
+            self.assertEqual({row["code"] for row in preview.values()}, {"env_missing"})
+            self.assertNotIn("PRIVATE", str(preview))
+            self.assertNotIn(str(self.root), str(preview))
+            self.assertFalse(path.exists())
+            self.assertEqual(card_io.main(args + ["--output", str(path)]), 0)
+            before = path.read_bytes()
+            self.assertEqual(list(card_io.parse(before).values()), list(preview.values()))
+            self.assertEqual(card_io.main(args + ["--output", str(path)]), 1)
+            self.assertEqual(path.read_bytes(), before)
+        result = card_io.trial(path, self.good, "debian", self.other)
+        self.assertEqual({row["status"] for row in result["cards"]}, {"matched"})
+        self.assertEqual(card_io.trial(path, self.good, "ubuntu")["cards"][0]["status"], "out_of_scope")
+
+    def test_reject_unobserved_shared_or_corrupt_evidence(self):
+        for code in ("unit_stdio", "unit_namespace", "unknown"):
+            with self.assertRaises(ValueError):
+                card_io.draft(self.good, "debian", self.other, code)
+        with self.assertRaises(ValueError):
+            card_io.draft(self.good, "windows")
+        with self.assertRaises(ValueError):
+            card_io.draft(self.good, "debian", self.good)
+        self.other.write_bytes(b"{}")
+        with self.assertRaises(ValueError):
+            card_io.draft(self.good, "debian", self.other)
+
     def test_trials_are_local_and_match_overlay_rules(self):
         import hashlib
         before = self.draft.read_bytes()

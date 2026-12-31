@@ -5,6 +5,11 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "从历史证据生成个人卡草稿，不导入": "Draft personal cards from historical evidence without importing",
+    "仅生成指定证据码": "Select one observed code",
+    "新建草稿 JSON 文件": "New JSON draft file",
+    "草稿已保存，请编辑并用 cards test 复核后再导入": "Draft saved. Edit and run cards test before importing.",
+    "请核对报告、发行版、新文件路径和正例独有的适用证据码": "Check the reports, system, new output path and eligible codes unique to the positive sample.",
     "复核离线报告": "Review offline evidence",
     "浏览和编辑": "Browse and edit",
     "查找卡片": "Find a card",

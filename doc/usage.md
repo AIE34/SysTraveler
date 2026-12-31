@@ -955,3 +955,26 @@ syst search --report mac.json --json
 - 对明确的环境文件读取错误，核对 EnvironmentFile 路径、访问权限和挂载。不要粘贴变量值。用 `syst search --plan service.env` 查看备份、隔离复测和回滚指引。
 
 离线探针只按完整服务主进程或控制进程退出行，或带明确原因的环境文件读取失败行生成历史码 `env_missing`。单独的退出码可用来查卡。旧报告保留采集时的匹配结果，需用新版重新探测才能应用更严格的规则。退出码不能单独证明文件缺失。
+
+### 导入前试验个人卡
+
+从两个独立的 Linux 副本各采集一份离线日志报告。正例应含你希望卡片识别的故障，反例可选用症状相似、原因不同的记录。
+
+```sh
+syst probes probe.offline_logs --root /mnt/example --run --json > example.json
+syst probes probe.offline_logs --root /mnt/control --run --json > control.json
+syst cards test my-card.json --report example.json --against control.json --system debian
+```
+
+这一步只读取卡片文件和报告。跳过反例时省略 `--against control.json`。例如个人卡设置 `"mode":"offline","system":"debian","code":"env_missing"`，正例中有完整 203/EXEC 退出行，反例只有标准输出设置失败，预期结果为 `matched`。用 `--json` 获取每张卡的编号、证据码、状态和文件摘要。试验不访问个人卡数据库，不导入，不联网，不显示卡片正文或日志。
+
+| 状态 | 如何理解 |
+| --- | --- |
+| matched | 仅正例命中，或只提供了命中的正例 |
+| both / control_only | 反例也命中，或只有反例命中。请检查样本与证据码 |
+| not_observed | 未观察到该证据，不能据此排除故障 |
+| manual | 未绑定证据码，只能手动检索 |
+| out_of_scope | 场景不符，或系统、版本、架构缺失或不匹配 |
+| unsupported_code | 内置规则不允许这个证据码用于当前场景或平台 |
+
+发行版由用户提供。离线报告不证明版本和架构，因此限定这些字段的卡不会自动命中。试验只核对证据与范围，不评估文案、排序或已安装卡片的编号冲突。退出码 0 表示完成试验。决定导入时，另行执行 `syst cards import my-card.json` 预览并核对摘要。

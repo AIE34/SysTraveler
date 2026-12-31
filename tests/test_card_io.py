@@ -132,3 +132,60 @@ class CardExchange(unittest.TestCase):
         result = search("sampleunique", mode="offline", system="ubuntu")["options"][0]
         self.assertEqual(result["id"], self.key)
         self.assertFalse(result["auto"])
+
+
+class CardTrial(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.draft = self.root / "draft.json"
+        self.good = self.root / "positive.json"
+        self.other = self.root / "negative.json"
+        self.enterContext(patch.object(library, "location", side_effect=AssertionError))
+        self.docs = {}
+        for n, fields in enumerate((dict(code="env_missing", system="debian"), dict(code="unit_stdio"),
+                                    dict(code="unit_namespace"), dict(code="unit_identity"), {},
+                                    dict(code="host.psi"), dict(code="env_missing", system="ubuntu"),
+                                    dict(code="env_missing", arch="arm64"), dict(code="env_missing", mode="live"))):
+            self.docs["user.%032x" % n] = dict(title="PRIVATE", symptoms="s", counter="c", check="x", **fields)
+        card_io.write_file(self.draft, self.docs)
+        self.probe(self.good, ("200/CHDIR", "209/STDOUT"))
+        self.probe(self.other, ("226/NAMESPACE", "209/STDOUT"))
+
+    def probe(self, path, errors):
+        import subprocess
+        sample = self.root / "sample"
+        (sample / "etc").mkdir(parents=True, exist_ok=True)
+        (sample / "etc/os-release").write_text("ID=debian\nNAME=Debian\n")
+        logs = sample / "var/log"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "syslog").write_text("".join(
+            f"systemd[1]: PRIVATE.service: Main process exited, code=exited, status={err}\n" for err in errors))
+        src = Path(__file__).resolve().parents[1] / "src"
+        path.write_bytes(subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", str(src),
+            "probes", "probe.offline_logs", "--root", str(sample), "--run", "--json"], timeout=30))
+
+    def test_trials_are_local_and_match_overlay_rules(self):
+        import hashlib
+        before = self.draft.read_bytes()
+        result = card_io.trial(self.draft, self.good, "debian", self.other)
+        self.assertEqual(result["cards_sha256"], hashlib.sha256(before).hexdigest())
+        self.assertEqual([r["status"] for r in result["cards"]], [
+            "matched", "both", "control_only", "not_observed", "manual", "unsupported_code",
+            "out_of_scope", "out_of_scope", "out_of_scope"])
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertFalse(result["authorized"] or result["imported"])
+        self.assertEqual(card_io.trial(self.draft, self.good)["cards"][0]["status"], "out_of_scope")
+        self.assertEqual(before, self.draft.read_bytes())
+
+    def test_no_duplicate_or_forged_control(self):
+        with self.assertRaises(ValueError):
+            card_io.trial(self.draft, self.good, "debian", self.good)
+        doc = json.loads(self.other.read_bytes())
+        doc["result"]["codes"] = ["env_missing"]
+        self.other.write_text(json.dumps(doc))
+        with self.assertRaises(ValueError):
+            card_io.trial(self.draft, self.good, "debian", self.other)
+        with self.assertRaises(ValueError):
+            card_io.trial(self.draft, self.good, "windows")
+        with self.assertRaises(SystemExit), patch("sys.stderr", new_callable=io.StringIO):
+            card_io.main(["test", str(self.draft), "--report", str(self.good), "--apply"])

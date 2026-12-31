@@ -5,6 +5,18 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "用历史报告试验个人卡，不导入": "Test drafts against historical reports without importing",
+    "离线日志报告": "Offline log report",
+    "可选的反例报告": "Optional negative control report",
+    "请检查个人卡、发行版和离线日志报告，正反例不能相同": "Check draft cards, distribution and offline log reports. Use distinct samples.",
+    "场景或平台不适用，或目标信息不足": "Scope mismatch or incomplete target information",
+    "仅手动检索": "Manual search only",
+    "证据码不适用于此场景": "Code unavailable in this scope",
+    "正反例都命中，请复核": "Both samples match. Review the rule.",
+    "仅反例命中，请复核": "Only the control matches. Review the rule.",
+    "命中正例": "Positive sample matches",
+    "样本中未观察到": "Not observed in samples",
+    "仅试验历史证据，不代表当前故障，未导入": "Historical evidence only. No current diagnosis. Nothing imported.",
     "服务启动路径或环境文件异常": "Service path or environment file issue",
     "服务启动路径或环境文件需要检查": "Check service paths and environment files.",
     "程序也能返回相同退出码。核对同次启动的 Failed at step、文件访问或解释器错误，不能仅凭退出码断定文件缺失": "Applications can return the same codes. Check Failed at step, file access and interpreter errors before assuming a missing file.",

@@ -121,9 +121,83 @@ def import_file(path, apply, expected=None):
     print(f"已导入 {len(cards)} 张个人卡")
 
 
+def trial(path, report_path, system=None, against=None):
+    """Check evidence eligibility for drafts without reading the installed library."""
+    from casebook import eligible
+    from platform_matrix import MATRIX
+    from script_checks import decode, history_states, report_snapshot
+
+    if system is not None and system not in MATRIX:
+        raise ValueError
+    raw = read_snapshot(path)
+    cards = parse(raw)
+    if not cards:
+        raise ValueError
+
+    def load_report(source):
+        data = report_snapshot(source)
+        doc = decode(data)
+        history_states(doc)
+        return set(doc["result"]["codes"]), hashlib.sha256(data).hexdigest()
+
+    positive, digest = load_report(report_path)
+    negative, other = (load_report(against) if against is not None else (None, None))
+    if other == digest:
+        raise ValueError
+    context = dict(mode="offline", system=system)
+    base = eligible(**context)
+    projected = {card.key: card.signals for card in library.overlay(base, context, False, cards)}
+    rows = []
+    for key, card in cards.items():
+        code = card.get("code")
+        if key not in projected:
+            state = "out_of_scope"
+        elif not code:
+            state = "manual"
+        elif not projected[key]:
+            state = "unsupported_code"
+        elif negative is not None and code in negative:
+            state = "both" if code in positive else "control_only"
+        else:
+            state = "matched" if code in positive else "not_observed"
+        rows.append(dict(id=key, code=code, status=state))
+    return dict(schema="syst.cards.test/1", read_only=True, authorized=False, imported=False,
+                scope="history", system=system, cards_sha256=hashlib.sha256(raw).hexdigest(),
+                report_sha256=digest, control_sha256=other, cards=rows)
+
+
+def trial_cli(argv):
+    parser = argparse.ArgumentParser(prog="syst cards test", description=tr("用历史报告试验个人卡，不导入"))
+    parser.add_argument("file", type=Path)
+    parser.add_argument("--report", required=True, type=Path, help=tr("离线日志报告"))
+    parser.add_argument("--against", type=Path, help=tr("可选的反例报告"))
+    parser.add_argument("--system", help=tr("目标发行版 ID"))
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        result = trial(args.file, args.report, args.system, args.against)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        print(tr("请检查个人卡、发行版和离线日志报告，正反例不能相同"), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        labels = {"out_of_scope": "场景或平台不适用，或目标信息不足", "manual": "仅手动检索",
+                  "unsupported_code": "证据码不适用于此场景", "both": "正反例都命中，请复核",
+                  "control_only": "仅反例命中，请复核", "matched": "命中正例",
+                  "not_observed": "样本中未观察到"}
+        print(tr("仅试验历史证据，不代表当前故障，未导入"))
+        for row in result["cards"]:
+            print(row["id"])
+            print(" ", row["code"] or "-", tr(labels[row["status"]]))
+    return 0
+
+
 def main(argv):
+    if argv[:1] == ["test"]:
+        return trial_cli(argv[1:])
     parser = argparse.ArgumentParser(prog="syst cards", description="个人知识卡交换，直接运行 syst cards 可交互编辑")
-    parser.add_argument("action", choices=("template", "export", "import"))
+    parser.add_argument("action", choices=("template", "export", "import"), metavar="{template,export,import,test}")
     parser.add_argument("file", type=Path)
     parser.add_argument("--apply", action="store_true", help="确认写入导入的个人卡")
     parser.add_argument("--expect-sha256", metavar="SHA256", help=tr("导入前核对预览时的文件摘要"))

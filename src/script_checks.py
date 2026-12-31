@@ -49,6 +49,56 @@ def conditions(raw):
     return system, expected
 
 
+def _check_kernel_pairs(boot):
+    """只核对报告中已有的内核与镜像清单，不解析或打开任何路径。"""
+    if boot["status"] not in ("clear", "clue"):
+        return
+    kernels, images = boot["kernels"], boot["initramfs"]
+    invalid = "启动配对结论与文件清单不一致"
+    if not isinstance(kernels, list) or not kernels or not isinstance(images, list):
+        raise ValueError(invalid)
+    from boot_health import _classify_boot_files
+
+    inventory = {}
+    for entry in kernels + images:
+        name = entry["name"]
+        if not isinstance(name, str) or "/" in name or name in inventory:
+            raise ValueError(invalid)
+        inventory[name] = entry["bytes"]
+    parsed = _classify_boot_files(inventory, boot["distro_id"])
+    for supplied, expected in zip((kernels, images), parsed):
+        if len(supplied) != len(expected):
+            raise ValueError(invalid)
+        for row, ref in zip(supplied, expected):
+            if any(row[k] != ref[k] for k in ("name", "path", "key", "naming")):
+                raise ValueError(invalid)
+    owners = {(k["key"], k["naming"]): k["name"] for k in kernels}
+    if len(owners) != len(kernels):
+        raise ValueError(invalid)
+    orphans = []
+    by_key = {}
+    for image, ref in zip(images, parsed[1]):
+        owner = owners.get((image["key"], image["naming"]))
+        if image["matched_kernel"] != owner or image["fallback"] is not ref["fallback"]:
+            raise ValueError(invalid)
+        if owner is None and image["naming"] != "rescue":
+            orphans.append({k: image[k] for k in ("name", "key", "fallback")})
+        if type(image["bytes"]) is not int or image["bytes"] < 0:
+            raise ValueError(invalid)
+        by_key.setdefault((image["key"], image["naming"]), []).append(image)
+    pairs = []
+    for kernel in kernels:
+        matches = by_key.get((kernel["key"], kernel["naming"]), [])
+        names = [item["name"] for item in matches]
+        if (type(kernel["bytes"]) is not int or kernel["bytes"] <= 0
+                or (kernel["naming"] == "versioned" and kernel["modules_present"] is not True)
+                or not matches or names != kernel["matched_initramfs"] or any(not item["bytes"] for item in matches)):
+            raise ValueError(invalid)
+        pairs.append(dict(kernel=kernel["name"], key=kernel["key"], initramfs=names))
+    if boot["pairing"]["paired_kernels"] != pairs or boot["pairing"]["orphan_initramfs"] != orphans:
+        raise ValueError(invalid)
+
+
 def linux_states(report):
     """只投影离线目录的状态和矩阵 ID。报告内的路径仅用于一致性核对。"""
     from boot_health import SCHEMA_VERSION as boot_schema, pairing_status
@@ -77,6 +127,7 @@ def linux_states(report):
                        or part["distro_id"] != distro or part["executed_target_programs"] is not False
                        for part in (platform, boot))):
             raise ValueError("需要独立且身份一致的 Linux 离线目录报告")
+        _check_kernel_pairs(boot)
         result = {k: platform["components"][k]["status"] for k in COMPONENTS}
         result.update(distro=distro, boot_health=boot["status"])
     except (KeyError, TypeError) as exc:
@@ -130,7 +181,10 @@ def history_states(report):
 
 
 def observations(raw, system):
-    report = decode(raw)
+    return _project(decode(raw), system)
+
+
+def _project(report, system):
     if system == "linux":
         return linux_states(report)
     if system == "linux-logs":
@@ -184,3 +238,52 @@ def check(path, key, report_path, confirm=None):
         raise ValueError("确认码不符，请重新核对规则和报告")
     selected = {k: actual[k] for k in expected}
     return dict(result, evaluated=True, actual=selected, matched=selected == expected)
+
+
+def check_all(path, report_path, confirm=None):
+    """Compare one immutable report snapshot with every applicable registered rule."""
+    from script_registry import digest, inspect_registry, read_file, trusted
+
+    registry = inspect_registry(path, include_rules=True)
+    if not registry.get("matches"):
+        raise ValueError("需要先登记并核对同一份清单")
+    report_path = report_path.absolute()
+    trusted(report_path.parent)
+    raw = read_file(report_path, 128 * 1024)
+    report = decode(raw)
+    if report.get("schema") == "syst.capabilities/1":
+        system = "linux"
+    elif report.get("schema") == "syst.boot_files/1" and report.get("system") in ("windows", "macos"):
+        system = report["system"]
+    elif report.get("probe") == "probe.offline_logs":
+        system = "linux-logs"
+    else:
+        raise ValueError("无法确认报告类型")
+    actual = _project(report, system)
+    rows = []
+    skipped = {"native": 0, "other_system": 0}
+    for entry in registry["scripts"]:
+        key = entry["id"]
+        rule = registry["rules"].get(key)
+        if rule is None:
+            skipped["native"] += 1
+        elif rule["system"] != system:
+            skipped["other_system"] += 1
+        else:
+            rows.append(dict(id=key, expected=rule["expected"]))
+    if not rows:
+        raise ValueError("没有适用于这份报告的已登记规则")
+    sha = hashlib.sha256(raw).hexdigest()
+    token = "batch-" + digest(["syst.check.batch/1", registry["digest"], sha, system, rows])
+    result = dict(schema="syst.check.batch/1", system=system, rules=rows, skipped=skipped,
+                  report_sha256=sha, evaluated=False, read_only=True, authorized=False)
+    if system == "linux-logs":
+        result["scope"] = "history"
+    if confirm is None:
+        return dict(result, confirmation=token)
+    if confirm != token:
+        raise ValueError("确认码不符，请重新核对规则和报告")
+    for row in rows:
+        selected = {key: actual[key] for key in row["expected"]}
+        row.update(actual=selected, matched=selected == row["expected"])
+    return dict(result, evaluated=True, matched_count=sum(row["matched"] for row in rows))

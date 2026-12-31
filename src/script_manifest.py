@@ -94,9 +94,35 @@ def rule_template(folder, system):
                 registered=False, authorized=False)
 
 
+def show_batch(report):
+    from i18n import get_mode, raw_output
+    zh = get_mode() == "zh"
+    with raw_output():
+        print(report["system"], "SHA-256", report["report_sha256"])
+        if report.get("scope") == "history":
+            print(tr("只比较历史线索，未命中不能排除当前故障"))
+        for row in report["rules"]:
+            print(row["id"], ", ".join(f"{k}={v}" for k, v in sorted(row["expected"].items())))
+            if report["evaluated"]:
+                mismatches = [f"{k}={v}" for k, v in row["actual"].items() if row["expected"][k] != v]
+                if mismatches:
+                    print("  " + ("不符，实际为 " if zh else "Mismatch, observed ") + ", ".join(mismatches))
+                else:
+                    print("  " + ("条件吻合" if zh else "Match"))
+        skipped = report["skipped"]
+        print("跳过原生脚本" if zh else "Skipped native scripts", skipped["native"],
+              "其他报告类型" if zh else "Other report types", skipped["other_system"])
+        if report["evaluated"]:
+            print("吻合" if zh else "Matched", report["matched_count"], "/", len(report["rules"]))
+        else:
+            print("仅预览。确认整组后追加 --confirm" if zh else "Preview. Confirm the batch with --confirm",
+                  report["confirmation"])
+        print("只读比较，不授权修复。" if zh else "Read-only comparison. No repair authorized.")
+
+
 def main(argv):
-    parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("管理禁用清单，check 只比较报告字段"))
-    parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister", "check"))
+    parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("管理禁用清单。check 比较单条规则，check-all 批量比较同类规则"))
+    parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister", "check", "check-all"))
     parser.add_argument("file", type=Path, nargs="?")
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果"))
     parser.add_argument("--confirm", help=tr("提供对应操作预览中的确认码"))
@@ -109,15 +135,26 @@ def main(argv):
     if args.action == "check":
         if not args.file or not args.id or not args.report:
             parser.error("check 需要清单文件、--id 和 --report")
+    elif args.action == "check-all":
+        if not args.file or args.id is not None or not args.report:
+            parser.error(tr("check-all 需要清单和 --report，不接受 --id"))
     elif args.id is not None or args.report is not None:
-        parser.error("--id 和 --report 仅用于 check")
+        parser.error(tr("--id 仅用于 check，--report 用于 check 和 check-all"))
     if args.action in ("template", "preview", "register") and args.file is None:
         parser.error("需要指定清单文件")
     if args.action == "unregister" and args.file is not None:
         parser.error("撤销登记不接受文件路径")
-    if args.confirm is not None and args.action not in ("register", "unregister", "check"):
-        parser.error("--confirm 仅用于 register、unregister 或 check")
+    if args.confirm is not None and args.action not in ("register", "unregister", "check", "check-all"):
+        parser.error(tr("--confirm 仅用于 register、unregister、check 或 check-all"))
     try:
+        if args.action == "check-all":
+            from script_checks import check_all
+            result = check_all(args.file, args.report, args.confirm)
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                show_batch(result)
+            return 0
         if args.action == "check":
             from script_checks import check
             result = check(args.file, args.id, args.report, args.confirm)

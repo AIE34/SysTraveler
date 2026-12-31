@@ -4,6 +4,12 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.10.0 批量核对个人规则
+
+在 Debian 13 的临时私有目录使用打包版 `scripts register` 和 `scripts check-all`，预览后确认。用上节两种架构五阶段实验的修复前、修复后、回滚后三段串口记录分别生成 `probe.offline_logs` 报告，两条历史规则中挂载依赖匹配数依次为 1、0、1，两架构一致。Windows 和 macOS 为合成目录的 boot-files 报告，Linux 为 Debian 合成目录的 capabilities 报告。正常配对通过、将镜像大小篡改为零后拒绝。核对 JSON 与 ASCII 结果，原生脚本未执行。未开放 Windows 登记。
+
+本地打包校验通过。全套 836 项，834 通过，2 项托管测试跳过。
+
 ## v3.9.0 修复证据对比
 
 2026-12-31 在 Debian 13 amd64 上用 QEMU 10.0.13 TCG 和 6.12.117+deb13 内核重新运行[五阶段实验](../lab/qemu-fstab.md)。之前的临时工作区已失效，未用文档中的旧摘要替代实际启动。

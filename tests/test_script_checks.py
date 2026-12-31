@@ -73,6 +73,62 @@ class CheckCLI(unittest.TestCase):
         self.cli(*register, "--confirm", token)
         self.cli(*self.args, "--confirm", token, ok=False)
 
+    def test_batch_is_confirmed_as_one_snapshot_and_skips_native(self):
+        for name in ("ntoskrnl.exe", "winload.efi"):
+            path = self.root / "Windows/System32" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"sample")
+        report = self.cli("boot-files", ".")
+        self.report.write_text(json.dumps(report))
+        entries = []
+        for key, system, test in (("boot", "windows", {"kernel": "present"}),
+                                  ("other", "macos", {"launchd": "present"}),
+                                  ("loader", "windows", {"winload_efi": "empty"})):
+            name = key + ".syst"
+            (self.root / name).write_text(json.dumps(dict(schema="syst.check/1", system=system, all=test)))
+            entries.append(dict(id="user." + key, file=name, purpose="check", permission="read", enabled=False))
+        native = self.root / "never.py"
+        native.write_text("open('executed', 'w').close()")
+        entries.append(dict(id="user.native", file=native.name, purpose="check", permission="read", enabled=False))
+        (self.root / "manifest.json").write_text(json.dumps(dict(schema="syst.scripts/1", scripts=entries)))
+        args = ["scripts", "check-all", "manifest.json", "--report", self.report.name]
+        self.cli(*args, ok=False)
+        register = ["scripts", "register", "manifest.json"]
+        self.cli(*register, "--confirm", self.cli(*register)["digest"])
+        preview = self.cli(*args)
+        token = preview["confirmation"]
+        self.assertFalse(preview["evaluated"])
+        self.assertEqual(preview["skipped"], dict(native=1, other_system=1))
+        self.assertNotIn("matched", json.dumps(preview))
+        self.assertNotIn("actual", json.dumps(preview))
+        self.assertEqual([r["id"] for r in preview["rules"]], ["user.boot", "user.loader"])
+        single = self.cli(*self.args)["confirmation"]
+        self.cli(*args, "--confirm", single, ok=False)
+        self.cli(*self.args, "--confirm", token, ok=False)
+        result = self.cli(*args, "--confirm", token)
+        self.assertEqual([r["matched"] for r in result["rules"]], [True, False])
+        self.assertEqual(result["matched_count"], 1)
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["authorized"])
+        self.assertNotIn(str(self.root), json.dumps(result))
+        self.report.write_text(json.dumps(report) + "\n")
+        self.cli(*args, "--confirm", token, ok=False)
+        self.report.write_text(json.dumps(report))
+        native.write_text("raise RuntimeError()")
+        self.cli(*args, "--confirm", token, ok=False)
+        self.assertFalse((self.root / "executed").exists())
+
+    def test_batch_rejects_unsupported_or_inapplicable_report(self):
+        self.prepare("macos")
+        args = ["scripts", "check-all", "manifest.json", "--report", self.report.name]
+        for other in ({}, {"schema": "syst.boot_files/1", "system": "ambiguous"},
+                      {"schema": "syst.boot_files/1", "read_only": True, "authorized": False,
+                       "system": "windows", "candidates": {"windows": dict(
+                           kernel="present", system_hive="present", loader="unconfirmed",
+                           winload_efi="unconfirmed", winload_exe="unconfirmed")}}):
+            self.report.write_text(json.dumps(other))
+            self.cli(*args, ok=False)
+
     def test_missing_boot_uuid_matches_historical_summary_only(self):
         self.match_history("mount: /boot/efi: can't find UUID=C707-7421.", "boot_uuid")
 
@@ -100,6 +156,13 @@ class CheckCLI(unittest.TestCase):
         result = self.cli(*self.args, "--confirm", token)
         self.assertTrue(result["matched"])
         self.assertEqual(result["scope"], "history")
+        args = ["scripts", "check-all", "manifest.json", "--report", self.report.name]
+        preview = self.cli(*args)
+        self.assertEqual(preview["scope"], "history")
+        batch = self.cli(*args, "--confirm", preview["confirmation"])
+        self.assertEqual(batch["matched_count"], 1)
+        self.assertEqual(batch["scope"], "history")
+        self.assertNotIn("private-", str(batch))
         self.assertFalse(result["authorized"])
         self.assertNotIn("private-", str(result))
 
@@ -143,6 +206,30 @@ class CheckCLI(unittest.TestCase):
                        dict(detail=doc["result"]["detail"][:1] * 2)):
             with self.assertRaises(ValueError):
                 observations(json.dumps(dict(doc, result=dict(doc["result"], **change))).encode(), "linux-logs")
+
+    def test_clear_needs_nonempty_matching_files_in_inventory(self):
+        target = self.root / "debian"
+        for folder in ("etc", "boot/grub", "usr/lib/modules/6.1"):
+            (target / folder).mkdir(parents=True)
+        (target / "etc/os-release").write_text("ID=debian\nNAME=Debian\n")
+        (target / "boot/vmlinuz-6.1").write_bytes(b"kernel")
+        (target / "boot/initrd.img-6.1").write_bytes(b"image")
+        (target / "boot/grub/grub.cfg").write_text("linux /vmlinuz-6.1\ninitrd /initrd.img-6.1\n")
+        report = self.cli("capabilities", "--target", str(target))
+        self.assertEqual(observations(json.dumps(report).encode(), "linux")["boot_health"], "clear")
+        boot = report["boot_health"]
+        kernel, = boot["kernels"]
+        image, = boot["initramfs"]
+        for change in (dict(kernels=[]), dict(kernels=[dict(kernel, modules_present=False)]),
+                       dict(initramfs=[dict(image, key="6.2")]), dict(initramfs=[dict(image, bytes=0)]),
+                       dict(initramfs=[dict(image, bytes=True)]),
+                       dict(initramfs=[dict(image, matched_kernel=None)]),
+                       dict(initramfs=[dict(image, path="boot/initrd.img-6.2")]),
+                       dict(initramfs=[image, image]),
+                       dict(pairing=dict(boot["pairing"], paired_kernels=[{}]))):
+            altered = dict(report, boot_health=dict(boot, **change))
+            with self.assertRaises(ValueError):
+                observations(json.dumps(altered).encode(), "linux")
 
     def test_linux_cli_requires_consistent_target_evidence(self):
         target = self.root / "private-target"

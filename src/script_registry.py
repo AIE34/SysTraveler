@@ -128,7 +128,7 @@ def register(path, confirm):
                 authorized=False, read_only=confirm is None)
 
 
-def inspect_registry(path=None, *, remove=False, confirm=None):
+def inspect_registry(path=None, *, remove=False, confirm=None, include_rules=False):
     """只读取登记元数据。仅当用户另行提供清单时才对其文件重新计算摘要。"""
     from card_io import unique
     target = location()
@@ -157,8 +157,10 @@ def inspect_registry(path=None, *, remove=False, confirm=None):
     token = digest(data)
     report = dict(data, digest=token, registered=True, authorized=False, read_only=True)
     if path is not None:
-        current, _ = snapshot(path)
+        current, rules = snapshot(path)
         report["matches"] = current == data
+        if include_rules and report["matches"]:
+            report["rules"] = rules
     if remove:
         report["confirmation"] = "unregister-" + token
         if confirm is not None:

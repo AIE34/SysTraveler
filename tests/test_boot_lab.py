@@ -174,3 +174,107 @@ class BootLabTests(unittest.TestCase):
             self.skipTest("symlinks unavailable")
         with self.assertRaises(ValueError):
             lab.rehearse(self.root, "bcd", lab.sha(self.bcd))
+
+
+def lab_volume(bcd):
+    """FAT32 directory fixture with the same names as mtools, no OS volumes."""
+    raw = bytearray(64 * 1024 * 1024)
+    raw[:3] = b"\xeb\x58\x90"
+    struct.pack_into("<HBHBHHBH", raw, 11, 512, 1, 32, 2, 0, 0, 248, 0)
+    struct.pack_into("<IIIHHIHH", raw, 28, 0, len(raw) // 512, 1009, 0, 0, 2, 1, 6)
+    raw[71:90] = b"SYSTLAB    FAT32   "
+    raw[510:512] = b"\x55\xaa"
+    raw[3072:3584] = raw[:512]
+    for start in (32 * 512, 1041 * 512):
+        for index in range(6 + len(bcd) // 512):
+            value = 0x0FFFFFF8 if index == 0 else 0x0FFFFFFF
+            if 6 <= index < 5 + len(bcd) // 512:
+                value = index + 1
+            struct.pack_into("<I", raw, start + 4 * index, value)
+    base = 2050 * 512
+
+    def entry(name, kind, cluster, size=0):
+        return struct.pack("<11sB14xHI", name.ljust(11, b" "), kind, cluster, size)
+
+    def long_name(name, checksum):
+        data = (name + "\0").encode("utf-16le").ljust(26, b"\xff")
+        return struct.pack("<B10sBxB12s2x4s", 65, data[:10], 15, checksum, data[10:22], data[22:])
+
+    for i, children in enumerate((
+        entry(b"SYSTLAB", 8, 0) + entry(b"EFI", 16, 3),
+        long_name("Microsoft", 216) + entry(b"MICROS~1", 16, 4),
+        long_name("Boot", 221) + entry(b"BOOT", 16, 5),
+        entry(b"BCD", 32, 6, len(bcd)),
+    )):
+        if i:
+            children = entry(b".", 16, i + 2) + entry(b"..", 16, 0 if i == 1 else i + 1) + children
+        start = base + 512 * i
+        raw[start:start + len(children)] = children
+    raw[base + 2048:base + 2048 + len(bcd)] = bcd
+    return raw
+
+
+class VolumeTests(unittest.TestCase):
+    def test_fat32_rollback_and_scope(self):
+        import esp_lab
+        ref = BootLabTests.hive()
+        img = lab_volume(ref)
+        pos = esp_lab.locate(img, len(ref))
+        expected = lab.sha(img)
+        img[pos + 508] ^= 1
+        original = lab.sha(img)
+        result = esp_lab.simulate(img, ref, lab.state, lab.sha)
+        self.assertEqual(result["after_image_sha256"], expected)
+        self.assertEqual(result["restored_sha256"], original)
+        self.assertEqual(lab.sha(img), original)
+        seen = []
+
+        def fail(kind, data):
+            seen.append(bytes(data))
+            raise ValueError("interrupted")
+
+        with self.assertRaisesRegex(ValueError, "interrupted"):
+            esp_lab.simulate(img, ref, fail, lab.sha)
+        self.assertEqual(seen, [ref])
+        self.assertEqual(lab.sha(img), original)
+
+    def test_reject_ambiguous_or_inconsistent_layout(self):
+        import esp_lab
+        ref = BootLabTests.hive()
+        img = lab_volume(ref)
+        base = 2050 * 512
+        for offset in (11, 3072, 32 * 512 + 24, base + 64, base + 512 + 65,
+                       base + 1024 + 26, base + 1536 + 90, base + 1536 + 92):
+            img[offset] ^= 1
+            with self.assertRaises(ValueError):
+                esp_lab.locate(img, len(ref))
+            img[offset] ^= 1
+        for sector in (32, 1041):
+            struct.pack_into("<I", img, sector * 512 + 24, 6)
+        with self.assertRaises(ValueError):
+            esp_lab.locate(img, len(ref))
+
+    def test_preview_binds_entire_volume_and_rejects_other_content(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "broken").mkdir()
+        (root / "reference").mkdir()
+        ref = BootLabTests.hive()
+        (root / "reference/BCD").write_bytes(ref)
+        path = root / "broken/esp.img"
+        image = lab_volume(ref)
+        args = (root, "bcd-esp", lab.sha(ref))
+        path.write_bytes(image)
+        with self.assertRaises(ValueError):
+            lab.rehearse(*args)
+        image[2054 * 512 + 508] ^= 1
+        path.write_bytes(image)
+        plan = lab.rehearse(*args)
+        self.assertFalse(plan["simulated"] or plan["authorized"])
+        image[-1] ^= 1
+        path.write_bytes(image)
+        with self.assertRaisesRegex(ValueError, "确认码"):
+            lab.rehearse(*args, plan["confirmation"])
+        image[2054 * 512 + 4096] ^= 1
+        path.write_bytes(image)
+        with self.assertRaisesRegex(ValueError, "校验字段"):
+            lab.rehearse(*args)

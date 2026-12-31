@@ -98,6 +98,23 @@ class HostedBootFiles(unittest.TestCase):
             self.assertEqual(result["restored_sha256"], hashlib.sha256(damaged).hexdigest())
             self.assertEqual(result["after"], "consistent_header" if kind == "bcd" else "reported")
             print("Hosted boot-lab memory rollback passed", kind)
+            if kind == "bcd":
+                from test_boot_lab import lab_volume
+                image = bad.parent / "esp.img"
+                data = lab_volume(reference)
+                expected = hashlib.sha256(data).hexdigest()
+                data[2054 * 512 + 508] ^= 1
+                before = hashlib.sha256(data).hexdigest()
+                image.write_bytes(data)
+                del data
+                volume = [("bcd-esp" if arg == "bcd" else arg) for arg in args]
+                plan = json.loads(subprocess.check_output(volume, timeout=30))
+                result = json.loads(subprocess.check_output(volume + ["--confirm", plan["confirmation"]], timeout=30))
+                self.assertEqual(result["after_image_sha256"], expected)
+                self.assertEqual(result["restored_sha256"], before)
+                self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), before)
+                self.assertFalse(result["authorized"])
+                print("Hosted standalone BCD in synthetic FAT32 rollback passed")
         self.assertEqual(bad.read_bytes(), damaged)
         self.assertEqual(good.read_bytes(), reference)
 

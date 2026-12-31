@@ -677,6 +677,8 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         return read_bytes(relative, limit) if 0 < limit <= 4096 else None
 
     def read_boot_sample(relative):
+        if relative == "broken/esp.img":
+            return read_bytes(relative, 64 * 1024 * 1024 + 1, whole=True)
         if relative not in ("broken/BCD", "reference/BCD",
                             "broken/SystemVersion.plist", "reference/SystemVersion.plist"):
             return None

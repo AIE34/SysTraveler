@@ -4,6 +4,14 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.11.0 FAT32 实验卷回滚
+
+在 Debian 13 按[实验卷步骤](../doc/usage.md#fat32-实验卷演练)用 mkfs.fat 4.2、mmd、mcopy 和合成 BCD 创建新卷。打包版 boot-lab bcd-esp 通过 ASCII 和 JSON 预览、错误确认码拒绝、内存校验字段恢复及整卷摘要回滚检查。用另一份临时镜像独立替入参考 BCD，所得摘要与演练中间态一致。fsck.fat -n 核对两卷均通过，mtype 提取并逐字节比较了原始和恢复的 BCD。未挂载或写回输入。
+
+单测覆盖双 FAT 冲突、链循环、额外目录项、长文件名篡改、父路径冲突、其他内容变化、健康样本、卷摘要失效和验证异常。Windows 托管任务另用 bcdedit 新建独立空库，符合边界时才放入合成布局。未验证系统 BCD、引导对象或 Windows 启动。
+
+本地打包校验通过。全套 844 项，842 通过，2 项托管测试跳过。
+
 ## v3.10.2 服务标准流诊断
 
 QEMU TCG x86_64 Debian 13 客机，直接加载内核与 initramfs，在已修复的合成三分区盘副本中设置六个一次性服务。分别将 StandardInput、StandardOutput、StandardError 指向 file:/dev/null/unavailable，另外两项使用缺失的工作目录和程序，一项正常退出。串口出现 208/STDIN、209/STDOUT、222/STDERR、200/CHDIR、203/EXEC 及正常退出，抵达登录提示。QEMU 快照前后盘摘要一致。

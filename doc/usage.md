@@ -811,3 +811,38 @@ syst scripts check-all scripts.json --report report.json
 `syst probes probe.offline_logs --root /mnt/linux-copy --run --json` 把 systemd 服务进程退出记录中的 `208/STDIN`、`209/STDOUT`、`222/STDERR` 归到历史线索 `unit_stdio`。可在 linux-logs 规则里核对该字段。普通服务启动失败单列为 `unit_start`，只有明确的依赖失败才列为 `dependency`。
 
 用 `syst search --plan service.stdio` 查看排查步骤。请从同一次启动的首条报错确认是否有 Failed at step，再核对输入、输出或错误输出对应的路径、设备和挂载顺序。程序自身也可能返回相同退出码，不能据此关闭日志或放宽访问权限。
+
+### FAT32 实验卷演练
+
+`syst boot-lab bcd-esp DIR --reference-sha256 SHA256 --json` 在内存中核对一个独立 FAT32 镜像里的 EFI/Microsoft/Boot/BCD。只演练基块校验字段损坏、其余字节与同一来源参考文件完全一致的情况。使用实验前另存的参考 BCD 摘要。不要使用真实 ESP、设备、用户文件或整个系统盘。
+
+在仓库根目录用 Debian 13 的 dosfstools 4.2 和 mtools 创建合成案例。以下脚本在新临时目录生成 64 MiB 文件，无需挂载。示例 BCD 只有格式测试所需的结构。
+
+```sh
+(
+set -eu
+umask 077
+d=$(mktemp -d)
+mkdir "$d/reference" "$d/broken"
+PYTHONPATH=src:tests python3 -B - "$d" <<'PY'
+import sys
+from pathlib import Path
+from test_boot_lab import BootLabTests
+root = Path(sys.argv[1])
+data = bytearray(BootLabTests.hive())
+(root / "reference/BCD").write_bytes(data)
+data[508] ^= 1
+(root / "BCD").write_bytes(data)
+PY
+cd "$d"
+sha256sum reference/BCD
+mkfs.fat -F 32 -s 1 -n SYSTLAB -C broken/esp.img 65536
+mmd -i broken/esp.img ::/EFI ::/EFI/Microsoft ::/EFI/Microsoft/Boot
+mcopy -i broken/esp.img BCD ::/EFI/Microsoft/Boot/BCD
+printf 'DIR=%s\n' "$d"
+)
+```
+
+首次只预览。核对 `source_sha256`（整卷）、`reference_sha256`（参考 BCD）以及 `change` 后，追加 `--confirm` 和原样确认码。程序逐项核对布局、两份 FAT、固定目录项和连续簇链。内存中保留原卷，仅替换四字节校验字段，重新读取并验证，再回滚并逐字节比较整卷。`after_image_sha256` 为演练中间态，`restored_sha256` 应与原卷一致。
+
+仅接受上述生成器的固定布局。不同格式化参数、额外文件、链不连续、文件内容另有差异或参考摘要不匹配都会拒绝。此功能不分析 BCD 的启动对象，不写盘，不验证 Windows 能否启动。

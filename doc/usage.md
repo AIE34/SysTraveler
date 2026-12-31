@@ -868,3 +868,5 @@ syst search --report offline-logs.json --system debian --json
 第二步可在断开目标后运行。省略 `--system` 时不会推断发行版。只支持完整的 `probe.offline_logs` 报告，最大 128 KiB，拒绝链接、截断、重复字段或明细与汇总不一致的输入。检查只能核对报告内部一致性，不能证明文件来源。
 
 结果列出命中的历史证据码、卡片编号和复核入口。比如 `unit_stdio` 对应 `syst search --plan service.stdio`。启用的个人卡可按已有证据码参与本地匹配。报告里的摘要、路径和原文不参与检索。只查本机知识库，不能同时指定 `--online` 或 `--local`。无命中不排除故障，有命中也不能证明问题仍然存在。程序不会重读目标、运行脚本或授权写盘。
+
+`repair-report compare` 也识别 [ARM64 U-Boot 实验](../lab/qemu-fstab.md#arm64-u-boot-与-extlinux)。菜单配置与串口加载证据分别核对。仅出现 ARM64 标记、缺失盘内加载记录或内核和 initrd 版本不同，均不能确认本次启动。

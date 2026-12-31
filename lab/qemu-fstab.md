@@ -180,3 +180,16 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-parent-efi /path/t
 本地保存这些材料。对外仅分享命令输出的脱敏结论。对比工具不会重读分区字节，分区不变由实验脚本在每次写入后单独比对。
 
 ARM64 TCG 的 `arm64-debian-split-efi` 场景曾在 30 秒内未识别正常的父设备。该场景现在给两个设备各 90 秒等待时间，单次目标启动上限 300 秒。如果日志同时包含父挂载依赖失败，仍须保留为证据不足，不能用子挂载失败代替单独的 ESP 故障。
+
+## ARM64 U-Boot 与 extlinux
+
+在最小 ARM64 演练环境的主机工具目录追加解包 Debian 的 u-boot-qemu（含 usr/lib/u-boot/qemu_arm64/u-boot.bin）。ARM64 文件目录需包含 util-linux 的 blkid、fdisk 的 sfdisk、mount、busybox-static、Python 3.13、库和已运行 depmod 的单一内核。使用未压缩的 ARM64 Image，实验文件名为 vmlinuz-版本号。
+
+```sh
+bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-uboot /path/to/arm64
+syst repair-report compare /path/to/retained-workspace --json
+```
+
+三次目标启动使用 QEMU virt、U-Boot 和只读 GPT 副本，不传 -kernel、-initrd 或 -append。盘内第二分区为 128 MiB ext4，标记为可启动。U-Boot 先尝试 EFI 管理器和 fw-cfg，未找到后回退到 virtio 第二分区。判据要求日志依次包含 U-Boot 版本、第二分区的 extlinux 菜单与启动方式、同版本内核与 initrd 的读取、实验启动参数、内核移交和客机标记。只有修复与回滚使用直接加载的救援内核。
+
+运行后用 `syst capabilities --target DIR --json` 检查独立的目标目录副本时，将该实验的 kernel 目录内容放在副本的 boot 目录。菜单内的路径相对于这个启动分区。只读检查不能确认固件实际选择了哪一项。仅覆盖实验固件、最小 init 和挂载，不验证实体板、Secure Boot、systemd 或登录。

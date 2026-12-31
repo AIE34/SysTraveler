@@ -94,6 +94,39 @@ class Compare(unittest.TestCase):
         self.seal()
         self.assertEqual(compare(self.root)["status"], "inconclusive")
 
+    def test_uboot_profile_needs_ordered_disk_loading_and_matching_versions(self):
+        fixture = lab.CycleEvidence()
+        fixture.root = self.root
+        row = "UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro 0 2\n"
+        fixture.evidence(custom=(row + f"# syst-case {self.case} arm64-uboot\n").encode())
+        boot = ("U-Boot 2025.01-3+deb13u1 (demo)\n"
+                "  1  extlinux     ready   virtio       2  virtio-blk#32.bootdev.par /extlinux/extlinux.conf\n"
+                "** Booting bootflow 'virtio-blk#32.bootdev.part_2' with extlinux\n"
+                "Retrieving file: /vmlinuz-6.12.117+deb13-arm64\n"
+                "Retrieving file: /initrd.img-6.12.117+deb13-arm64\n"
+                "append: console=ttyAMA0 panic=-1 quiet stage=boot syst_extlinux\n"
+                "Starting kernel ...\n")
+        for stage in STAGES:
+            path = self.root / (stage + ".log")
+            head = f"SYSTCASE {self.case} arm64-uboot {stage}\n"
+            marker = "SYST-INIT\nSYST-ARM64"
+            if stage not in ("fix", "back"):
+                head += boot
+                marker += "\nSYST-EXTLINUX"
+            path.write_bytes((head + path.read_text().replace("SYST-INIT", marker)).encode())
+        self.seal()
+        self.assertIn("U-Boot / extlinux", self.cli())
+        path = self.root / "fixed.log"
+        raw = path.read_bytes()
+        for source, replacement in ((b"part_2", b"part_1"), (b"initrd.img-6.12", b"initrd.img-6.11"),
+                                    (b"SYST-EXTLINUX\n", b""), (b"U-Boot", b"Other"),
+                                    (b"Starting kernel ...", b""), (b"append:", b"Retrieving file: extra\nappend:")):
+            path.write_bytes(raw.replace(source, replacement))
+            self.seal()
+            result = compare(self.root)
+            self.assertEqual(result["status"], "inconclusive")
+            self.assertIsNone(result["recovered"])
+
     def test_parent_failure_masks_the_injected_esp_fault(self):
         profile = "arm64-debian-split-efi"
         fixture = lab.CycleEvidence()

@@ -4,6 +4,12 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.12.1 ARM64 U-Boot 实验
+
+Debian 13 amd64 的 QEMU 10.0.13 TCG，virt、U-Boot 2025.01-3+deb13u1、Linux 6.12.117+deb13-arm64。未标记 GPT 第二分区时固件未选到菜单。另建实验镜像，按[实验步骤](../lab/qemu-fstab.md#arm64-u-boot-与-extlinux)设置启动标记，三次只读目标启动均由 U-Boot 从第二分区读取菜单及同版本内核与 initrd。初始 /boot UUID 失配，救援预览不改盘，审批修复后挂载成功，审批回滚后复现失配。备份和恢复的 fstab 摘要相同，启动分区前后字节相同。
+
+最终打包版 repair-report compare 的中文和 JSON 均确认修复、回滚。capabilities --target 在复制实验分区内容的目录中识别到第 3 行的默认项和同版本配对。另测错误分区、取件冲突、缺少固件或启动标记。未验证物理板卡、认证或完整发行版启动。打包校验通过，854 项中 852 通过，2 项托管测试跳过。
+
 ## v3.12.0 从历史报告离线查卡
 
 在 Debian 13 临时目录通过打包版 probes probe.offline_logs 导出服务退出、启动挂载和正常启动三组样本。移除样本日志后，用 search --report 在中文、英文和 38 列 ASCII 下复查，分别得到 service.stdio、boot.mount 和空结果，报告字节未变。带 --online、--local 或 --mode=live 时拒绝。单测另查个人卡范围、无网络调用、重复字段、过大输入、链接、历史与当前证据隔离。打包校验通过，853 项中 851 项通过，2 项托管测试跳过。未外发报告，未验证云端模型。

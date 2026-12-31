@@ -12,7 +12,7 @@ from platform_matrix import make_dir_accessor
 
 MANIFEST = "evidence.sha256"
 CONFIGS = ("bootroot/etc/fstab", "fixed.fstab", "restored.fstab", "original.bak")
-PROFILES = ("ext4", "efi", "arm64", "arm64-efi") + tuple(
+PROFILES = ("ext4", "efi", "arm64", "arm64-efi", "arm64-uboot") + tuple(
     arch + "debian" + mode for arch in ("", "arm64-")
     for mode in ("", "-efi", "-split-efi", "-parent-efi"))
 
@@ -164,6 +164,8 @@ def render(report):
     lines = [label(report["status"])]
     if report.get("profile"):
         lines.append(report["architecture"] + "  " + report["mount"])
+        if report["profile"] == "arm64-uboot":
+            lines.append("实验场景  U-Boot / extlinux" if zh else "Lab profile  U-Boot / extlinux")
     if "reason" in report:
         lines.append(label(report["reason"]))
     if "stages" in report:

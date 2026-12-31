@@ -1,6 +1,7 @@
 """Shared, read-only checks for the five QEMU fstab stages."""
 import hashlib
 import json
+import re
 
 from card_io import unique
 
@@ -50,7 +51,7 @@ def expected_uuids(profile):
     variant = profile.removeprefix("arm64-")
     if variant in ("efi", "debian-efi", "debian-split-efi"):
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile not in ("ext4", "arm64") and variant not in ("debian", "debian-parent-efi"):
+    elif profile not in ("ext4", "arm64", "arm64-uboot") and variant not in ("debian", "debian-parent-efi"):
         raise ValueError("unknown profile")
     return bad, good
 
@@ -88,6 +89,28 @@ def check_config(files, profile):
         raise ValueError("inconsistent audit")
 
 
+def _check_uboot(lines):
+    """仅确认实验配置下 U-Boot 从第二分区取到同版本内核和 initrd。"""
+    patterns = (
+        r"U-Boot [0-9]{4}\.[0-9]{2}.*",
+        r"\s*[0-9a-f]+\s+extlinux\s+ready\s+virtio\s+2\s+[^ ]+\s+/extlinux/extlinux\.conf",
+        r"\*\* Booting bootflow 'virtio-blk#\d+\.bootdev\.part_2' with extlinux",
+        r"Retrieving file: /vmlinuz-([A-Za-z0-9_.+-]+-arm64)",
+        r"Retrieving file: /initrd\.img-([A-Za-z0-9_.+-]+-arm64)",
+        r"append: console=ttyAMA0 panic=-1 quiet stage=boot syst_extlinux",
+        r"Starting kernel \.\.\.",
+        r"SYST-INIT",
+    )
+    matches = []
+    for pattern in patterns:
+        found = [(i, match) for i, line in enumerate(lines) if (match := re.fullmatch(pattern, line))]
+        if len(found) != 1 or (matches and found[0][0] <= matches[-1][0]):
+            raise ValueError("incomplete or conflicting U-Boot evidence")
+        matches.append(found[0])
+    if matches[3][1][1] != matches[4][1][1] or sum(s.startswith("Retrieving file:") for s in lines) != 2:
+        raise ValueError("unexpected U-Boot kernel or initrd")
+
+
 def check_stage(stage, lines, profile):
     bad, good = expected_uuids(profile)
     variant = profile.removeprefix("arm64-")
@@ -104,6 +127,9 @@ def check_stage(stage, lines, profile):
     else:
         mounted = stage == "fixed"
         expected = ["SYST-TARGET-INIT", "SYST-TARGET-MOUNTED" if mounted else "SYST-TARGET-FAILED"]
+        if profile == "arm64-uboot":
+            _check_uboot(lines)
+            expected.insert(0, "SYST-EXTLINUX")
         if profile in ("efi", "arm64-efi"):
             expected.insert(1, "SYST-UEFI")
         failures = [line for line in lines if line.startswith("mount: ") and "can't find UUID=" in line]

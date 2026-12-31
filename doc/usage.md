@@ -1003,3 +1003,13 @@ sha256sum "$work/reference/BCD"
 ```
 
 使用 `syst boot-lab bcd-gpt LAB --reference-sha256 SHA256 --json`，将 LAB 和 SHA256 换成输出值。核对整盘摘要、参考摘要和变更范围后追加 `--confirm` 及预览确认码。实验只接受上述固定布局，核对两份头和分区表的 CRC、表项一致性、保留区与 FAT32 目录。仅在内存修正 BCD 校验字段并还原，复核整个 66 MiB 镜像。不能用于原盘、一般多分区磁盘或恢复启动项，不代表 Windows 已可启动。
+
+### Apple 分区表与混合镜像
+
+上文 HFS+ 实验里的 `lab.iso` 可直接作为输入，不必手动提取分区。在新建的样本目录中将该文件放到 `broken/lab.iso`，参考文件仍为 `reference/SystemVersion.plist`。执行以下预览。
+
+```sh
+syst boot-lab macos-hybrid DIR --reference-sha256 SHA256 --json
+```
+
+核对来源及两个摘要后，追加 `--confirm` 和确认码。只接受 xorriso 1.5.6 示例的 192 块固定布局。检查 Apple 分区表、ISO 9660 两种字节序的路径表、目录项、Rock Ridge 名称及 HFS+ 目录。两个视图中的目标须同长且共享第 39 块（从零开始），原内容全零。演练只在内存中替换并回滚，比较整个镜像的摘要。格式不同或出现额外目录项会被拒绝。未校验签名、APFS、系统卷组或启动能力。

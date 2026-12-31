@@ -66,8 +66,8 @@ def locate(image, length):
     return 7 * BLOCK
 
 
-def simulate(image, reference, state, sha):
-    pos = locate(image, len(reference))
+def simulate(image, reference, state, sha, *, locator=locate):
+    pos = locator(image, len(reference))
     work = bytearray(image)
     target = slice(pos, pos + len(reference))
     backup = bytes(work[target])
@@ -76,7 +76,7 @@ def simulate(image, reference, state, sha):
     try:
         work[target] = reference
         after = work[target]
-        if locate(work, len(reference)) != pos or after != reference or state("macos-version", after) != "reported":
+        if locator(work, len(reference)) != pos or after != reference or state("macos-version", after) != "reported":
             raise ValueError("替换后校验失败")
         repaired = sha(work)
     finally:

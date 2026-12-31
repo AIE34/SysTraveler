@@ -12,8 +12,8 @@ from platform_matrix import make_dir_accessor
 
 
 FILES = {"bcd": "BCD", "bcd-esp": "esp.img", "bcd-gpt": "disk.img", "macos-version": "SystemVersion.plist",
-         "macos-hfs": "version.hfs"}
-VOLUMES = {"bcd-esp": "bcd", "bcd-gpt": "bcd", "macos-hfs": "macos-version"}
+         "macos-hfs": "version.hfs", "macos-hybrid": "lab.iso"}
+VOLUMES = {"bcd-esp": "bcd", "bcd-gpt": "bcd", "macos-hfs": "macos-version", "macos-hybrid": "macos-version"}
 
 
 def sha(data):
@@ -119,16 +119,18 @@ def rehearse(folder, kind, expected_sha, confirm=None):
             import gpt_lab as layout
         elif kind == "bcd-esp":
             import esp_lab as layout
+        elif kind == "macos-hybrid":
+            import hybrid_lab as layout
         else:
             import hfs_lab as layout
         image = broken
         offset = layout.locate(image, len(reference))
         broken = image[offset:offset + len(reference)]
-        if kind == "macos-hfs":
+        if kind in ("macos-hfs", "macos-hybrid"):
             layout.require(not any(broken))
         elif broken[:508] != reference[:508] or broken[512:] != reference[512:]:
             raise ValueError("只接受 BCD 校验字段损坏的实验卷")
-    before = "zeroed" if kind == "macos-hfs" else state(sample, broken)
+    before = "zeroed" if kind in ("macos-hfs", "macos-hybrid") else state(sample, broken)
     expected = "consistent_header" if sample == "bcd" else "reported"
     if state(sample, reference) != expected:
         raise ValueError("参考样本未通过有限的格式核对")
@@ -145,7 +147,9 @@ def rehearse(folder, kind, expected_sha, confirm=None):
     result = dict(schema="syst.boot_lab/1", kind=kind, scope="memory", read_only=True,
                   authorized=False, before=before, source_sha256=source_sha,
                   reference_sha256=expected_sha, simulated=False)
-    if kind == "macos-hfs":
+    if kind in ("macos-hfs", "macos-hybrid"):
+        if kind == "macos-hybrid":
+            result.update(partition_table="APM", shared_iso_block=39)
         result.update(filesystem="HFS+", change="zeroed_version_only", image_bytes=len(image))
     elif kind in ("bcd-esp", "bcd-gpt"):
         if kind == "bcd-gpt":
@@ -178,6 +182,8 @@ def main(argv):
         print(json.dumps(result, indent=2))
         return 0
     print(tr("仅内存演练，未写入文件，不能证明系统可启动。"))
+    if args.kind == "macos-hybrid":
+        print(tr("混合实验镜像，仅核对 ISO 与 HFS+ 共用的版本声明"))
     if args.kind == "macos-hfs":
         print(tr("HFS+ 实验分区，仅核对清零的版本声明"))
     if args.kind == "bcd-gpt":

@@ -677,6 +677,8 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         return read_bytes(relative, limit) if 0 < limit <= 4096 else None
 
     def read_boot_sample(relative):
+        if relative == "broken/lab.iso":
+            return read_bytes(relative, 393217, whole=True)
         if relative == "broken/version.hfs":
             return read_bytes(relative, 20481, whole=True)
         if relative == "broken/disk.img":

@@ -403,3 +403,81 @@ class GptLabTests(unittest.TestCase):
         for kwargs in (dict(start=2047), dict(count=2), dict(type_id=b"T"*16), dict(backup_id=b"X"*16)):
             with self.assertRaises(ValueError, msg=str(kwargs)):
                 gpt_lab.locate(gpt_fixture(esp, **kwargs), len(ref))
+
+
+def hybrid_fixture(length):
+    """Fixed lab structures. This is not a mountable ISO generator."""
+    data = bytearray(192 * 2048)
+
+    def write(offset, value):
+        data[offset:offset+len(value)] = value
+
+    def number(value):
+        return value.to_bytes(4, "little") + value.to_bytes(4, "big")
+
+    write(0, bytes.fromhex("45520200eb02ffff"))
+    for n, start, blocks, label, kind, flags in (
+            (1, 1, 4, b"Apple", b"Apple_partition_map", 3),
+            (2, 64, 64, b"Gap0", b"ISO9660_data", 19),
+            (3, 128, 40, b"HFSPLUS_Hybrid", b"Apple_HFS", 0x40000013),
+            (4, 168, 600, b"Gap1", b"ISO9660_data", 19)):
+        write(n * 512, struct.pack(">HHIII32s32sIII", 0x504d, 0, 4, start, blocks, label, kind, 0, blocks, flags))
+    write(32768, b"\1CD001\1")
+    write(32808, b"SYSTLAB".ljust(32))
+    write(32848, number(192))
+    write(32896, bytes.fromhex("00080800") + number(56) + bytes.fromhex("17000000000000000000001800000000"))
+    write(34816, b"\xffCD001\1")
+    write(23*2048, bytes.fromhex("01001200000001000000060014000000010053595354454d07001500000002004c494252415259000800160000000300434f524553455256"))
+    write(24*2048, bytes.fromhex("01000000001200010000060000000014000153595354454d07000000001500024c494252415259000800000000160003434f524553455256"))
+
+    def record(block, name, rr=None):
+        file = block == 39
+        row = bytearray(2) + number(block) + number(length if file else 2048) + bytearray(7)
+        row += bytes([0 if file else 2, 0, 0, 1, 0, 0, 1, len(name)]) + name
+        row += bytes(len(row) % 2)
+        if rr:
+            row += b"PX$\1" + number(0x81a4 if file else 0x41ed) + bytes(24) + b"TF\x1a\1" + bytes(22)
+            row += b"NM" + bytes([len(rr)+5, 1, 0]) + rr
+            row += bytes(len(row) % 2)
+        row[0] = len(row)
+        return row
+    write(32768 + 156, record(18, b"\0"))
+    for current, parent, child, name, rr in ((18, 18, 20, b"SYSTEM", b"System"),
+                                             (20, 18, 21, b"LIBRARY", b"Library"),
+                                             (21, 20, 22, b"CORESERV", b"CoreServices"),
+                                             (22, 21, 39, b"SYSTEMVE.PLI;1", b"SystemVersion.plist")):
+        write(current * 2048, record(current, b"\0") + record(parent, b"\1") + record(child, name, rr))
+    write(65536, hfs_fixture(length))
+    return data
+
+
+class HybridTests(unittest.TestCase):
+    def test_both_catalogs_required(self):
+        import hybrid_lab
+        ref = plistlib.dumps(dict(ProductVersion="15.2", Secret="PRIVATE"), fmt=plistlib.FMT_BINARY)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "broken").mkdir()
+        (root / "reference").mkdir()
+        (root / "reference/SystemVersion.plist").write_bytes(ref)
+        path = root / "broken/lab.iso"
+        disk = hybrid_fixture(len(ref))
+        path.write_bytes(disk)
+        args = root, "macos-hybrid", lab.sha(ref)
+        plan = lab.rehearse(*args)
+        result = lab.rehearse(*args, plan["confirmation"])
+        self.assertEqual(result["restored_sha256"], lab.sha(disk))
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertEqual(path.read_bytes(), disk)
+        offset = 39 * 2048
+        disk[offset:offset+len(ref)] = ref
+        self.assertEqual(result["after_image_sha256"], lab.sha(disk))
+        path.write_bytes(disk)
+        with self.assertRaises(ValueError):
+            lab.rehearse(*args)
+        for index in (0, 512, 1536+11, 1536+48, 2048+15, 32848, 34816, 18*2048, 22*2048+70,
+                      22*2048+74, 22*2048+78, 22*2048+230, 24*2048, 65536+1024, 65536+6144,
+                      disk.index(b"SystemVersion.plist")):
+            disk[index] ^= 1
+            with self.assertRaises(ValueError, msg=str(index)):
+                hybrid_lab.locate(disk, len(ref))
+            disk[index] ^= 1

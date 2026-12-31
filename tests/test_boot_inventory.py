@@ -147,6 +147,21 @@ class HostedBootFiles(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), before)
                 self.assertFalse(result["authorized"])
                 print("Hosted macOS version in synthetic HFS+ rollback passed")
+                from test_boot_lab import hybrid_fixture
+                hybrid = hybrid_fixture(len(reference))
+                iso = bad.parent / "lab.iso"
+                iso.write_bytes(hybrid)
+                before = hashlib.sha256(hybrid).hexdigest()
+                hybrid[79872:79872 + len(reference)] = reference
+                expected = hashlib.sha256(hybrid).hexdigest()
+                cmd = ["macos-hybrid" if arg == "macos-version" else arg for arg in args]
+                plan = json.loads(subprocess.check_output(cmd, timeout=30))
+                result = json.loads(subprocess.check_output(cmd + ["--confirm", plan["confirmation"]], timeout=30))
+                self.assertEqual(result["after_image_sha256"], expected)
+                self.assertEqual(result["restored_sha256"], before)
+                self.assertEqual(hashlib.sha256(iso.read_bytes()).hexdigest(), before)
+                self.assertFalse(result["authorized"])
+                print("Hosted macOS version in synthetic hybrid rollback passed")
         self.assertEqual(bad.read_bytes(), damaged)
         self.assertEqual(good.read_bytes(), reference)
 

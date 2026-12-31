@@ -5,6 +5,8 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "混合实验镜像，仅核对 ISO 与 HFS+ 共用的版本声明": "Hybrid lab image. Only the version file shared by ISO and HFS+ is tested.",
+    "请核对实验镜像的 Apple 分区表及 ISO 与 HFS+ 文件位置": "Check the Apple partition map and the ISO and HFS+ file locations.",
     "GPT 实验盘，仅核对单个 EFI 分区内的 BCD 校验字段": "GPT lab image. Only the BCD checksum in a single EFI partition is tested.",
     "需要符合实验布局且主备一致的 GPT 镜像": "Use a GPT lab image with consistent primary and backup tables.",
     "用历史报告试验个人卡，不导入": "Test drafts against historical reports without importing",

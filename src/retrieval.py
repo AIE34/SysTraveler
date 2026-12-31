@@ -163,27 +163,14 @@ def explain(report, online=False):
 
 def search_log_report(path, system=None):
     """离线日志导出到知识卡。只投影已校验的历史码，不重新打开目标或发送报告。"""
-    from pathlib import Path
-    import os
-    from script_checks import decode, history_states
-    from platform_matrix import make_dir_accessor, MATRIX
+    from script_checks import decode, history_states, report_snapshot
     from kb.repair import PLANS
+    from platform_matrix import MATRIX
 
     if system is not None and system not in MATRIX:
         raise ValueError("请指定支持的 Linux 发行版 ID 或省略 --system")
     try:
-        path = Path(path)
-        if ".." in path.parts or not path.name:
-            raise ValueError
-        path = path.absolute()
-        for parent in path.parents:
-            if parent.is_symlink() or getattr(parent.lstat(), "st_file_attributes", 0) & 0x400:
-                raise ValueError
-        original = path.parent.lstat()
-        raw = make_dir_accessor(path.parent)["read_evidence"](path.name)
-        if not raw or not os.path.samestat(original, path.parent.lstat()):
-            raise ValueError
-        report = decode(raw)
+        report = decode(report_snapshot(path))
         history_states(report)
         codes = report["result"]["codes"]
     except (OSError, ValueError, TypeError, KeyError, RecursionError):

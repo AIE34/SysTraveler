@@ -73,6 +73,26 @@ class CheckCLI(unittest.TestCase):
         self.cli(*register, "--confirm", token)
         self.cli(*self.args, "--confirm", token, ok=False)
 
+    def test_derived_rule_registers_and_compares_to_new_report(self):
+        for name in ("Windows/System32/ntoskrnl.exe", "Windows/System32/config/SYSTEM"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        self.report.write_text(json.dumps(self.cli("boot-files", ".")))
+        result = self.cli("scripts", "derive", "check", "--report", self.report.name,
+                          "--field", "kernel", "--field", "winload_efi")
+        self.assertEqual(result["fields"], {"kernel": "present", "winload_efi": "unconfirmed"})
+        self.assertFalse(self.cli("scripts", "status")["registered"])
+        register = ["scripts", "register", "check/scripts.json"]
+        self.cli(*register, "--confirm", self.cli(*register)["digest"])
+        cmd = ["scripts", "check-all", "check/scripts.json", "--report", self.report.name]
+        plan = self.cli(*cmd)
+        self.assertEqual(self.cli(*cmd, "--confirm", plan["confirmation"])["matched_count"], 1)
+        (self.root / "Windows/System32/winload.efi").write_bytes(b"restored")
+        self.report.write_text(json.dumps(self.cli("boot-files", ".")))
+        self.cli(*cmd, "--confirm", plan["confirmation"], ok=False)
+        self.assertEqual(self.cli(*cmd, "--confirm", self.cli(*cmd)["confirmation"])["matched_count"], 0)
+
     def test_batch_is_confirmed_as_one_snapshot_and_skips_native(self):
         for name in ("ntoskrnl.exe", "winload.efi"):
             path = self.root / "Windows/System32" / name

@@ -240,16 +240,30 @@ def check(path, key, report_path, confirm=None):
     return dict(result, evaluated=True, actual=selected, matched=selected == expected)
 
 
-def check_all(path, report_path, confirm=None):
-    """Compare one immutable report snapshot with every applicable registered rule."""
-    from script_registry import digest, inspect_registry, read_file, trusted
+def report_snapshot(path):
+    """Read one bounded report file, without resolving any links or embedded paths."""
+    from pathlib import Path
+    import os
+    from platform_matrix import make_dir_accessor
 
-    registry = inspect_registry(path, include_rules=True)
-    if not registry.get("matches"):
-        raise ValueError("需要先登记并核对同一份清单")
-    report_path = report_path.absolute()
-    trusted(report_path.parent)
-    raw = read_file(report_path, 128 * 1024)
+    try:
+        path = Path(path)
+        if ".." in path.parts or not path.name:
+            raise ValueError
+        path = path.absolute()
+        for parent in path.parents:
+            if parent.is_symlink() or getattr(parent.lstat(), "st_file_attributes", 0) & 0x400:
+                raise ValueError
+        original = path.parent.lstat()
+        raw = make_dir_accessor(path.parent)["read_evidence"](path.name)
+        if not raw or not os.path.samestat(original, path.parent.lstat()):
+            raise ValueError
+        return raw
+    except (OSError, ValueError):
+        raise ValueError("需要独立的普通 JSON 报告，最大 128 KiB") from None
+
+
+def classify(raw):
     report = decode(raw)
     if report.get("schema") == "syst.capabilities/1":
         system = "linux"
@@ -260,6 +274,40 @@ def check_all(path, report_path, confirm=None):
     else:
         raise ValueError("无法确认报告类型")
     actual = _project(report, system)
+    return system, actual
+
+
+def derive_fields(path, keys):
+    """Only enum values cross from a validated report into a rule."""
+    try:
+        raw = report_snapshot(path)
+        system, actual = classify(raw)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise ValueError("无法从该报告生成规则，请核对格式、完整性和来源") from None
+    if system == "linux-logs":
+        actual = {k: v for k, v in actual.items() if v == "observed"}
+    if len(set(keys)) != len(keys) or not set(keys) <= actual.keys():
+        raise ValueError("请从预览中选择字段，不可重复或使用未命中的历史码")
+    chosen = {k: actual[k] for k in keys} if keys else actual
+    if chosen:
+        rule = dict(schema="syst.check/1", system=system, all=chosen)
+        conditions(json.dumps(rule).encode())
+    return dict(schema="syst.scripts.derive/1", system=system, fields=chosen,
+                report_sha256=hashlib.sha256(raw).hexdigest(), read_only=True, authorized=False,
+                enabled=False, registered=False)
+
+
+def check_all(path, report_path, confirm=None):
+    """Compare one immutable report snapshot with every applicable registered rule."""
+    from script_registry import digest, inspect_registry, read_file, trusted
+
+    registry = inspect_registry(path, include_rules=True)
+    if not registry.get("matches"):
+        raise ValueError("需要先登记并核对同一份清单")
+    report_path = report_path.absolute()
+    trusted(report_path.parent)
+    raw = read_file(report_path, 128 * 1024)
+    system, actual = classify(raw)
     rows = []
     skipped = {"native": 0, "other_system": 0}
     for entry in registry["scripts"]:

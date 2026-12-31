@@ -911,3 +911,17 @@ printf 'DIR=%s\n' "$d"
 首次显示预览。核对整卷摘要和预先记录的参考文件摘要后，在命令末尾追加 `--confirm` 和完整确认码。仅接受实验布局中的 System/Library/CoreServices/SystemVersion.plist 全部清零且长度与参考文件相同，最大 2048 字节。程序检查主备卷头、目录记录、路径和文件分配位置，确认后在内存内替换并重新解析版本声明，最后逐字节核对整卷回滚。源分区文件保持原样。
 
 这是固定 20 KiB 布局的格式演练。不要使用实际系统卷、设备或整个 ISO。此检查不能确认系统版本来源、系统完整性或可启动性，不支持 APFS、FileVault 或签名系统卷。
+
+### 从报告生成个人规则
+
+用已有的 `boot-files`、Linux 目录 `capabilities --target` 或 `probe.offline_logs` JSON 生成规则。先查看能用的字段和报告摘要，再挑选希望下次比较的项目。下面以 Windows 目录报告为例。
+
+```sh
+syst scripts derive --report report.json
+syst scripts derive my-check --report report.json --field kernel --field winload_efi
+syst scripts preview my-check/scripts.json
+```
+
+第一步只读，不写文件。第二步在新目录生成 `boot.syst` 和 `scripts.json`，已有目录不会被覆盖。两次都读取当前报告，请核对摘要是否一致。只保留选中的枚举值，忽略目录名、原始日志及报告中的任意文本。历史日志只能选取确实命中的受支持证据码。匹配表示条件相同，不能证明当前状态健康。
+
+生成后可自行编辑。默认禁用，不登记、不执行，也不授权修复。需要使用时再按[自定义报告规则](#自定义报告规则)在受支持的 POSIX 环境中预览并确认登记，随后用 `scripts check-all` 对照新报告。

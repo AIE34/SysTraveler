@@ -113,6 +113,52 @@ class ScriptManifestTests(unittest.TestCase):
                 self.assertEqual(scripts.main(args), 1)
             self.assertEqual(rule.read_bytes(), b"personal changes")
 
+    def test_derive_selected_fields_only(self):
+        import boot_inventory
+        from script_checks import conditions
+        base = self.folder.resolve()
+        for system, files, field in (
+                ("windows", ("Windows/System32/ntoskrnl.exe", "Windows/System32/winload.efi"), "kernel"),
+                ("macos", ("System/Library/CoreServices/SystemVersion.plist", "sbin/launchd"), "launchd")):
+            target = base / ("private-" + system)
+            for name in files:
+                path = target / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"sample")
+            report = boot_inventory.inspect_root(target)
+            report["note"] = "PRIVATE"
+            source = base / "report.json"
+            source.write_bytes(json.dumps(report).encode())
+            folder = base / ("new " + system)
+            args = ["derive", "--report", str(source), "--json"]
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(scripts.main(args), 0)
+                preview = json.loads(out.getvalue())
+                self.assertEqual(preview["fields"][field], "present")
+                self.assertTrue(preview["read_only"])
+                self.assertNotIn("PRIVATE", out.getvalue())
+            self.assertFalse(folder.exists())
+            with patch("sys.stderr", new_callable=io.StringIO):
+                for keys in (["--field", "note"], ["--field", field, "--field", field]):
+                    self.assertEqual(scripts.main(["derive", str(folder), *args[1:], *keys]), 1)
+                    self.assertFalse(folder.exists())
+            create = ["derive", str(folder), *args[1:], "--field", field]
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(scripts.main(create), 0)
+                result = json.loads(out.getvalue())
+            self.assertFalse(result["registered"] or result["enabled"] or result["authorized"])
+            self.assertFalse(result["read_only"])
+            rule = folder / "boot.syst"
+            self.assertEqual(conditions(rule.read_bytes()), (system, {field: "present"}))
+            row, = scripts.preview(folder / "scripts.json")["scripts"]
+            self.assertFalse(row["enabled"])
+            self.assertEqual(row["permission"], "read")
+            self.assertNotIn("PRIVATE", str(row))
+            rule.write_bytes(b"personal")
+            with patch("sys.stderr", new_callable=io.StringIO):
+                self.assertEqual(scripts.main(create), 1)
+            self.assertEqual(rule.read_bytes(), b"personal")
+
     def test_link_rejected(self):
         self.write(self.row)
         try:

@@ -5,6 +5,15 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "derive 选取一个报告字段，可重复指定": "Select a report field for derive. Repeat for multiple fields.",
+    "--field 仅用于 derive": "--field is only for derive",
+    "derive 需要 --report，创建新目录时须指定 --field": "derive needs --report. Use --field when creating a new folder.",
+    "已生成禁用的 boot.syst 与 scripts.json，未登记或执行": "Created disabled boot.syst and scripts.json. Nothing registered or executed.",
+    "仅预览。指定新目录并用 --field 选取字段": "Preview only. Specify a new folder and select fields with --field.",
+    "没有可选的历史证据码": "No observed history codes available",
+    "无法从该报告生成规则，请核对格式、完整性和来源": "Cannot derive a rule. Check the report format, integrity and source.",
+    "请从预览中选择字段，不可重复或使用未命中的历史码": "Choose unique fields from the preview. Only observed history codes can be selected.",
+    "输出目录不能经过链接或上级跳转": "Output folder must not use links or parent traversal",
     "离线日志探针 JSON，只按历史证据本地查卡": "Look up cards locally from an offline log probe JSON report",
     "报告查卡仅支持 --system 和 --json": "Report lookup accepts only --system and --json",
     "请使用完整的离线日志探针 JSON，不接受链接或超限文件": "Use a complete offline log probe JSON file. No links or oversized files.",
@@ -491,7 +500,7 @@ EXACT = {
     "无法读取演练样本": "Cannot read rehearsal samples",
     "管理禁用清单。check 比较单条规则，check-all 批量比较同类规则": "Manage disabled scripts. Use check for one rule or check-all for all applicable rules.",
     "check-all 需要清单和 --report，不接受 --id": "check-all requires a manifest and --report, without --id",
-    "--id 仅用于 check，--report 用于 check 和 check-all": "--id is for check only. --report is for check and check-all.",
+    "--id 仅用于 check，--report 用于 derive、check 和 check-all": "--id is for check only. --report is for derive, check and check-all.",
     "--confirm 仅用于 register、unregister、check 或 check-all": "Use --confirm only for register, unregister, check or check-all",
     "没有适用于这份报告的已登记规则": "No registered rules apply to this report",
     "无法确认报告类型": "Unknown report type",

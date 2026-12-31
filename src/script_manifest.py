@@ -80,7 +80,10 @@ RULE_EXAMPLES = {
 
 def rule_template(folder, system):
     """在新目录内独占创建规则与清单，不覆盖、不登记，也不读取报告。"""
-    purpose, fields = RULE_EXAMPLES[system]
+    return _write_rule(folder, system, *RULE_EXAMPLES[system])
+
+
+def _write_rule(folder, system, purpose, fields):
     entry = dict(id="user.boot", file="boot.syst", purpose=purpose, permission="read", enabled=False)
     manifest = dict(schema=SCHEMA, scripts=[entry])
     rule = dict(schema="syst.check/1", system=system, all=fields)
@@ -122,24 +125,30 @@ def show_batch(report):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="syst scripts", allow_abbrev=False, description=tr("管理禁用清单。check 比较单条规则，check-all 批量比较同类规则"))
-    parser.add_argument("action", choices=("template", "preview", "register", "status", "unregister", "check", "check-all"))
+    parser.add_argument("action", choices=("template", "derive", "preview", "register", "status", "unregister", "check", "check-all"))
     parser.add_argument("file", type=Path, nargs="?")
     parser.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果"))
     parser.add_argument("--confirm", help=tr("提供对应操作预览中的确认码"))
     parser.add_argument("--id", help=tr("check 使用的规则编号"))
     parser.add_argument("--report", type=Path, help=tr("boot-files、capabilities 或离线日志探针导出的 JSON"))
     parser.add_argument("--rule", choices=RULE_EXAMPLES, help=tr("template 在新目录创建禁用规则和清单"))
+    parser.add_argument("--field", action="append", default=[], help=tr("derive 选取一个报告字段，可重复指定"))
     args = parser.parse_args(argv)
+    if args.field and args.action != "derive":
+        parser.error(tr("--field 仅用于 derive"))
     if args.rule and args.action != "template":
         parser.error(tr("--rule 仅用于 template"))
-    if args.action == "check":
+    if args.action == "derive":
+        if not args.report or args.id is not None or bool(args.file) != bool(args.field):
+            parser.error(tr("derive 需要 --report，创建新目录时须指定 --field"))
+    elif args.action == "check":
         if not args.file or not args.id or not args.report:
             parser.error("check 需要清单文件、--id 和 --report")
     elif args.action == "check-all":
         if not args.file or args.id is not None or not args.report:
             parser.error(tr("check-all 需要清单和 --report，不接受 --id"))
     elif args.id is not None or args.report is not None:
-        parser.error(tr("--id 仅用于 check，--report 用于 check 和 check-all"))
+        parser.error(tr("--id 仅用于 check，--report 用于 derive、check 和 check-all"))
     if args.action in ("template", "preview", "register") and args.file is None:
         parser.error("需要指定清单文件")
     if args.action == "unregister" and args.file is not None:
@@ -147,6 +156,29 @@ def main(argv):
     if args.confirm is not None and args.action not in ("register", "unregister", "check", "check-all"):
         parser.error(tr("--confirm 仅用于 register、unregister、check 或 check-all"))
     try:
+        if args.action == "derive":
+            from script_checks import derive_fields
+            result = derive_fields(args.report, args.field)
+            if args.file:
+                for parent in args.file.absolute().parents:
+                    if (".." in args.file.parts or parent.is_symlink()
+                            or getattr(parent.lstat(), "st_file_attributes", 0) & 0x400):
+                        raise ValueError("输出目录不能经过链接或上级跳转")
+                _write_rule(args.file, result["system"], "Compare selected report fields", result["fields"])
+                result.update(read_only=False, manifest="scripts.json", rule="boot.syst")
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(result["system"], "SHA-256", result["report_sha256"])
+                for key, value in sorted(result["fields"].items()):
+                    print(" ", key, "=", value)
+                if args.file:
+                    print(tr("已生成禁用的 boot.syst 与 scripts.json，未登记或执行"))
+                elif result["fields"]:
+                    print(tr("仅预览。指定新目录并用 --field 选取字段"))
+                else:
+                    print(tr("没有可选的历史证据码"))
+            return 0
         if args.action == "check-all":
             from script_checks import check_all
             result = check_all(args.file, args.report, args.confirm)
@@ -233,7 +265,7 @@ def main(argv):
         print("仅核对清单和文件状态。未检查代码行为，未授权、注册或执行。")
         return 0
     except FileExistsError:
-        if args.rule:
+        if args.rule or args.action == "derive":
             print(tr("示例目录已存在，请换用新的目录名"), file=sys.stderr)
         elif args.action == "register":
             print("已有登记清单，拒绝覆盖", file=sys.stderr)

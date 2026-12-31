@@ -1013,3 +1013,19 @@ syst boot-lab macos-hybrid DIR --reference-sha256 SHA256 --json
 ```
 
 核对来源及两个摘要后，追加 `--confirm` 和确认码。只接受 xorriso 1.5.6 示例的 192 块固定布局。检查 Apple 分区表、ISO 9660 两种字节序的路径表、目录项、Rock Ridge 名称及 HFS+ 目录。两个视图中的目标须同长且共享第 39 块（从零开始），原内容全零。演练只在内存中替换并回滚，比较整个镜像的摘要。格式不同或出现额外目录项会被拒绝。未校验签名、APFS、系统卷组或启动能力。
+
+### 分享离线简报
+
+复核或交接问题时，可将报告整理成一页能离线打开和打印的 HTML。先不带输出参数查看终端预览。
+
+```sh
+syst report brief events.json --system debian
+syst report brief win.json --html windows-review.html
+syst report brief mac.json --json
+syst report brief /path/to/syst-fstab.example --cycle --html mount-lab.html
+```
+
+- 输入为 probe.offline_logs 或 boot-files 生成的 JSON。只按经过校验的状态和证据码列出适用的内置卡、反例和人工复核指引，不加载个人卡、模型或原始目录。与 search --report 的检索排序和个人结果可能不同。
+- 传入 --cycle 时需要完整实验目录，重新核对原始证据。拒绝摘要冲突和混合案例。证据不完整时可显示未确认，不能用手写的对比结果替代实验记录。
+- 默认不写文件。--html 只新建 .html，不覆盖文件或经过链接目录。页面不含脚本、外部资源、原始日志、案例编号或用户目录。仍会列出系统类型、证据码和复核建议，分享前请检查。
+- --json 的结构为 syst.review/1。简报不代表当前故障或修复批准。旧的 report --case、--lab 和 --simulation 权限要求不变。

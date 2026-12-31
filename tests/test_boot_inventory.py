@@ -312,6 +312,29 @@ class BootInventory(unittest.TestCase):
                 self.assertFalse(boot.efi_application(changed, len(data), "loader.efi"))
                 self.assertEqual(boot.pe_architecture(changed), "x86_64")
 
+    def test_boot_file_handoff_without_original_directory(self):
+        import subprocess
+        self.put("Windows/System32/ntoskrnl.exe", self.pe(0x8664))
+        self.put("Windows/System32/winload.efi", self.pe(0xAA64))
+        root = self.root.resolve()
+        source = root / "PRIVATE.json"
+        source.write_text(json.dumps(boot.inspect_root(root, architecture=True)))
+        (root / "Windows").rename(root / "unavailable")
+        cli = [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "src"),
+               "--lang", "ascii", "report", "brief", str(source)]
+        doc = json.loads(subprocess.check_output(cli + ["--json"]))
+        self.assertEqual(doc["cards"][0]["id"], "win.loader")
+        dest = root / "out.html"
+        subprocess.check_call(cli + ["--html", str(dest)])
+        text = dest.read_text(encoding="ascii")
+        self.assertIn("architecture_conflict", text)
+        self.assertNotIn("PRIVATE", text)
+        self.assertNotIn(str(root), text)
+        self.assertNotIn("ntoskrnl.exe", text)
+        result = subprocess.run(cli + ["--html", str(dest)], capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(dest.read_text(encoding="ascii"), text)
+
     def test_compare_windows_headers_without_guessing_efi_ownership(self):
         self.put("WINDOWS/System32/NTOSKRNL.exe", self.pe(0x8664))
         self.put("WINDOWS/System32/WinLoad.EFI", self.pe(0xAA64))

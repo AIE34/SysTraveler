@@ -5,6 +5,14 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "没有单独提供 EFI 分区、卷被锁定或路径不可读时，未确认不代表丢失": "A missing EFI copy, locked volume or unreadable path can hide a file.",
+    "用 boot-files 分别核对系统卷与 --efi 指定的同盘 EFI 副本，可加 --bcd-header 核对头部校验与写入序号": "Check the system volume and its EFI copy with boot-files --efi. Add --bcd-header to inspect the checksum and sequence numbers.",
+    "卷仍在使用或副本来自不同时间点时，也可能读到不一致的状态": "An active volume or copies from different times may explain the inconsistency.",
+    "核对离线副本来源和采集时间，连同同目录事务日志一并保留，不单独替换启动配置文件": "Check the source and capture time. Keep transaction logs alongside the BCD. Do not replace the BCD alone.",
+    "不同启动方式使用的加载器可能不同，单个文件未确认不足以判断损坏": "Boot modes may use different loaders. A single unknown file does not establish damage.",
+    "核对启动方式、系统目录和 SYSTEM 注册表文件，逐项记录文件状态": "Check boot mode, system directory and SYSTEM hive. Record each file state.",
+    "目录布局随系统版本而异，传统内核文件和内核集合不一定同时存在": "Layouts vary by release. Some systems use only one kernel format.",
+    "分别核对 kernel_file、kernel_collection 和 launchd，保留版本及机型线索": "Check kernel_file, kernel_collection and launchd separately. Keep release and model evidence.",
     "混合实验镜像，仅核对 ISO 与 HFS+ 共用的版本声明": "Hybrid lab image. Only the version file shared by ISO and HFS+ is tested.",
     "请核对实验镜像的 Apple 分区表及 ISO 与 HFS+ 文件位置": "Check the Apple partition map and the ISO and HFS+ file locations.",
     "GPT 实验盘，仅核对单个 EFI 分区内的 BCD 校验字段": "GPT lab image. Only the BCD checksum in a single EFI partition is tested.",

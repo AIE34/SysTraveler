@@ -4,6 +4,10 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.15.0 离线证据简报
+
+本地 874 项，872 项通过、2 项平台限定跳过。打包版复核 Debian 日志、Windows/macOS 合成目录与 RISC-V U-Boot 实验实录。中文、英文、ASCII 共 12 页用离线 Chromium 测试 320/1024 像素布局、折叠及 PDF 打印，无外部请求，未包含样本私有标记或目录。三种语言 JSON 一致，拒绝覆盖已有 HTML。
+
 ## v3.14.3 RISC-V 启动分区实测
 
 QEMU 10.0.13 TCG virt、OpenSBI 1.6、U-Boot 2025.01-3+deb13u1、Linux 6.12.117+deb13-riscv64。三次从 virtio 0:2 读 extlinux.conf、vmlinux 和 initrd.img，/boot 先因错误 UUID 失败，修复后只读挂载，回滚后重现。两次救援的预览未改变盘摘要，确认后执行。原 fstab、备份和回滚文件 SHA-256 均为 2598374c69ae00416632ef194d5696c36a818f87648c04ca488be56332c9c753。十项摘要通过，打包版与客机内程序逐字节一致，repair-report compare 返回 verified。仅最小 init，未验证硬件、登录或盘内固件。

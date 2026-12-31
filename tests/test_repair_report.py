@@ -46,6 +46,16 @@ class Compare(unittest.TestCase):
             self.assertNotIn(private, text + result.stderr.decode("utf8"))
         return text
 
+    def test_handoff_verifies_the_directory_and_omits_the_identifier(self):
+        import review
+        doc = review.summarize(self.root, cycle=True)
+        self.assertEqual(doc["cycle"]["status"], "verified")
+        self.assertNotIn(self.case, review.html(doc))
+        self.assertNotIn("private-content", str(doc))
+        (self.root / "fix.log").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            review.summarize(self.root, cycle=True)
+
     def test_cli_verified_read_only(self):
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         report = json.loads(self.cli("--json"))

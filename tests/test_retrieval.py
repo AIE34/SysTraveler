@@ -227,6 +227,41 @@ class HistorySearchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.lookup(self.path)
 
+    def test_shareable_brief_omits_local_overrides_and_untrusted_content(self):
+        import review
+        self.doc["result"]["summary"] = "<script>PRIVATE</script>"
+        self.save()
+        with patch("library.changes", side_effect=AssertionError), patch("embedding.similarity", side_effect=AssertionError):
+            doc = review.summarize(self.path, "debian")
+            payload = review.html(doc)
+        self.assertEqual(doc["scope"], "history")
+        self.assertFalse(doc["authorized"])
+        self.assertIn("service.stdio", payload)
+        self.assertNotIn(str(self.path), payload)
+        self.assertNotIn("PRIVATE", payload + str(doc))
+        self.assertNotIn("<script", payload)
+        self.assertIn("default-src 'none'", payload)
+        self.assertIn("<details", payload)
+        html = self.path.with_name("brief.html")
+        review.save(html, payload)
+        self.assertEqual(html.read_text(encoding="utf-8"), payload)
+        with self.assertRaises(FileExistsError):
+            review.save(html, "other")
+        with self.assertRaises(ValueError):
+            review.save(self.path, "other")
+        self.assertEqual(html.read_text(encoding="utf-8"), payload)
+
+    def test_brief_rejects_inconsistent_or_unrecognized_sources(self):
+        import review
+        self.doc["result"]["codes"] = ["env_missing"]
+        self.save()
+        with self.assertRaises(ValueError):
+            review.summarize(self.path)
+        with self.assertRaises(ValueError):
+            review.summarize(self.path.parent, cycle=True)
+        with self.assertRaises(ValueError):
+            review.save(self.path.parent / ".." / "skip.html", "other")
+
     def test_clean_log_does_not_create_diagnosis(self):
         self.doc["result"].update(status="clear", codes=[], signals={}, detail=[])
         self.save()

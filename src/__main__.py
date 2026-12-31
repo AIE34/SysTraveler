@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.14.3"
+VERSION = "3.15.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1506,6 +1506,9 @@ def _dispatch(argv):
     if argv[:1] == ["migrate"]:
         from migrate import main as migrate_main
         return migrate_main(argv[1:], select_item)
+    if argv[:2] == ["report", "brief"]:
+        from review import main as review_main
+        return review_main(argv[2:])
     if argv[:1] == ["report"]:
         from reports import main as report_main
         return report_main(argv[1:])

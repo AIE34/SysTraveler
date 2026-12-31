@@ -483,6 +483,8 @@ EXACT = {
     "写入序号不同，请保留事务日志": "Sequence numbers differ. Preserve transaction logs.",
     "缺少适合本演练的明确异常，请保留原始副本和日志": "No eligible defect. Preserve the original copy and logs.",
     "确认码不符，请重新预览两份样本": "Confirmation mismatch. Preview both samples again.",
+    "需要单文件 SYSTLAB HFS+ 实验分区和同长度的版本声明": "Expected a single-file SYSTLAB HFS+ lab image and a same-size version file",
+    "HFS+ 实验分区，仅核对清零的版本声明": "HFS+ lab partition, zeroed version file only",
     "需要符合实验布局的独立 FAT32 镜像": "A standalone FAT32 lab image with the expected layout is required",
     "只接受 BCD 校验字段损坏的实验卷": "The lab volume must differ only in the BCD checksum",
     "FAT32 实验卷，仅核对 BCD 校验字段": "FAT32 lab volume, BCD checksum only",

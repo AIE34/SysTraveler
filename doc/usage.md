@@ -870,3 +870,44 @@ syst search --report offline-logs.json --system debian --json
 结果列出命中的历史证据码、卡片编号和复核入口。比如 `unit_stdio` 对应 `syst search --plan service.stdio`。启用的个人卡可按已有证据码参与本地匹配。报告里的摘要、路径和原文不参与检索。只查本机知识库，不能同时指定 `--online` 或 `--local`。无命中不排除故障，有命中也不能证明问题仍然存在。程序不会重读目标、运行脚本或授权写盘。
 
 `repair-report compare` 也识别 [ARM64 U-Boot 实验](../lab/qemu-fstab.md#arm64-u-boot-与-extlinux)。菜单配置与串口加载证据分别核对。仅出现 ARM64 标记、缺失盘内加载记录或内核和 initrd 版本不同，均不能确认本次启动。
+
+### HFS 实验分区
+
+`syst boot-lab macos-hfs DIR --reference-sha256 SHA256 --json` 只接受专门生成的单文件 HFS+ 实验分区。用 Debian 13、xorriso 1.5.6 和 Python 3 在新目录内创建样本。脚本不需要挂载或管理员权限。
+
+```sh
+(
+set -eu
+umask 077
+d=$(mktemp -d)
+cd "$d"
+mkdir -p broken reference tree/System/Library/CoreServices
+python3 -B - <<'PY'
+from pathlib import Path
+import plistlib
+data = plistlib.dumps(dict(ProductVersion="15.2", ProductBuildVersion="24C101"))
+Path("reference/SystemVersion.plist").write_bytes(data)
+Path("tree/System/Library/CoreServices/SystemVersion.plist").write_bytes(bytes(len(data)))
+PY
+sha256sum reference/SystemVersion.plist
+xorriso -as mkisofs -hfsplus -V SYSTLAB -o lab.iso tree
+python3 -B - <<'PY'
+from pathlib import Path
+import struct
+raw = Path("lab.iso").read_bytes()
+parts = []
+for i in range(1, 17):
+    row = raw[512*i:512*i+512]
+    if row[:2] == b"PM" and row[48:80].rstrip(b"\0") == b"Apple_HFS":
+        parts.append(struct.unpack_from(">II", row, 8))
+start, length = parts.pop()
+assert not parts and length == 40
+Path("broken/version.hfs").write_bytes(raw[start*512:(start+length)*512])
+PY
+printf 'DIR=%s\n' "$d"
+)
+```
+
+首次显示预览。核对整卷摘要和预先记录的参考文件摘要后，在命令末尾追加 `--confirm` 和完整确认码。仅接受实验布局中的 System/Library/CoreServices/SystemVersion.plist 全部清零且长度与参考文件相同，最大 2048 字节。程序检查主备卷头、目录记录、路径和文件分配位置，确认后在内存内替换并重新解析版本声明，最后逐字节核对整卷回滚。源分区文件保持原样。
+
+这是固定 20 KiB 布局的格式演练。不要使用实际系统卷、设备或整个 ISO。此检查不能确认系统版本来源、系统完整性或可启动性，不支持 APFS、FileVault 或签名系统卷。

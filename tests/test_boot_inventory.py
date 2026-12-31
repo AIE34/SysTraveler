@@ -115,6 +115,22 @@ class HostedBootFiles(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), before)
                 self.assertFalse(result["authorized"])
                 print("Hosted standalone BCD in synthetic FAT32 rollback passed")
+            elif kind == "macos-version" and len(reference) <= 2048:
+                from test_boot_lab import hfs_fixture
+                image = bad.parent / "version.hfs"
+                data = hfs_fixture(len(reference))
+                image.write_bytes(data)
+                before = hashlib.sha256(data).hexdigest()
+                data[14336:14336 + len(reference)] = reference
+                expected = hashlib.sha256(data).hexdigest()
+                volume = [("macos-hfs" if arg == "macos-version" else arg) for arg in args]
+                plan = json.loads(subprocess.check_output(volume, timeout=30))
+                result = json.loads(subprocess.check_output(volume + ["--confirm", plan["confirmation"]], timeout=30))
+                self.assertEqual(result["after_image_sha256"], expected)
+                self.assertEqual(result["restored_sha256"], before)
+                self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), before)
+                self.assertFalse(result["authorized"])
+                print("Hosted macOS version in synthetic HFS+ rollback passed")
         self.assertEqual(bad.read_bytes(), damaged)
         self.assertEqual(good.read_bytes(), reference)
 

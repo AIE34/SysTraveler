@@ -278,3 +278,83 @@ class VolumeTests(unittest.TestCase):
         path.write_bytes(image)
         with self.assertRaisesRegex(ValueError, "校验字段"):
             lab.rehearse(*args)
+
+
+def hfs_fixture(length):
+    """Minimal catalog fixture, built in memory without disk devices."""
+    raw = bytearray(20480)
+    def put(offset, fmt, *values):
+        struct.pack_into(">" + fmt, raw, offset, *values)
+
+    put(1024, "2sHI4s", b"H+", 4, 0x8100, b"liso")
+    put(1056, "5I", 1, 3, 2048, 10, 0)
+    put(1136, "QIIII", 2, 2048, 1, 8, 1)
+    put(1216, "QIIII", 2048, 2048, 1, 5, 1)
+    put(1296, "QIIII", 8192, 4096, 4, 1, 4)
+    raw[-1024:-512] = raw[1024:1536]
+    put(16384, "H", 0xffc0)
+    put(2048, "IIbBHHHIIIIH", 0, 0, 1, 0, 3, 0, 1, 1, 10, 1, 1, 4096)
+    put(10240, "IIbBHHHIIIIH", 0, 0, 1, 0, 3, 0, 0, 0, 0, 0, 0, 2048)
+    put(6144, "IIbBHH", 0, 0, -1, 1, 10, 0)
+    names = ("SYSTLAB", "System", "Library", "CoreServices", "SystemVersion.plist")
+    offset = 14
+    parent = 1
+    offsets = []
+    for node, name in zip((2, 16, 17, 18, 19), names):
+        offsets.append(offset)
+        data = name.encode("utf-16be")
+        put(6144 + offset, "HIH", len(data) + 6, parent, len(name))
+        put(6144 + offset + 8, f"{len(data)}s", data)
+        offset += 8 + len(data)
+        kind = 2 if node == 19 else 1
+        put(6144 + offset, "HHII", kind, 0, 2 - kind, node)
+        put(6144 + offset + 42, "H", 0x81a4 if kind == 2 else 0x41ed)
+        if kind == 2:
+            put(6144 + offset + 88, "QIIII", length, 2048, 1, 7, 1)
+        offset += 248 if kind == 2 else 88
+        offsets.append(offset)
+        put(6144 + offset, "HIHHHIH", 6, node, 0, kind + 2, 0, parent, len(name))
+        put(6144 + offset + 18, f"{len(data)}s", data)
+        offset += 18 + len(data)
+        parent = node
+    offsets.append(offset)
+    put(10240 - 22, "11H", *reversed(offsets))
+    return raw
+
+
+class HfsVolumeTests(unittest.TestCase):
+    def test_memory_roundtrip_and_no_leaks(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "broken").mkdir()
+        (root / "reference").mkdir()
+        path = root / "broken/version.hfs"
+        for fmt in (plistlib.FMT_XML, plistlib.FMT_BINARY):
+            ref = plistlib.dumps(dict(ProductVersion="15.2", Test="PRIVATE"), fmt=fmt)
+            (root / "reference/SystemVersion.plist").write_bytes(ref)
+            image = hfs_fixture(len(ref))
+            path.write_bytes(image)
+            args = root, "macos-hfs", lab.sha(ref)
+            plan = lab.rehearse(*args)
+            self.assertFalse(plan["simulated"])
+            result = lab.rehearse(*args, plan["confirmation"])
+            self.assertNotIn("PRIVATE", str(result))
+            self.assertFalse(result["authorized"])
+            self.assertEqual(result["restored_sha256"], lab.sha(image))
+            self.assertEqual(path.read_bytes(), image)
+            image[14336:14336 + len(ref)] = ref
+            self.assertEqual(result["after_image_sha256"], lab.sha(image))
+            path.write_bytes(image)
+            with self.assertRaises(ValueError):
+                lab.rehearse(*args)
+
+    def test_reject_changed_catalog_extents_and_backup(self):
+        import hfs_lab
+        image = hfs_fixture(200)
+        for pos in (1024, 19456, 2048 + 19, 6144 + 14, 6144 + 598 + 10, 10239, 6788 + 105,
+                    6788 + 120, 6788 + 170, 16384):
+            image[pos] ^= 1
+            with self.assertRaises(ValueError):
+                hfs_lab.locate(image, 200)
+            image[pos] ^= 1
+        with self.assertRaises(ValueError):
+            hfs_lab.locate(image, 201)

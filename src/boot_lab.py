@@ -11,7 +11,9 @@ from i18n import tr
 from platform_matrix import make_dir_accessor
 
 
-FILES = {"bcd": "BCD", "bcd-esp": "esp.img", "macos-version": "SystemVersion.plist"}
+FILES = {"bcd": "BCD", "bcd-esp": "esp.img", "macos-version": "SystemVersion.plist",
+         "macos-hfs": "version.hfs"}
+VOLUMES = {"bcd-esp": "bcd", "macos-hfs": "macos-version"}
 
 
 def sha(data):
@@ -102,8 +104,9 @@ def rehearse(folder, kind, expected_sha, confirm=None):
             raise ValueError("样本路径不能经过链接或重解析点")
     read = make_dir_accessor(folder)["read_boot_sample"]
     name = FILES[kind]
-    volume = kind == "bcd-esp"
-    reference = read("reference/" + ("BCD" if volume else name))
+    sample = VOLUMES.get(kind, kind)
+    volume = kind in VOLUMES
+    reference = read("reference/" + FILES[sample])
     if reference is None:
         raise ValueError("需要两个独立、大小合规、无链接的普通样本文件")
     if sha(reference) != expected_sha:
@@ -112,39 +115,44 @@ def rehearse(folder, kind, expected_sha, confirm=None):
     if broken is None:
         raise ValueError("需要两个独立、大小合规、无链接的普通样本文件")
     if volume:
-        from esp_lab import locate
+        if kind == "bcd-esp":
+            import esp_lab as layout
+        else:
+            import hfs_lab as layout
         image = broken
-        offset = locate(image, len(reference))
+        offset = layout.locate(image, len(reference))
         broken = image[offset:offset + len(reference)]
-        if broken[:508] != reference[:508] or broken[512:] != reference[512:]:
+        if kind == "macos-hfs":
+            layout.require(not any(broken))
+        elif broken[:508] != reference[:508] or broken[512:] != reference[512:]:
             raise ValueError("只接受 BCD 校验字段损坏的实验卷")
-    sample = "bcd" if volume else kind
-    before = state(sample, broken)
+    before = "zeroed" if kind == "macos-hfs" else state(sample, broken)
     expected = "consistent_header" if sample == "bcd" else "reported"
     if state(sample, reference) != expected:
         raise ValueError("参考样本未通过有限的格式核对")
     # 不对未知格式、序号不同、可能需要日志恢复或仍有效的文件提出替换建议。
     if kind == "bcd" and len(broken) >= 12 and broken[4:8] != broken[8:12]:
         raise ValueError("写入序号不同，请保留事务日志")
-    if before != "empty" and not (sample == "bcd" and broken.startswith(b"regf")
+    if before not in ("empty", "zeroed") and not (sample == "bcd" and broken.startswith(b"regf")
                                   and before in ("truncated", "checksum_mismatch")):
         raise ValueError("缺少适合本演练的明确异常，请保留原始副本和日志")
-    if volume and before != "checksum_mismatch":
+    if kind == "bcd-esp" and before != "checksum_mismatch":
         raise ValueError("只接受 BCD 校验字段损坏的实验卷")
     source_sha = sha(image if volume else broken)
     token = "memory-" + sha(f"syst.boot_lab/1|{kind}|{source_sha}|{expected_sha}".encode())
     result = dict(schema="syst.boot_lab/1", kind=kind, scope="memory", read_only=True,
                   authorized=False, before=before, source_sha256=source_sha,
                   reference_sha256=expected_sha, simulated=False)
-    if volume:
+    if kind == "macos-hfs":
+        result.update(filesystem="HFS+", change="zeroed_version_only", image_bytes=len(image))
+    elif kind == "bcd-esp":
         result.update(filesystem="FAT32", change="regf_checksum_only", image_bytes=len(image))
     if confirm is None:
         return dict(result, confirmation=token)
     if confirm != token:
         raise ValueError("确认码不符，请重新预览两份样本")
     if volume:
-        from esp_lab import simulate as simulate_volume
-        return dict(result, **simulate_volume(image, reference, state, sha))
+        return dict(result, **layout.simulate(image, reference, state, sha))
     return dict(result, simulated=True, **simulate(kind, broken, reference, expected))
 
 
@@ -166,6 +174,8 @@ def main(argv):
         print(json.dumps(result, indent=2))
         return 0
     print(tr("仅内存演练，未写入文件，不能证明系统可启动。"))
+    if args.kind == "macos-hfs":
+        print(tr("HFS+ 实验分区，仅核对清零的版本声明"))
     if args.kind == "bcd-esp":
         print(tr("FAT32 实验卷，仅核对 BCD 校验字段"))
     print(FILES[args.kind], result["before"], result["source_sha256"])

@@ -29,7 +29,7 @@ from targets import extras, path_row
 import i18n
 import profiles
 
-VERSION = "3.8.81"
+VERSION = "3.9.0"
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
 
 
@@ -1451,6 +1451,9 @@ def _dispatch(argv):
     if argv[:1] == ["scripts"]:
         from script_manifest import main as scripts_main
         return scripts_main(argv[1:])
+    if argv[:1] == ["repair-report"]:
+        from repair_report import main as repair_report_main
+        return repair_report_main(argv[1:])
     if argv[:1] == ["boot-lab"]:
         from boot_lab import main as boot_lab_main
         return boot_lab_main(argv[1:])
@@ -1493,7 +1496,7 @@ def _dispatch(argv):
         return repair_main(argv[1:])
     parser = argparse.ArgumentParser(
         prog="syst",
-        description=i18n.tr("主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help"),
+        description=i18n.tr("主机感知与系统定位 · 另见 syst cards / scripts / search / repair / report / repair-report / migrate / install / capabilities / boot-files / boot-lab / mount-plan --help"),
     )
     parser.add_argument("--version", action="version", version="SysTraveler " + VERSION)
     parser.add_argument("--lang", choices=i18n.MODES, default=None, help=i18n.tr("界面语言 / UI language: auto, zh, en, ascii"))

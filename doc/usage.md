@@ -763,3 +763,25 @@ Portable checks 在 GitHub 托管的 Windows 和 macOS 上使用临时目录，�
 ### 目录有两套完整内核时
 
 `capabilities --target` 还会比较相邻 GRUB 指令和同一 BLS 启动项中的版本名。若 6.1 内核引用 6.2 镜像，即使两套文件都在，也会列出冲突并保留未确认状态。微码不参与版本比较。此项不读取镜像内容，不运行引导脚本，也不自动重建。
+
+## 修复证据对比
+
+先用 [QEMU 实验脚本](../lab/qemu-fstab.md) 取得一个实验目录。把脚本首行 `Private test workspace` 后的目录作为参数。命令以当前用户只读运行，不启动虚拟机，不挂载镜像，不执行修复。
+
+```sh
+syst repair-report compare /path/to/syst-fstab.example
+syst repair-report compare /path/to/syst-fstab.example --json
+```
+
+按顺序看修复前、修复操作、修复后、回滚操作、回滚后。实验故意回滚到原故障，`rollback_consistent=true` 表示还原的 fstab 与备份逐字节相同且原故障再次出现。此时最终副本仍有故障。只有 `recovered=true` 才表示修复后那一次目标引导已观察到预期挂载。Debian 场景还要求串口登录提示，未测试认证。
+
+| 总结果 | 含义 |
+|---|---|
+| `verified` | 同案标识、清单、配置变化、审计、启动和回滚证据均符合预期，退出码为 0 |
+| `failed` | 观察到修复后故障仍在，或回滚后仍成功挂载 |
+| `inconclusive` | 记录不完整、未绑定或缺少关键证据，未知结论用 JSON 的 null 表示 |
+| `rejected` | 目录不安全、案例或摘要冲突，或配置与审计不一致 |
+
+非 verified 的退出码为 1。请保留原始目录并核对采集过程。不要手工拼接不同运行的日志。v3.8 的旧目录可用 `--profile debian-parent-efi` 等原实验名称查看阶段现象，缺少同案标记时不能取得 verified。
+
+输出仅含枚举、布尔值和固定挂载点，不回显目录、设备 UUID、用户、案例编号、原始日志或摘要。输入只取五份日志、三份配置、备份、审计和摘要清单，每份最多 128 KiB。链接、特殊文件和超限输入不作为证据。清单可检测混用和内容变化，不能认证采集人或防止整套记录被伪造。结果不授权写入，也不证明实体机可启动。

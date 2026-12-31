@@ -115,6 +115,8 @@ jobs:
         run: python -m unittest discover -s tests -p test_capabilities.py
       - name: Test Windows and macOS directory samples
         run: python -m unittest discover -s tests -p test_boot_inventory.py
+      - name: Compare read-only repair evidence
+        run: python -m unittest discover -s tests -p test_repair_report.py
       - name: Test Linux boot file pairing
         run: python -m unittest discover -s tests -p test_boot_health.py
       - name: Test offline card routing

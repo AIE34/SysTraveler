@@ -168,3 +168,15 @@ bash lab/qemu-fstab.sh --run /path/to/host-tools arm64-debian-parent-efi /path/t
 ```
 
 2026-12-30，QEMU 10.0.13 TCG virt、AAVMF、GRUB、Debian 13、6.12.117+deb13-arm64。三分区布局与 ARM64 ESP 失配用例一致。完整 UUID 来自生成的副本和分区清单，串口中的截断名称只作超时佐证。原始和回滚引导均在 /boot 的设备超时后发生父子挂载依赖失败。修正 /boot 后两个实际挂载点、UUID 和类型匹配，串口到达 ttyAMA0 登录提示，未认证。仅在 QEMU 验证。
+
+## v3.9.0 同一案例的证据
+
+每次运行生成随机编号，写入实验 fstab 的注释和五段串口日志的首行。注释随配置备份和恢复，因此同一场景不同运行的配置摘要会不同。旧版文档中的固定摘要仅用于对应的旧记录。目录内保留以下文件即可离线执行[修复证据对比](../doc/usage.md#修复证据对比)，不必复制镜像。
+
+- `baseline.log`、`fix.log`、`fixed.log`、`back.log`、`restored.log`
+- `bootroot/etc/fstab`、`fixed.fstab`、`restored.fstab`、`original.bak`
+- `audit.jsonl`、`evidence.sha256`
+
+本地保存这些材料。对外仅分享命令输出的脱敏结论。对比工具不会重读分区字节，分区不变由实验脚本在每次写入后单独比对。
+
+ARM64 TCG 的 `arm64-debian-split-efi` 场景曾在 30 秒内未识别正常的父设备。该场景现在给两个设备各 90 秒等待时间，单次目标启动上限 300 秒。如果日志同时包含父挂载依赖失败，仍须保留为证据不足，不能用子挂载失败代替单独的 ESP 故障。

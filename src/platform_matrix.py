@@ -737,6 +737,7 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
         "read_text": read_text,
         "read_prefix": read_prefix,
         "read_boot_sample": read_boot_sample,
+        "read_evidence": lambda name: read_bytes(name, 131073, whole=True),
         "source": str(root),
     }
 

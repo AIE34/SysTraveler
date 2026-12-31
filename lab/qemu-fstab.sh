@@ -122,6 +122,10 @@ if [[ $profile == *debian* ]]; then
     source "$repo/lab/debian-root.sh"
     tree=debian-root
 fi
+# Bind all stages, the backup and the audit digests to this disposable run.
+case_id=$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')
+printf '# syst-case %s %s\n' "$case_id" "$profile" >> "$tree/etc/fstab"
+if [[ $tree != bootroot ]]; then cp "$tree/etc/fstab" bootroot/etc/fstab; fi
 mke2fs -q -t ext4 -d "$tree" -U "$(cat outer/demo/root.uuid)" root.img "${root_size}M"
 cat > rescue/init <<'GUEST'
 #!/bin/sh
@@ -249,7 +253,8 @@ dd if=root.img of=outer/demo/disk.raw bs=1M seek=1 conv=notrunc,sparse status=no
 dd if=boot.img of=outer/demo/disk.raw bs=1M seek="$boot_start" conv=notrunc,sparse status=none
 mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size + extra_size))M"
 guest() {
-    local mode=on before
+    local mode=on before limit=180
+    if [[ $profile == arm64-debian-split-efi && $1 == boot ]]; then limit=300; fi
     [[ -f $2 && ! -L $2 ]]
     if [[ $1 != boot ]]; then
         [[ $2 == state.img ]]
@@ -275,10 +280,11 @@ guest() {
                 -initrd initrd -append "console=ttyS0 panic=-1 quiet stage=$1")
     fi
     echo "Starting $3"
-    timeout 180 "${emulator[@]}" -accel tcg -cpu max -m 640 -nodefaults \
+    printf 'SYSTCASE %s %s %s\n' "$case_id" "$profile" "$3" > "$3.log"
+    timeout "$limit" "${emulator[@]}" -accel tcg -cpu max -m 640 -nodefaults \
         -no-user-config -display none -serial stdio -monitor none -nic none -no-reboot \
         -L "$T/usr/share/qemu" "${loader[@]}" \
-        -drive "file=$2,format=raw,if=virtio,readonly=$mode" > "$3.log" 2>&1
+        -drive "file=$2,format=raw,if=virtio,readonly=$mode" >> "$3.log" 2>&1
     if [[ $mode == off,snapshot=on ]]; then
         [[ $(sha256sum "$2") == "$before" ]]
     fi
@@ -303,4 +309,6 @@ debugfs -R "dump /demo/$digest.bak original.bak" state.img
 debugfs -R 'dump /demo/audit.jsonl audit.jsonl' state.img
 if ((extra_size)); then sha256sum kernel/initrd.gz; fi
 sha256sum pkg/syst kernel/vmlinuz-* bootroot/etc/fstab fixed.fstab restored.fstab original.bak
+sha256sum baseline.log fix.log fixed.log back.log restored.log audit.jsonl \
+    bootroot/etc/fstab fixed.fstab restored.fstab original.bak > evidence.sha256
 /usr/bin/python3.13 -I "$repo/lab/check_fstab_cycle.py" "$profile"

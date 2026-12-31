@@ -41,6 +41,11 @@ FSTAB
         echo 'UUID=22222222-2222-4222-8222-222222222222 /boot ext4 ro,noload,x-systemd.device-timeout=30s 0 0' >> etc/fstab
         extra_report='ExecStart=/usr/bin/findmnt -rn -M /boot -o TARGET,UUID,FSTYPE'
     fi
+    # Under ARM TCG, coldplug can exceed 30s even for the healthy parent.
+    # Give both references the same budget, including the deliberately wrong one.
+    if [[ $profile == arm64-debian-split-efi ]]; then
+        sed -i 's/x-systemd.device-timeout=30s/x-systemd.device-timeout=90s/g' etc/fstab
+    fi
     cd etc/systemd/system
     ln -s /usr/lib/systemd/system/multi-user.target default.target
     mkdir -p multi-user.target.wants getty.target.wants

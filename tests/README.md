@@ -4,6 +4,19 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.9.0 修复证据对比
+
+2026-12-31 在 Debian 13 amd64 上用 QEMU 10.0.13 TCG 和 6.12.117+deb13 内核重新运行[五阶段实验](../lab/qemu-fstab.md)。之前的临时工作区已失效，未用文档中的旧摘要替代实际启动。
+
+| 客机与场景 | 救援客机内打包版 | 目标修复后 | 回滚后 |
+|---|---|---|---|
+| x86_64 OVMF，debian-parent-efi | v3.8.81 | /boot 与 /boot/efi 均匹配，ttyS0 | 父挂载超时并连带阻塞 ESP |
+| ARM64 AAVMF，arm64-debian-split-efi | v3.9.0 开发包 | /boot 与 /boot/efi 均匹配，ttyAMA0 | /boot 正常，ESP 设备超时 |
+
+ARM64 前两次实验的正常父设备也超过了 30 秒。第二次运行在导出材料时脚本发生变动，手动从该次实验的 state.img 只读补取备份和审计并生成摘要，两次对比均为 inconclusive。将此场景两项设备等待统一设为 90 秒后，重新运行全套实验。上表两个通过的实验均在目标盘内使用 GRUB。救援客机只写生成的副本，核对配置、备份、审计和两个启动分区。均到登录提示，未进行登录认证。用最终本地包的 `repair-report compare` 核对两套完整目录和仅含 11 份材料的副本，逐项结果相同。检查中文、ASCII 和 JSON，输出不含设备 UUID 或案例标识，输入目录下文件大小和修改时间不变。删除回滚日志后为 inconclusive，替换为另一案例的初始日志后为 rejected。
+
+`test_repair_report.py` 另测跨案例混用后重算清单、阶段互换、摘要冲突、旧记录、超限、链接、管道和故障仍在。全套 833 项，831 通过，2 项托管环境专用测试跳过。打包校验通过。此前 [v3.8.81 CI](https://github.com/AIE34/SysTraveler/actions/runs/52642128554) 的原生日志确认 Windows 独立空 BCD 和 macOS 版本声明内存回滚，未验证真实系统启动。
+
 ## v3.8.44 Debian 启动验证
 
 [五次断网 QEMU 启动与复核步骤](../lab/qemu-fstab.md)单独运行。常规单测覆盖缺失登录提示、错误文件系统、设备超时与依赖失败不匹配等反例。

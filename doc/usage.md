@@ -696,7 +696,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 | --- | --- |
 | 存储 | block_medium、block_transport、block_alloc、io_error、reset、fs_error |
 | 启动挂载 | boot_dependency、boot_uuid |
-| 服务 | unit_identity、unit_namespace |
+| 服务 | unit_identity、unit_namespace、unit_stdio |
 | 软件包 | apk_signature、pacman_lock、zypp_lock、dpkg、dnf |
 
 只比较已导出的历史汇总，不回读源路径。缺少可读日志、明细截断、来源或计数矛盾时拒绝比较。`not_observed` 仅表示已读取的日志未出现该码。多项命中不代表它们在同一时刻或同一设备发生。报告不能证明故障仍然存在，匹配也不授权操作。
@@ -805,3 +805,9 @@ syst scripts check-all scripts.json --report report.json
 `syst boot-files ROOT --architecture --brief` 在 Windows 目录对照 ntoskrnl.exe 与 winload.efi、winload.exe，在 macOS 目录对照内核或内核集合与 launchd。如果两侧都识别出已知架构、没有共同项，就列出文件名和各自的架构。可先核对副本是否来自同一安装，再查看提示的故障卡。通用 Mach-O 只需有一个共同切片。
 
 `--json` 的 `architecture_conflicts` 只列出能确认的差异。没有差异记录时，仍可能缺文件、格式未知或存在多系统目录。另挂的 EFI 分区、救援机 CPU 均不参与对照。此检查不能判断实际启动路径、文件签名或系统是否可启动，也不会替换任何文件。
+
+### 服务标准流错误
+
+`syst probes probe.offline_logs --root /mnt/linux-copy --run --json` 把 systemd 服务进程退出记录中的 `208/STDIN`、`209/STDOUT`、`222/STDERR` 归到历史线索 `unit_stdio`。可在 linux-logs 规则里核对该字段。普通服务启动失败单列为 `unit_start`，只有明确的依赖失败才列为 `dependency`。
+
+用 `syst search --plan service.stdio` 查看排查步骤。请从同一次启动的首条报错确认是否有 Failed at step，再核对输入、输出或错误输出对应的路径、设备和挂载顺序。程序自身也可能返回相同退出码，不能据此关闭日志或放宽访问权限。

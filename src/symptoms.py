@@ -44,6 +44,10 @@ SIGNALS = {
     "代理配置不可达": r"could not connect to proxy|proxyconnect tcp|failed to connect to [^\n]{0,60}\bproxy\b",
     "IP 地址冲突": r"IPv6 duplicate address [0-9a-fA-F:]+ used by [0-9a-fA-F:]+ detected|(?<!no )duplicate address detected|arp[^\n]{0,50}duplicate",
     "服务启动超时": r"start operation timed out",
+    "服务标准流设置失败": (
+        r"(?:^|\s)[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
+        r"code=exited,\s*status=(?:208/STDIN|209/STDOUT|222/STDERR)\s*$"
+    ),
     "服务命名空间设置失败": (
         r"(?:^|\s)[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
         r"code=exited,\s*status=226/NAMESPACE\s*$"
@@ -152,7 +156,8 @@ SIGNALS = {
     "挂载或设备等待失败": r"failed to mount|timed out waiting for device",
     "systemd 单元失败": r"systemd\[\d+\]:\s+\S+\.(?:service|mount|socket|timer): Failed with result",
     "内核崩溃": r"kernel panic - not syncing",
-    "只读重挂载": r"remount(?:ing|ed).{0,256}read.only|read-only file system",
+    # systemd-shutdown 正常卸载根目录前会输出这一行。
+    "只读重挂载": r"remount(?:ing|ed)(?! '/' read-only with options ''\.\s*$).{0,256}read.only|read-only file system",
     # nvme_core.io_timeout 和 nvme 的 --timeout 参数只是配置，不是设备事件。
     "设备超时或重置": (
         r"\bnvme(?:\d+(?:n\d+)?)?\b[^;\n]{0,256}?"
@@ -164,7 +169,8 @@ SIGNALS = {
     "硬件异常": r"machine check events logged|hardware error:|critical temperature reached",
     "网络解析异常": r"could(?: not|n't) resolve host|temporary failure in name resolution|name or service not known",
     "网络不可达": r"network is unreachable|no route to host",
-    "单元依赖失败": r"dependency failed for|failed to start .{1,256}\.service",
+    "单元依赖失败": r"dependency failed for",
+    "服务未能启动": r"(?:^|\bsystemd\[1\]:\s+)(?:\[FAILED\]\s+)?Failed to start [^\s:]{1,240}\.service(?:\.| - .{1,256})?\s*$",
     "启动异常": r"entered emergency mode|you are in emergency mode|gave up waiting for root file system",
     "权限拒绝": r"permission denied|avc:\s+denied",
 }

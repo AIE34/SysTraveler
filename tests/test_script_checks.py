@@ -139,6 +139,10 @@ class CheckCLI(unittest.TestCase):
         self.match_history("systemd[1]: private-app.service: Main process exited, code=exited, status=226/NAMESPACE",
                            "unit_namespace")
 
+    def test_unit_stdio_is_a_history_rule(self):
+        self.match_history("systemd[1]: private-app.service: Main process exited, code=exited, status=209/STDOUT",
+                           "unit_stdio")
+
     def match_history(self, message, code):
         target = self.root / "private-target"
         (target / "etc").mkdir(parents=True)

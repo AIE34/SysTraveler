@@ -390,6 +390,34 @@ class BlockRequestTests(unittest.TestCase):
             self.assertFalse(signals(line), line)
 
 
+class ServiceStreamTests(unittest.TestCase):
+    def test_shutdown_and_plain_start_failure_are_not_disk_or_dependency_evidence(self):
+        line = "[\x1b[0;1;31mFAILED\x1b[0m] Failed to start lab-out.service - lab out."
+        self.assertEqual(signals(line), {"服务未能启动": 1})
+        self.assertEqual(option_ids(explain_report(history_report(line))), {"service.failed"})
+        self.assertIn("单元依赖失败", signals("Dependency failed for lab-out.service."))
+        self.assertFalse(signals("Remounting '/' read-only with options ''."))
+        self.assertIn("只读重挂载", signals("EXT4-fs (vda1): Remounting filesystem read-only"))
+        self.assertIn("只读重挂载", signals("open: Read-only file system"))
+
+    def test_stream_status_requires_a_matching_service_exit(self):
+        prefix = "systemd[1]: private-app.service: Main process exited, code=exited, status="
+        for pair in ("208/STDIN", "209/STDOUT", "222/STDERR"):
+            event = prefix + pair
+            for line in (event, event.replace("Main", "Control")):
+                self.assertEqual(signals(line), {"服务标准流设置失败": 1})
+                report = explain_report(history_report(line))
+                self.assertEqual(option_ids(report), {"service.stdio"})
+                self.assertFalse(report["options"][0]["current"])
+                self.assertNotIn("private-app", str(report))
+                for system in ("windows", "macos"):
+                    self.assertFalse(option_ids(explain_report(history_report(line, system=system))))
+            for noise in ("status=" + pair, event + " resolved", event + "2", prefix + "209/STDERR",
+                          prefix + "222/STDIN", prefix + "208/STDOUT", event.replace(".service", ".timer"),
+                          event.replace("code=exited", "code=killed"), "StandardError=journal"):
+                self.assertNotIn("服务标准流设置失败", signals(noise))
+
+
 class ServiceNamespaceTests(unittest.TestCase):
     def test_only_service_exit_evidence_is_routed(self):
         prefix = "systemd[1]: private-app.service: Main process exited, code=exited, status="

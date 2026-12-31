@@ -20,6 +20,8 @@ SIGNALS = {
     "块设备介质错误": "block_medium",
     "块设备传输异常": "block_transport",
     "块设备空间分配失败": "block_alloc",
+    "服务未能启动": "unit_start",
+    "服务标准流设置失败": "unit_stdio",
     "服务命名空间设置失败": "unit_namespace",
     "服务用户或组设置失败": "unit_identity",
     "服务环境或程序缺失": "env_missing",

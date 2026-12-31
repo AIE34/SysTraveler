@@ -4,6 +4,14 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.10.2 服务标准流诊断
+
+QEMU TCG x86_64 Debian 13 客机，直接加载内核与 initramfs，在已修复的合成三分区盘副本中设置六个一次性服务。分别将 StandardInput、StandardOutput、StandardError 指向 file:/dev/null/unavailable，另外两项使用缺失的工作目录和程序，一项正常退出。串口出现 208/STDIN、209/STDOUT、222/STDERR、200/CHDIR、203/EXEC 及正常退出，抵达登录提示。QEMU 快照前后盘摘要一致。
+
+用打包版 probes、search 和 search --plan 检查整份日志及按服务拆分的行。整份命中 3 次标准流异常、2 次程序或工作目录异常、5 次启动失败，正常服务无命中。没有误报上游依赖或只读保护。离线检索首条 47/47、留空 3/3、禁入 25/25、当前证据优先 18/18，两类模拟超时回退及本地同分各 50/50。未连接外部模型。
+
+本地打包校验通过。全套 841 项，839 通过，2 项托管测试跳过。
+
 ## v3.10.1 启动文件架构对照
 
 在 Debian 13 使用 LLVM 19.1.7 交叉汇编并链接 x86_64、ARM64 PE 和 Mach-O 最小程序，使用 llvm-lipo 制作双架构样本。用打包版 `boot-files --architecture` 核对 JSON、简报和完整指引。两组不同架构均提示差异，同架构及通用 Mach-O 均不提示。样本未执行，不能代表目标系统能启动。Windows 托管测试另在临时文件头副本中模拟冲突，本地跳过。

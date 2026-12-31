@@ -134,14 +134,21 @@ def edit(select, card=None, previous=None):
 
 
 def manage(select):
+    from i18n import get_mode
     while True:
         try:
             data = changes()
             cards = overlay(CARDS, {}, True, data)
-            action = select("本地知识库 · " + str(len(cards)) + " 张", [
-                ("浏览和编辑", "view"), ("查找卡片", "find"), ("添加卡片", "add"), ("恢复内置卡", "restore")])
+            title = f"本地知识库 · {len(cards)} 张" if get_mode() == "zh" else f"Local cards ({len(cards)})"
+            action = select(title, [
+                ("浏览和编辑", "view"), ("查找卡片", "find"), ("添加卡片", "add"), ("恢复内置卡", "restore"),
+                ("复核离线报告", "brief")])
             if not action:
                 return 0
+            if action == "brief":
+                from review import browse
+                browse(select)
+                continue
             if action == "add":
                 edit(select)
                 continue

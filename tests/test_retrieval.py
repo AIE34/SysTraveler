@@ -262,6 +262,37 @@ class HistorySearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             review.save(self.path.parent / ".." / "skip.html", "other")
 
+    def test_menu_previews_first_card_and_exports_same_snapshot(self):
+        import review
+        dst = self.path.with_suffix(".html")
+        choices = iter(["snapshot", 0, "save", "save", "save", None])
+
+        def choose(title, options):
+            item = next(choices)
+            if item is not None:
+                self.assertIn(item, [key for label, key in options])
+            if item == "save":
+                self.path.write_bytes(b"unrelated")
+            return item
+
+        with (patch("builtins.input", side_effect=[str(self.path), "", str(dst), str(dst)]),
+              patch("builtins.print") as output, patch("library.changes", side_effect=AssertionError),
+              patch("socket.socket", side_effect=AssertionError)):
+            self.assertEqual(review.browse(choose), 0)
+        self.assertIn("service.stdio", str(output.call_args_list))
+        text = dst.read_text(encoding="utf-8")
+        self.assertIn("service.stdio", text)
+        self.assertNotIn("PRIVATE", text)
+        self.assertNotIn("unrelated", text)
+
+    def test_menu_cancellation_and_rejection_do_not_write(self):
+        import review
+        with (patch("builtins.input", side_effect=["", EOFError, str(self.path)]),
+              patch("builtins.print"), patch("review.save", side_effect=AssertionError)):
+            for rc in (0, 0, 1):
+                self.path.write_bytes(b"{}")
+                self.assertEqual(review.browse(lambda *_: "snapshot"), rc)
+
     def test_clean_log_does_not_create_diagnosis(self):
         self.doc["result"].update(status="clear", codes=[], signals={}, detail=[])
         self.save()

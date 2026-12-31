@@ -4,6 +4,10 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.15.1 按菜单查看离线证据
+
+本地 876 项，874 项通过、2 项平台限定跳过。窄屏标题调整后另跑个人卡和历史检索 20 项。打包版 38 列、中文/英文/ASCII 测试 report brief 与 cards 两个入口，查看日志及 Windows/macOS 样本并新建 HTML。RISC-V 实验从目录复核为 verified，临时用户未创建知识库。
+
 ## v3.15.0 离线证据简报
 
 本地 874 项，872 项通过、2 项平台限定跳过。打包版复核 Debian 日志、Windows/macOS 合成目录与 RISC-V U-Boot 实验实录。中文、英文、ASCII 共 12 页用离线 Chromium 测试 320/1024 像素布局、折叠及 PDF 打印，无外部请求，未包含样本私有标记或目录。三种语言 JSON 一致，拒绝覆盖已有 HTML。

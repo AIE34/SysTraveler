@@ -1019,11 +1019,14 @@ syst boot-lab macos-hybrid DIR --reference-sha256 SHA256 --json
 复核或交接问题时，可将报告整理成一页能离线打开和打印的 HTML。先不带输出参数查看终端预览。
 
 ```sh
+syst report brief
 syst report brief events.json --system debian
 syst report brief win.json --html windows-review.html
 syst report brief mac.json --json
 syst report brief /path/to/syst-fstab.example --cycle --html mount-lab.html
 ```
+
+直接输入 syst report brief，或在 syst cards 中选择「复核离线报告」。选择 JSON 文件或 QEMU 实验目录，输入完整路径（含空格时也不用加引号）。按序号查看证据和排除条件，回车退出。仅选择「另存为 HTML」并输入新路径时才写文件，保存的是这次预览的全部线索。若原报告变化，请重新打开。要按发行版筛选日志，请用上面的 --system 参数。
 
 - 输入为 probe.offline_logs 或 boot-files 生成的 JSON。只按经过校验的状态和证据码列出适用的内置卡、反例和人工复核指引，不加载个人卡、模型或原始目录。与 search --report 的检索排序和个人结果可能不同。
 - 传入 --cycle 时需要完整实验目录，重新核对原始证据。拒绝摘要冲突和混合案例。证据不完整时可显示未确认，不能用手写的对比结果替代实验记录。

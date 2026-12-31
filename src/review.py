@@ -152,8 +152,10 @@ def html(doc):
 def save(path, document):
     if ".." in path.parts or path.suffix.lower() != ".html" or ":" in path.name:
         raise ValueError
-    if os.name == "nt" and (path.drive.startswith("\\\\") or path.is_reserved()):
-        raise ValueError
+    if os.name == "nt":
+        reserved = os.path.isreserved(path) if hasattr(os.path, "isreserved") else path.is_reserved()
+        if path.drive.startswith("\\\\") or reserved:
+            raise ValueError
     path = path.absolute()
     for parent in path.parents:
         info = parent.lstat()
@@ -202,14 +204,69 @@ def main(argv):
     elif args.json:
         print(json.dumps(doc, ensure_ascii=False, indent=2))
     else:
+        display(doc, sections(doc))
+    return 0
+
+
+def display(doc, items):
+    from capabilities import wrap_brief
+    from shutil import get_terminal_size
+    lines = list(heading(doc))
+    for name, refs, checks, steps in items:
+        lines.extend(["", name, refs, *checks, *steps])
+    if len(lines) == 2:
+        lines.append(empty())
+    for line in lines:
+        print(wrap_brief(line, max(2, get_terminal_size().columns)))
+
+
+def browse(select):
+    """Review a single immutable projection, never re-open a changed source on export."""
+    try:
+        kind = select(tr("复核离线报告"), [
+            (_text("日志或启动文件 JSON", "Logs or boot files (JSON)"), "snapshot"),
+            (_text("QEMU 实验目录", "QEMU lab directory"), "cycle")])
+        if not kind:
+            return 0
+        source = input(_text("  路径（回车返回） > ", "  Path (Enter to go back) > ")).strip()
+        if not source:
+            return 0
+        try:
+            doc = summarize(Path(source), cycle=kind == "cycle")
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            print(_text("无法核对证据，请检查输入类型、系统及完整性。",
+                        "Check source type, system and evidence integrity."))
+            return 1
         from capabilities import wrap_brief
         from shutil import get_terminal_size
-        title, warning = heading(doc)
-        lines = [title, warning]
-        for name, refs, checks, steps in sections(doc):
-            lines.extend(["", name, refs, *checks, *steps])
-        if len(lines) == 2:
-            lines.append(empty())
-        for line in lines:
-            print(wrap_brief(line, max(2, get_terminal_size().columns)))
-    return 0
+        items = list(sections(doc))
+        export = _text("另存为 HTML", "Save as HTML")
+        while True:
+            width = max(2, get_terminal_size().columns)
+            print(wrap_brief(heading(doc)[1], width))
+            if not items:
+                print(wrap_brief(empty(), width))
+            choices = []
+            for i, (name, refs, *_rest) in enumerate(items):
+                if doc["scope"] != "qemu_fstab" and "\n" in wrap_brief(name, max(2, width - 8)):
+                    name = refs.split(" / ")[0]
+                choices.append((name, i))
+            action = select(heading(doc)[0], choices + [(export, "save")])
+            if action is None:
+                return 0
+            if action == "save":
+                dest = input(_text("  新文件名（.html，回车取消） > ",
+                                   "  New .html path (Enter to cancel) > ")).strip()
+                if not dest:
+                    continue
+                try:
+                    save(Path(dest), html(doc))
+                except (OSError, ValueError):
+                    print(_text("请选择新建的 .html 文件，目录不能含链接。",
+                                "Choose a new .html file in a directory without links."))
+                else:
+                    print(_text("已生成离线简报，分享前请复核。", "Offline brief created. Review before sharing."))
+            else:
+                display(doc, [items[action]])
+    except EOFError:
+        return 0

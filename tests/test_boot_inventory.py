@@ -113,6 +113,17 @@ class HostedBootFiles(unittest.TestCase):
             arches = report["architectures"]["system"]
             self.assertEqual(arches[kernel], "x86_64")
             self.assertEqual(arches[loader], "x86_64")
+            self.assertEqual(report["architecture_conflicts"], [])
+            # Change only the PE machine field of our temporary header copy.
+            with damaged.open("r+b") as stream:
+                stream.seek(60)
+                offset = int.from_bytes(stream.read(4), "little")
+                self.assertLessEqual(offset + 6, 4096)
+                stream.seek(offset)
+                self.assertEqual(stream.read(4), b"PE\x00\x00")
+                stream.write(struct.pack("<H", 0xAA64))
+            clash, = self.inspect()["architecture_conflicts"]
+            self.assertEqual((clash["kernel_arch"], clash["component_arch"]), ("aarch64", "x86_64"))
             damaged.write_bytes(b"MZ")
             self.assertEqual(self.inspect()["architectures"]["system"][kernel], "unconfirmed")
         else:
@@ -189,6 +200,43 @@ class BootInventory(unittest.TestCase):
                 struct.pack_into("<I", changed, offset, value)
                 self.assertFalse(boot.efi_application(changed, len(data), "loader.efi"))
                 self.assertEqual(boot.pe_architecture(changed), "x86_64")
+
+    def test_compare_windows_headers_without_guessing_efi_ownership(self):
+        self.put("WINDOWS/System32/NTOSKRNL.exe", self.pe(0x8664))
+        self.put("WINDOWS/System32/WinLoad.EFI", self.pe(0xAA64))
+        self.put("WINDOWS/System32/winload.exe", self.pe(0x8664))
+        self.put("esp/" + boot.EFI["boot_manager"][0], self.pe(0x014c))
+        self.assertNotIn("architecture_conflicts", boot.inspect_root(self.root))
+
+        def inspect():
+            return boot.inspect_root(self.root, self.root / "esp", architecture=True)
+
+        report = inspect()
+        self.assertEqual(report["architecture_conflicts"], [
+            dict(kernel="ntoskrnl.exe", component="winload.efi", kernel_arch="x86_64", component_arch="aarch64")])
+        self.assertFalse(report["authorized"])
+        self.assertIn("win.loader", boot._manual_search(report))
+        self.assertIn("BCD", boot._manual_search(dict(report, bcd_header="checksum_mismatch")))
+        self.check_next_step("syst search --system windows --plan win.loader", "--architecture")
+        for flags in ([], ["--brief"]):
+            with patch("i18n.get_mode", return_value="ascii"), patch("sys.stdout", new_callable=io.StringIO) as out:
+                boot.main([str(self.root), "--architecture", *flags])
+                self.assertIn("Check file architectures", out.getvalue())
+        for data in (b"MZ", self.pe(0x8664), self.pe(0xA641)):
+            self.put("WINDOWS/System32/WinLoad.EFI", data)
+            self.assertEqual(inspect()["architecture_conflicts"], [])
+        self.put("WINDOWS/System32/WinLoad.EFI", self.pe(0xAA64))
+        self.put(boot.MACOS["launchd"][0])
+        self.assertEqual(inspect()["architecture_conflicts"], [])
+
+    def test_macos_kernel_collection_and_launchd_need_common_cpu(self):
+        arm, intel = 0x0100000C, 0x01000007
+        self.put(boot.MACOS["version_plist"][0])
+        self.put(boot.MACOS["launchd"][0], struct.pack("<II", 0xFEEDFACF, arm) + bytes(24))
+        self.put(boot.MACOS["kernel"][1], struct.pack("<II", 0xFEEDFACF, intel) + bytes(24))
+        warning, = boot.inspect_root(self.root, architecture=True)["architecture_conflicts"]
+        self.assertEqual((warning["kernel"], warning["component"]), ("BootKernelExtensions.kc", "launchd"))
+        self.check_next_step("syst search --system macos --plan mac.kernel", "--architecture")
 
     def test_brief_prioritizes_warnings_without_claiming_bootability(self):
         self.put(boot.WINDOWS["kernel"][0])
@@ -360,6 +408,7 @@ class BootInventory(unittest.TestCase):
         self.put(boot.MACOS["kernel"][1], fat + bytes(80))
         report = boot.inspect_root(self.root, architecture=True)
         self.assertEqual(report["system"], "macos")
+        self.assertEqual(report["architecture_conflicts"], [])
         self.assertEqual(report["architectures"]["system"], {
             "sbin/launchd": "aarch64", boot.MACOS["kernel"][1]: "aarch64+x86_64"})
         self.assertFalse(report["authorized"])

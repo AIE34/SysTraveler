@@ -377,6 +377,34 @@ def identify_system(candidates):
     return "unknown"
 
 
+def _architecture_conflicts(system, observed):
+    """仅提示同一系统目录内无共同架构的已知组合，绝不根据宿主或另挂 ESP 推断。"""
+    if system == "windows":
+        files = {name.lower(): value for name, value in observed.items()}
+        pairs = [(WINDOWS["kernel"][0], path) for path in WINDOWS["loader"]]
+    elif system == "macos":
+        files = observed
+        pairs = [(path, MACOS["launchd"][0]) for path in MACOS["kernel"]]
+    else:
+        return []
+    conflicts = []
+    known = {"x86", "x86_64", "arm", "aarch64"}
+    for kernel, loader in pairs:
+        a, b = (files.get(path.lower() if system == "windows" else path, "unconfirmed")
+                for path in (kernel, loader))
+        left, right = set(a.split("+")), set(b.split("+"))
+        if left <= known and right <= known and left.isdisjoint(right):
+            conflicts.append(dict(kernel=kernel.rsplit("/", 1)[1], kernel_arch=a,
+                                  component=loader.rsplit("/", 1)[1], component_arch=b))
+    return conflicts
+
+
+def _warnings(report):
+    for row in report.get("architecture_conflicts", []):
+        yield (tr("请核对文件架构") + "  " + row["kernel"] + " " + row["kernel_arch"]
+               + " / " + row["component"] + " " + row["component_arch"])
+
+
 def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False):
     details = {"system": {}, "efi": {}} if architecture else {}
     win = inspect_files(root, WINDOWS, ignore_case=True, architectures=details.get("system"))
@@ -400,6 +428,7 @@ def inspect_root(root, efi=None, *, architecture=False, bcd=False, version=False
                           checks=report["removable_checks"])
     if architecture:
         report["architectures"] = details
+        report["architecture_conflicts"] = _architecture_conflicts(system, details["system"])
     return report
 
 
@@ -413,12 +442,14 @@ def _manual_search(report):
         efi = report["windows_efi"] or {}
         if header in (None, "consistent_header", "unconfirmed") and "empty" not in efi.values():
             win = report["candidates"]["windows"]
-            if any(win.get(k) == "empty" for k in ("winload_efi", "winload_exe")):
+            if report.get("architecture_conflicts") or any(
+                    win.get(k) == "empty" for k in ("winload_efi", "winload_exe")):
                 return "syst search --system windows --plan win.loader"
         return "syst search --system windows BCD"
     if system == "macos":
         mac = report["candidates"]["macos"]
-        if any(mac.get(k) == "empty" for k in ("kernel_file", "kernel_collection", "launchd")):
+        if report.get("architecture_conflicts") or any(
+                mac.get(k) == "empty" for k in ("kernel_file", "kernel_collection", "launchd")):
             return "syst search --system macos --plan mac.kernel"
         return "syst search --system macos APFS"
     return None
@@ -458,6 +489,7 @@ def brief(report):
             lines.append(tr("文件名与架构不符") + "  " + check["path"] + "  " +
                          tr("应为") + " " + check["expected"] + "  " +
                          tr("实际") + " " + PE_MACHINES[check["machine"]])
+    lines.extend(_warnings(report))
     if "architectures" in report:
         arches = {arch for files in report["architectures"].values() for arch in files.values()}
         labels = [tr("未确认") if a == "unconfirmed" else a for a in sorted(arches or {"unconfirmed"})]
@@ -530,6 +562,8 @@ def main(argv):
             elif check["status"] == "mismatch":
                 print("  ", tr("文件名与架构不符"), check["path"], "应为", check["expected"],
                       f'(0x{check["expected_machine"]:04x})', tr("实际"), f'0x{check["machine"]:04x}')
+        for warning in _warnings(report):
+            print(warning)
         if not any(report["architectures"].values()):
             print("  ", tr("未找到可核对的非空文件"))
     print("未确认可能源于权限、路径或卷布局差异，不能据此判断系统可启动。")

@@ -493,6 +493,7 @@ EXACT = {
     "根单元偏移或数据区长度异常": "Unexpected root cell offset or data length",
     "已检查的头部字段一致，未验证启动项": "Checked header fields agree. Boot entries remain unverified.",
     "文件头架构  未验证签名或可启动性": "Header architectures  Signatures and bootability remain unverified",
+    "请核对文件架构": "Check file architectures",
     "文件名与架构不符": "Architecture mismatch for filename",
     "应为": "Expected",
     "实际": "Actual",

@@ -799,3 +799,9 @@ syst scripts check-all scripts.json --report report.json
 同一批只能使用一份报告。Windows 和 macOS 使用 `boot-files --json`，Linux 目录使用 `capabilities --target` 的 JSON，历史报告使用 `probe.offline_logs`。历史未命中不能排除当前故障。清单中的原生脚本只参与文件摘要核对，从不加载或执行。单条规则与整组确认码不可互换。报告、规则或登记内容变化后，旧确认码失效。
 
 如果 Linux 报告宣称内核和镜像配对正常，检查还会核对非空文件、配对表及版本化内核的模块证据。冲突时请重新导出报告。比较不会重新打开报告中的目标路径，也不授予修复权限。
+
+### 核对同一系统目录的架构
+
+`syst boot-files ROOT --architecture --brief` 在 Windows 目录对照 ntoskrnl.exe 与 winload.efi、winload.exe，在 macOS 目录对照内核或内核集合与 launchd。如果两侧都识别出已知架构、没有共同项，就列出文件名和各自的架构。可先核对副本是否来自同一安装，再查看提示的故障卡。通用 Mach-O 只需有一个共同切片。
+
+`--json` 的 `architecture_conflicts` 只列出能确认的差异。没有差异记录时，仍可能缺文件、格式未知或存在多系统目录。另挂的 EFI 分区、救援机 CPU 均不参与对照。此检查不能判断实际启动路径、文件签名或系统是否可启动，也不会替换任何文件。

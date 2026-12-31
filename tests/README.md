@@ -4,6 +4,12 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.11.1 服务退出码检索与显示
+
+Debian 13，打包版 search 和 search --plan 用六组带颜色的合成服务退出行核对。中文、英文和 ASCII 在 38 列无色模式下无溢出或转义文本，JSON 结果相同。离线首条 47/47、留空 3/3、排除 28/28、当前证据优先 18/18，超时回退及同分对照各 50/50。向量使用模拟值，没有调用外部模型。全套测试 846 项，844 通过，2 项托管测试跳过。打包校验通过。
+
+补记 [v3.11.0 Windows 托管实测](https://github.com/AIE34/SysTraveler/actions/runs/52958750090/job/163966232466) 在合成 FAT32 卷中用独立空 BCD 完成回滚。[macOS 托管实测](https://github.com/AIE34/SysTraveler/actions/runs/52958750090/job/163966232576) 的系统版本文件内存回滚通过。以上不覆盖真实目标启动。
+
 ## v3.11.0 FAT32 实验卷回滚
 
 在 Debian 13 按[实验卷步骤](../doc/usage.md#fat32-实验卷演练)用 mkfs.fat 4.2、mmd、mcopy 和合成 BCD 创建新卷。打包版 boot-lab bcd-esp 通过 ASCII 和 JSON 预览、错误确认码拒绝、内存校验字段恢复及整卷摘要回滚检查。用另一份临时镜像独立替入参考 BCD，所得摘要与演练中间态一致。fsck.fat -n 核对两卷均通过，mtype 提取并逐字节比较了原始和恢复的 BCD。未挂载或写回输入。

@@ -63,6 +63,9 @@ CASES = (
     ("dpkg was interrupted", {"system": "macOS"}, None),
 )
 EXCLUSIONS = (
+    ("status=209/STDOUT", {"system": "debian"}, "service.identity"),
+    ("status=217/USER", {"system": "fedora"}, "service.namespace"),
+    ("status=226/NAMESPACE", {"system": "ubuntu"}, "service.stdio"),
     ("mount: /boot/efi: can't find UUID=C707-7421.", {"system": "debian"}, "loong.efi"),
     ("Dependency failed for boot-efi.mount - /boot/efi.", {"mode": "offline"}, "arm.efi"),
     ("Dependency failed for boot.mount - /boot.", {"system": "ubuntu"}, "riscv.efi"),

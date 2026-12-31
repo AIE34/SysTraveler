@@ -5,6 +5,33 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    # systemd 服务退出记录、排除条件与人工指引
+    "服务依赖 · probe.service（需 --unit） · 核对指定服务的加载与退出状态、直接依赖及当次启动日志特征": "probe.service (requires --unit) | Check load and exit status, direct dependencies and logs for this boot.",
+    "离线单元依赖 · probe.offline_unit（需 --unit） · 读取目标系统的单元主文件静态依赖、屏蔽与覆盖线索，不推断服务当前运行状态": "probe.offline_unit (requires --unit) | Check static dependencies, masks and overrides. Runtime status is unknown.",
+    "systemd 服务标准输入或输出设置失败": "systemd standard stream setup failure",
+    "应用也可能主动返回相同数值。只看到退出记录时，先找同一次启动的 Failed at step 或文件打开错误": "An application can return the same code. Check for Failed at step or an open error in the same startup attempt.",
+    "核对 StandardInput、StandardOutput、StandardError 指定的文件、设备、套接字和依赖挂载": "Check files, devices, sockets and mounts for StandardInput, StandardOutput and StandardError.",
+    "最近改过日志目录、设备或服务的输入输出重定向吗？": "Did the log path, device or redirection change?",
+    "按退出码核对对应的流和路径。保留原日志与访问控制，不通过关闭日志或扩大权限绕开错误": "Check the stream and path for this exit code. Keep logging and access controls in place.",
+    "保留首次失败日志，备份单元和覆盖配置，核实预期日志去向": "Keep the first error and a backup of the unit and overrides. Confirm the intended log destination.",
+    "经授权后在隔离副本恢复已知正确的流配置或挂载顺序，不截断原日志、不放宽权限": "With approval, restore known working stream settings or mount order on an isolated copy. Never truncate logs or grant broader access.",
+    "复查就绪状态、输入来源及日志去向。仍有异常时回滚覆盖配置并保留失败证据": "Check readiness, input and log delivery. Roll back overrides on failure and keep the evidence.",
+    "systemd 服务用户或组设置失败": "systemd service user or group setup failure",
+    "动态账户可能仅在服务运行时存在，离线账户文件中查不到也可能是目录服务尚未就绪": "Dynamic users can disappear when the service stops. Directory services may also be unavailable.",
+    "对照首次失败日志，核对 User、Group、SupplementaryGroups、DynamicUser 与账户解析依赖": "Check the first failure, User, Group, SupplementaryGroups, DynamicUser and identity lookup dependencies.",
+    "服务使用静态账户、动态账户还是外部目录用户？": "Is this a static, dynamic or external account?",
+    "先区分账户解析失败和身份切换失败。不要切换到 root 或放宽文件权限来掩盖错误": "Distinguish lookup failure from failure to switch identity. Do not use root or grant broader access.",
+    "确认服务预期身份和账户来源，保留单元文件与覆盖配置的独立备份": "Confirm the intended identity and account source. Keep a separate backup of the unit and overrides.",
+    "核对用户和组解析依赖。经授权后仅在隔离副本恢复已知正确的身份配置，不临时扩大权限": "Check user and group lookups. Restore known working settings only on an approved isolated copy. Keep existing permissions.",
+    "核对进程实际身份、组及服务就绪状态。异常时恢复原配置，继续保留第一条失败日志": "Verify the process identity, groups and readiness. Restore the original configuration on failure and retain the first error.",
+    "systemd 服务命名空间设置失败": "systemd service namespace setup failure",
+    "单凭退出码无法判断缺少哪个路径，容器限制、内核能力和挂载顺序也可能影响结果": "The code alone cannot identify a missing path. Container limits, kernel support and mount order can all matter.",
+    "对照第一条失败日志和单元覆盖配置，核对 BindPaths、ReadOnlyPaths、PrivateTmp 及依赖挂载": "Check the first error, overrides, BindPaths, ReadOnlyPaths, PrivateTmp and required mounts.",
+    "最近是否调整过挂载点、容器配置或服务隔离选项？": "Did mounts, container settings or service isolation change?",
+    "核对具体报错路径和挂载就绪顺序，保留现有隔离限制，不切换为特权容器": "Check the failing path and mount order. Preserve isolation and avoid privileged containers.",
+    "保留首次失败日志和单元覆盖配置备份，核实预期挂载及隔离要求": "Keep the first failure and a backup of overrides. Verify expected mounts and isolation requirements.",
+    "经授权后在隔离副本恢复已知正确的路径或挂载依赖，不取消沙箱或扩大权限": "With approval, restore known working paths or mount dependencies on an isolated copy. Keep the sandbox and permissions intact.",
+    "复测服务就绪和隔离边界。仍有异常时回滚配置与挂载依赖，保留现场": "Verify readiness and isolation. Roll back configuration and mount dependencies on failure and preserve the evidence.",
     # 启动挂载卡和只读探针
     "待核实": "unverified",
     "建议补问": "Ask",

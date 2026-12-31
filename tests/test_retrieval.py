@@ -16,6 +16,20 @@ from skills import REGISTRY
 
 
 class RetrievalTests(unittest.TestCase):
+    @patch("library.changes", return_value={})
+    def test_exact_service_exit_does_not_recommend_other_failure_types(self, _):
+        for status, key in (("208/STDIN", "stdio"), ("209/STDOUT", "stdio"), ("222/STDERR", "stdio"),
+                            ("216/GROUP", "identity"), ("217/USER", "identity"), ("226/NAMESPACE", "namespace")):
+            event = f"\x1b[1mlab-out.service: Main process exited, code=exited, status={status}\x1b[0m"
+            with patch("embedding.similarity", side_effect=lambda q, docs: [1.0] * len(docs)) as scorer:
+                for query in ("status=" + status, event):
+                    for online in (False, True):
+                        rows = search(query, online, system="debian")["options"]
+                        self.assertEqual([r["id"] for r in rows], ["service." + key])
+                self.assertEqual(len(scorer.call_args.args[1]), 1)
+        items = search("status=209/STDOUT status=217/USER", system="fedora")["options"]
+        self.assertTrue({"service.stdio", "service.identity"} <= {r["id"] for r in items})
+
     def test_fulltext(self):
         self.assertEqual(len(CARDS), len({c.key for c in CARDS}))
         for q, key in (("还有剩余空间却无法新建文件", "disk.inode"),

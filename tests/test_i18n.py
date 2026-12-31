@@ -324,6 +324,31 @@ class TestCLIIntegration(unittest.TestCase):
                 self.assertIn(("回滚" if lang == "zh" else "rollback") if "--plan" in args else "probe.offline_fstab", flat)
                 self.assertEqual(render(lang, 38, args + ["--json"]), render(lang, 100, args + ["--json"]))
 
+    def test_service_exit_search_is_readable_on_narrow_terminals(self):
+        import unicodedata
+
+        def render(lang, args):
+            with (mock.patch.object(sys, "argv", ["syst", "--lang", lang, "search", "--system", "debian", *args]),
+                  mock.patch.object(cli.shutil, "get_terminal_size", return_value=os.terminal_size((38, 24))),
+                  mock.patch.object(cli, "COLOR", False),
+                  mock.patch("library.changes", return_value={}),
+                  mock.patch.object(sys, "stdout", new_callable=io.StringIO) as buf):
+                cli.main()
+                return buf.getvalue()
+
+        for status, key in (("209/STDOUT", "stdio"), ("217/USER", "identity"), ("226/NAMESPACE", "namespace")):
+            for args in (["status=" + status], ["--plan", "service." + key]):
+                data = json.loads(render("zh", args + ["--json"]))
+                for lang in ("zh", "en", "ascii"):
+                    text = render(lang, args)
+                    self.assertNotIn("\\u", text)
+                    if lang != "zh":
+                        self.assertTrue((text if lang == "ascii" else text.replace("·", "-")).isascii(), text)
+                    for line in text.splitlines():
+                        self.assertLessEqual(sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+                                                 for c in line), 38, line)
+                    self.assertEqual(json.loads(render(lang, args + ["--json"])), data)
+
     def test_boot_guides_are_readable_and_json_is_unchanged(self):
         def render(lang, args):
             with (mock.patch.object(sys, "argv", ["syst", "--lang", lang, "search", *args]),

@@ -37,6 +37,21 @@ def bm25(query, cards=CARDS):
     return scores
 
 
+def _service_status(query):
+    """只对单个明确的 systemd 退出码或完整退出行限制内置卡。"""
+    from symptoms import _SERIAL_STYLE
+    text = _SERIAL_STYLE.sub("", query).strip()
+    match = re.fullmatch(
+        r"(?:(?:systemd\[1\]:[ \t]+)?[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
+        r"code=exited,[ \t]*)?status=(\d{3}/[A-Z]+)", text, re.I | re.ASCII)
+    if match:
+        return {
+            "208/STDIN": "service.stdio", "209/STDOUT": "service.stdio", "222/STDERR": "service.stdio",
+            "216/GROUP": "service.identity", "217/USER": "service.identity",
+            "226/NAMESPACE": "service.namespace",
+        }.get(match[1].upper())
+
+
 def search(query, online=False, evidence=None, **context):
     """手动查询允许自由文本。诊断查询仅由内置标签生成，并强制至少一条匹配证据。"""
     if not query.strip() or len(query) > 1000:
@@ -62,8 +77,12 @@ def search(query, online=False, evidence=None, **context):
     mounts_only = (evidence is None and not (context.get("arch") or "").strip()
                    and only_boot_mount_errors(query))
 
+    service = _service_status(query) if evidence is None else None
+
     def relevant(card):
         if evidence is None:
+            if service:
+                return card.key == service or card.key in data
             return not mounts_only or card.key == "boot.mount" or card.key in data
         if card.key in ("disk.absent", "disk.changed") and "missing" not in present:
             return False

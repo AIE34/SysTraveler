@@ -4,6 +4,12 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.13.1 RISC-V 客机实测
+
+Debian 13 工具，QEMU 10.0.13 TCG virt、rv64、OpenSBI 1.6，Linux 6.12.117+deb13-riscv64（Image SHA-256 6666d20333fbc37f4ed797cbce0e790abb73abba0c9a6ca8734e676dbbc05127）。首轮 max CPU 救援达到 180 秒上限。新建独立副本使用 rv64，救援限时 420 秒。三次目标启动的 /boot 依次为 UUID 错误、只读挂载成功、相同错误。两次救援预览未改盘，确认后应用，审计匹配。fstab 原件、备份和回滚 SHA-256 均为 b53c48ce021c3b5fd6595ada4d076afc84c87172694b2aac9b01a2ef4c80cdec，修复后为 acf0c93ec98f7d2aa9d160607c5479b2a6e937af13961f518bf48212a23a9ec7。仅最小 init，未验证硬件和盘内启动链。
+
+全量 860 项中 858 通过、2 项托管跳过。之后分离文件头读取与导出报告命名核对，复测相关 95 项，93 通过、2 项托管跳过。最终打包和校验通过，repair-report compare 在同一份客机记录返回 verified，十项摘要通过。capabilities --target 在临时目录中核对上述真实内核与合成 GRUB、模块目录和 initrd，scripts derive 可读配对结论，截断、异架构码、链接副本均未入选。
+
 ## v3.13.0 从报告生成个人规则
 
 Linux x86_64 本地 858 项，856 通过、2 项托管检查跳过，打包与校验通过。打包入口在临时 HOME 中读取 Windows、macOS 文件样本和 Debian 目录报告，选择字段生成规则、复核默认禁用及路径未写入。将 v3.12.1 ARM64 QEMU 串口日志分别交给离线日志探针，按初始 boot_uuid 生成规则，独立登记和逐次确认 check-all，初始、修复、回滚命中数为 1、0、1。未观察到的历史码不能生成规则。首次全量检查发现离线查卡缺少 PLANS 导入，修复后 22 项检索测试和全量检查均通过。

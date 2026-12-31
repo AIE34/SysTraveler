@@ -302,7 +302,11 @@ def has_kernel(path):
         meta = entry.lstat()
         if S_ISREG(meta.st_mode) and meta.st_size > 0 and not getattr(meta, "st_file_attributes", 0) & 0x400:
             return True
-    return False
+    from boot_health import riscv_image
+    from platform_matrix import make_dir_accessor
+    access = make_dir_accessor(path, max_entries=1024)
+    return any(riscv_image(access, name, access["file_size"](name))
+               for name in access["list_dir"]("") or () if name.startswith("vmlinux-"))
 
 
 def has_efi(path):

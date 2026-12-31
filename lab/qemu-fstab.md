@@ -193,3 +193,16 @@ syst repair-report compare /path/to/retained-workspace --json
 三次目标启动使用 QEMU virt、U-Boot 和只读 GPT 副本，不传 -kernel、-initrd 或 -append。盘内第二分区为 128 MiB ext4，标记为可启动。U-Boot 先尝试 EFI 管理器和 fw-cfg，未找到后回退到 virtio 第二分区。判据要求日志依次包含 U-Boot 版本、第二分区的 extlinux 菜单与启动方式、同版本内核与 initrd 的读取、实验启动参数、内核移交和客机标记。只有修复与回滚使用直接加载的救援内核。
 
 运行后用 `syst capabilities --target DIR --json` 检查独立的目标目录副本时，将该实验的 kernel 目录内容放在副本的 boot 目录。菜单内的路径相对于这个启动分区。只读检查不能确认固件实际选择了哪一项。仅覆盖实验固件、最小 init 和挂载，不验证实体板、Secure Boot、systemd 或登录。
+
+## RISC-V 64 位最小客机
+
+在上面的 amd64 工具目录中额外解包 Debian 13 的 qemu-system-riscv 和 opensbi，保留 usr/share/qemu 下的固件链接。独立的 riscv64 目录解包同发行版的 linux-image-6.12.117+deb13-riscv64、busybox-static、python3.13、fdisk、mount、util-linux、libblkid1 及其依赖。用工具目录的 depmod 生成客机模块索引，不能使用宿主模块目录。
+
+```sh
+T=/path/to/host-tools
+G=/path/to/riscv64
+LD_LIBRARY_PATH="$T/usr/lib/x86_64-linux-gnu" "$T/usr/sbin/depmod" -b "$G/usr" 6.12.117+deb13-riscv64
+bash lab/qemu-fstab.sh --run "$T" riscv64 "$G"
+```
+
+virt 机型、rv64 CPU 和 OpenSBI，QEMU 直接加载 Image 及救援 initramfs。根与 /boot 各为 64 MiB 的 ext4。目标的最小 init 执行真实挂载，救援阶段保留两次整盘 SHA-256 核对，单次救援上限 420 秒。启动与救援的五份日志均需出现来自 uname 的 SYST-RISCV64。仅覆盖该虚拟平台上的挂载修复，不涉及板卡固件、盘内引导程序、systemd 或登录。

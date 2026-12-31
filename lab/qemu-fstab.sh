@@ -6,11 +6,12 @@ case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
     debian|debian-efi|debian-split-efi|debian-parent-efi) expected=amd64; count=4 ;;
     arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi) expected=arm64; count=5 ;;
+    riscv64) expected=riscv64; count=4 ;;
     arm64|arm64-efi|arm64-uboot) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
 if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{arm64|arm64-efi|arm64-uboot} ARM64_ROOT|{debian|debian-efi|debian-split-efi|debian-parent-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi} ARM64_ROOT DEB_DIR]' >&2
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|riscv64 RISCV64_ROOT|{arm64|arm64-efi|arm64-uboot} ARM64_ROOT|{debian|debian-efi|debian-split-efi|debian-parent-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi} ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -18,12 +19,20 @@ T=$(cd "$2" && pwd -P)
 G=$T
 module_root=$G
 serial=ttyS0
+cpu=max
 emulator=(qemu-system-x86_64)
 if [[ $expected == arm64 ]]; then
     G=$(cd "$4" && pwd -P)
     module_root=$G/usr
     serial=ttyAMA0
     emulator=(qemu-system-aarch64 -machine virt)
+    triplet=aarch64-linux-gnu
+elif [[ $expected == riscv64 ]]; then
+    G=$(cd "$4" && pwd -P)
+    module_root=$G/usr
+    emulator=(qemu-system-riscv64 -machine virt)
+    triplet=riscv64-linux-gnu
+    cpu=rv64
 fi
 root_size=64
 if [[ $profile == *debian* ]]; then
@@ -43,9 +52,11 @@ export PATH="$T/usr/sbin:$T/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$T/usr/lib/x86_64-linux-gnu"
 export MKE2FS_CONFIG="$T/etc/mke2fs.conf"
 export LC_ALL=C
-kernels=("$G"/boot/vmlinuz-*)
+prefix=vmlinuz
+if [[ $expected == riscv64 ]]; then prefix=vmlinux; fi
+kernels=("$G"/boot/"$prefix"-*)
 [[ ${#kernels[@]} == 1 && -f ${kernels[0]} ]]
-k=${kernels[0]##*/vmlinuz-}
+k=${kernels[0]##*/"$prefix"-}
 [[ $k =~ ^[0-9.+a-z-]+-$expected$ ]]
 
 mkdir -p rescue/{bin,dev,etc,lib,lib64,proc,sys,run,tmp,mnt,usr/bin,usr/lib,var/lib/syst/cases} bootroot/{bin,dev,sys,proc,boot,etc,run} kernel outer/demo
@@ -53,11 +64,11 @@ chmod 700 outer/demo
 cp "$G"/usr/bin/busybox rescue/bin/
 ln -sf busybox rescue/bin/sh
 cp pkg/syst rescue/bin/
-if [[ $expected == arm64 ]]; then
+if [[ $expected != amd64 ]]; then
     cp -a "$G/usr/lib/python3.13" rescue/usr/lib/
     cp "$G/usr/bin/python3.13" rescue/usr/bin/
     cp "$G"/usr/sbin/{sfdisk,blkid} "$G"/usr/bin/{mount,umount} rescue/bin/
-    cp -a "$G"/usr/lib/aarch64-linux-gnu/*.so* rescue/lib/
+    cp -a "$G"/usr/lib/$triplet/*.so* rescue/lib/
 else
     cp -a /usr/lib/python3.13 rescue/usr/lib/
     cp /usr/bin/python3.13 rescue/usr/bin/
@@ -81,7 +92,7 @@ cp -a rescue/lib rescue/lib64 bootroot/
 cp rescue/bin/{busybox,mount,blkid} bootroot/bin/
 ln -sf busybox bootroot/bin/sh
 ln -sf /proc/self/mounts bootroot/etc/mtab
-cp "$G"/boot/vmlinuz-* kernel/
+cp "${kernels[0]}" kernel/
 echo 11111111-1111-4111-8111-111111111111 > outer/demo/root.uuid
 echo 'UUID=11111111-1111-4111-8111-111111111111 / ext4 ro 0 1' >bootroot/etc/fstab
 if [[ $profile == *efi ]]; then
@@ -106,7 +117,7 @@ verify_mount() {
   /bin/mount /boot/efi && /bin/busybox grep -q '^/dev/vda2 /boot/efi vfat ro' /proc/mounts &&
    [ -s /boot/efi/EFI/BOOT/$boot_file ]
  else
-  /bin/mount /boot && /bin/busybox grep -q '^/dev/vda2 /boot ext4 ro' /proc/mounts && [ -s /boot/vmlinuz-* ]
+  /bin/mount /boot && /bin/busybox grep -q '^/dev/vda2 /boot ext4 ro' /proc/mounts && [ -s /boot/vmlinu[zx]-* ]
  fi
 }
 if verify_mount; then
@@ -138,6 +149,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 echo SYST-INIT
 if [ "$(uname -m)" = aarch64 ]; then echo SYST-ARM64; fi
+if [ "$(uname -m)" = riscv64 ]; then echo SYST-RISCV64; fi
 for f in /*.ko; do insmod "$f" || poweroff -f; done
 sleep 1
 ls /dev/vd*
@@ -235,7 +247,7 @@ GRUB
     partition="size=$((boot_size * 2048)),type=U"
 else
     boot_size=32
-    if [[ $expected == arm64 ]]; then boot_size=64; fi
+    if [[ $expected != amd64 ]]; then boot_size=64; fi
     if [[ $profile == arm64-uboot ]]; then
         boot_size=128
         mkdir kernel/extlinux
@@ -271,6 +283,7 @@ dd if=boot.img of=outer/demo/disk.raw bs=1M seek="$boot_start" conv=notrunc,spar
 mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size + extra_size))M"
 guest() {
     local mode=on before limit=180
+    if [[ $profile == riscv64 && $1 != boot ]]; then limit=420; fi
     if [[ $profile == arm64-debian-split-efi && $1 == boot ]]; then limit=300; fi
     [[ -f $2 && ! -L $2 ]]
     if [[ $1 != boot ]]; then
@@ -292,15 +305,15 @@ guest() {
         loader=(-kernel "${kernels[0]}" -initrd initrd
                 -append "$debian_args")
         if [[ $expected == amd64 ]]; then loader+=(-bios "$T/usr/share/seabios/bios-256k.bin"); fi
-    elif [[ $expected == arm64 ]]; then
-        loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=ttyAMA0 panic=-1 quiet stage=$1")
+    elif [[ $expected != amd64 ]]; then
+        loader=(-kernel "${kernels[0]}" -initrd initrd -append "console=$serial panic=-1 quiet stage=$1")
     else
         loader=(-bios "$T/usr/share/seabios/bios-256k.bin" -kernel "${kernels[0]}"
                 -initrd initrd -append "console=ttyS0 panic=-1 quiet stage=$1")
     fi
     echo "Starting $3"
     printf 'SYSTCASE %s %s %s\n' "$case_id" "$profile" "$3" > "$3.log"
-    timeout "$limit" "${emulator[@]}" -accel tcg -cpu max -m 640 -nodefaults \
+    timeout "$limit" "${emulator[@]}" -accel tcg -cpu "$cpu" -m 640 -nodefaults \
         -no-user-config -display none -serial stdio -monitor none -nic none -no-reboot \
         -L "$T/usr/share/qemu" "${loader[@]}" \
         -drive "file=$2,format=raw,if=virtio,readonly=$mode" >> "$3.log" 2>&1
@@ -327,7 +340,7 @@ digest=$(sha256sum fixed.fstab | cut -d' ' -f1)
 debugfs -R "dump /demo/$digest.bak original.bak" state.img
 debugfs -R 'dump /demo/audit.jsonl audit.jsonl' state.img
 if ((extra_size)); then sha256sum kernel/initrd.gz; fi
-sha256sum pkg/syst kernel/vmlinuz-* bootroot/etc/fstab fixed.fstab restored.fstab original.bak
+sha256sum pkg/syst kernel/"$prefix"-* bootroot/etc/fstab fixed.fstab restored.fstab original.bak
 sha256sum baseline.log fix.log fixed.log back.log restored.log audit.jsonl \
     bootroot/etc/fstab fixed.fstab restored.fstab original.bak > evidence.sha256
 /usr/bin/python3.13 -I "$repo/lab/check_fstab_cycle.py" "$profile"

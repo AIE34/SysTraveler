@@ -12,7 +12,7 @@ from platform_matrix import make_dir_accessor
 
 MANIFEST = "evidence.sha256"
 CONFIGS = ("bootroot/etc/fstab", "fixed.fstab", "restored.fstab", "original.bak")
-PROFILES = ("ext4", "efi", "arm64", "arm64-efi", "arm64-uboot") + tuple(
+PROFILES = ("ext4", "riscv64", "efi", "arm64", "arm64-efi", "arm64-uboot") + tuple(
     arch + "debian" + mode for arch in ("", "arm64-")
     for mode in ("", "-efi", "-split-efi", "-parent-efi"))
 
@@ -118,7 +118,8 @@ def compare(root, requested=None):
     stages = {key: _stage(key, files.get(key + ".log"), profile) for key in STAGES}
     result.update(profile=profile, stages=stages, bound=bound)
     if profile:
-        result.update(architecture="aarch64" if profile.startswith("arm64") else "x86_64",
+        arch = "aarch64" if profile.startswith("arm64") else "x86_64"
+        result.update(architecture="riscv64" if profile == "riscv64" else arch,
                       mount="/boot/efi" if expected_uuids(profile)[1] == b"C707-7420" else "/boot")
     if "bootroot/etc/fstab" in files and any(
             name in files and files[name] != files["bootroot/etc/fstab"] for name in ("original.bak", "restored.fstab")):

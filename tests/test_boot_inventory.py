@@ -219,6 +219,50 @@ class BootInventory(unittest.TestCase):
         struct.pack_into("<I", data, section + 36, 0x60000020)
         return bytes(data)
 
+    def test_riscv_kernel_requires_image_and_matching_efi_code(self):
+        from boot_health import diagnose_boot_health
+        from platform_matrix import make_dir_accessor
+        from treatment import has_kernel
+
+        key = "6.12.117+deb13-riscv64"
+        name = "boot/vmlinux-" + key
+        self.put("boot/initrd.img-" + key)
+        data = bytearray(self.pe(0x5064))
+        struct.pack_into("<Q", data, 16, 4096)
+        data[32] = 2
+        data[48:60] = b"RISCV\0\0\0RSC\x05"
+
+        def check(valid):
+            self.assertEqual(has_kernel(self.root / "boot"), valid)
+            result = diagnose_boot_health(make_dir_accessor(self.root), {"id": "debian"})
+            self.assertEqual([k["key"] for k in result["kernels"]], [key] if valid else [])
+
+        self.put(name, data)
+        check(True)
+        from script_checks import _check_kernel_pairs
+        (self.root / "usr/lib/modules" / key).mkdir(parents=True)
+        self.put("boot/grub/grub.cfg", f"linux /vmlinux-{key}\ninitrd /initrd.img-{key}\n".encode())
+        boot_report = diagnose_boot_health(make_dir_accessor(self.root), {"id": "debian"})
+        self.assertIn(boot_report["status"], ("clear", "clue"))
+        _check_kernel_pairs(boot_report)
+        for offset in (17, 24, 32, 48, 56, 132, 220):
+            bad = data.copy()
+            bad[offset] ^= 1
+            if offset == 17:
+                bad[17] = 0
+            self.put(name, bad)
+            check(False)
+        self.put(name, data[:-1])
+        check(False)
+        path = self.root / name
+        other = self.root / "boot/vmlinux-6.12-amd64"
+        path.rename(other)
+        other.write_bytes(data)
+        check(False)
+        if os.name == "posix":
+            path.symlink_to(other)
+            check(False)
+
     def test_repair_requires_an_entry_backed_by_executable_file_data(self):
         for machine in (0x8664, 0xAA64, 0x014C, 0x5064, 0x6264):
             data = self.pe(machine)

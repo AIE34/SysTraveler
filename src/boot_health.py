@@ -144,14 +144,31 @@ def _is_rescue_initrd(name):
     return name.startswith("initramfs-0-rescue-") and name.endswith(".img")
 
 
+RISCV_KERNEL = re.compile(r"vmlinux-([0-9][A-Za-z0-9_.+-]*-riscv64)")
+
+
+def riscv_image(accessor, relative, size):
+    """Debian riscv64 Image v0.2 with a matching executable EFI stub."""
+    from boot_inventory import efi_application
+    read = accessor.get("read_prefix")
+    if not size or not read or not RISCV_KERNEL.fullmatch(relative.split("/")[-1]):
+        return False
+    data = read(relative, 4096)
+    return bool(data and len(data) >= 64 and data[32:36] == b"\x02\0\0\0"
+                and not data[24] & 1 and int.from_bytes(data[16:24], "little") >= size
+                and data[48:60] == b"RISCV\0\0\0RSC\x05"
+                and efi_application(data, size, "BOOTRISCV64.EFI"))
+
+
 def _classify_boot_files(boot_file_map, distro_id=None):
     """从 boot/ 目录条目中分类内核、initramfs 与其他引导文件（不跟进符号链接）。"""
     kernels = []
     initramfs = []
     for name, size in boot_file_map.items():
         rel = f"boot/{name}"
-        if name.startswith("vmlinuz-"):
-            m_ver = VERSIONED_KERNEL_RE.fullmatch(name)
+        rv = RISCV_KERNEL.fullmatch(name)
+        if name.startswith("vmlinuz-") or rv:
+            m_ver = rv or VERSIONED_KERNEL_RE.fullmatch(name)
             m_arch = None if m_ver else ARCH_PRESET_KERNEL_RE.fullmatch(name)
             if distro_id == "alpine" and name in ("vmlinuz-lts", "vmlinuz-virt"):
                 key, kind = name.removeprefix("vmlinuz-"), "preset"
@@ -756,9 +773,12 @@ def diagnose_boot_health(accessor, os_info=None, *, platform_report=None, root_i
         boot_file_map = {}
         for name in boot_entries:
             boot_file_map[name] = _safe_file_size(accessor, f"boot/{name}")
-        kernels, initramfs = _classify_boot_files(boot_file_map, distro_id)
+        # 文件头只在扫描目标时核验。离线报告重放仅核对命名和配对，不打开路径。
+        inventory = {name: size for name, size in boot_file_map.items()
+                     if not RISCV_KERNEL.fullmatch(name) or riscv_image(accessor, f"boot/{name}", size)}
+        kernels, initramfs = _classify_boot_files(inventory, distro_id)
         if not kernels:
-            gaps.append("目标 boot/ 目录内未发现 vmlinuz-* 内核文件")
+            gaps.append("目标 boot/ 目录内未发现可识别的内核文件")
         elif all(k["naming"] == "rescue" for k in kernels):
             gaps.append("仅发现救援内核，无法核对常规内核与启动镜像")
 

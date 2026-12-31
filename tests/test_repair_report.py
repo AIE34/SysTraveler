@@ -94,6 +94,27 @@ class Compare(unittest.TestCase):
         self.seal()
         self.assertEqual(compare(self.root)["status"], "inconclusive")
 
+    def test_riscv_cycle_requires_guest_markers_including_rescue(self):
+        fixture = lab.CycleEvidence()
+        fixture.root = self.root
+        row = "UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro 0 2\n"
+        fixture.evidence(custom=(row + f"# syst-case {self.case} riscv64\n").encode())
+        for stage in STAGES:
+            path = self.root / (stage + ".log")
+            header = f"SYSTCASE {self.case} riscv64 {stage}\n"
+            path.write_bytes((header + path.read_text().replace("SYST-INIT", "SYST-INIT\nSYST-RISCV64")).encode())
+        self.seal()
+        report = json.loads(self.cli("--json"))
+        self.assertEqual(report["architecture"], "riscv64")
+        self.assertEqual(report["status"], "verified")
+        for stage in STAGES:
+            path = self.root / (stage + ".log")
+            raw = path.read_bytes()
+            path.write_bytes(raw.replace(b"SYST-RISCV64", b"SYST-ARM64"))
+            self.seal()
+            self.assertEqual(compare(self.root)["status"], "inconclusive")
+            path.write_bytes(raw)
+
     def test_uboot_profile_needs_ordered_disk_loading_and_matching_versions(self):
         fixture = lab.CycleEvidence()
         fixture.root = self.root

@@ -773,6 +773,8 @@ syst repair-report compare /path/to/syst-fstab.example
 syst repair-report compare /path/to/syst-fstab.example --json
 ```
 
+[RISC-V 最小客机](../lab/qemu-fstab.md) 的报告使用 `riscv64`。检查离线目录时，`capabilities --target` 和实验副本修复只把名称匹配 `vmlinux-<版本>-riscv64`、Image v0.2 魔数和长度合理、且 EFI 应用头符合 RISC-V 64 位的文件纳入这类候选。文件头不能证明签名有效或整机可启动。
+
 按顺序看修复前、修复操作、修复后、回滚操作、回滚后。实验故意回滚到原故障，`rollback_consistent=true` 表示还原的 fstab 与备份逐字节相同且原故障再次出现。此时最终副本仍有故障。只有 `recovered=true` 才表示修复后那一次目标引导已观察到预期挂载。Debian 场景还要求串口登录提示，未测试认证。
 
 | 总结果 | 含义 |

@@ -51,7 +51,7 @@ def expected_uuids(profile):
     variant = profile.removeprefix("arm64-")
     if variant in ("efi", "debian-efi", "debian-split-efi"):
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile not in ("ext4", "arm64", "arm64-uboot") and variant not in ("debian", "debian-parent-efi"):
+    elif profile not in ("ext4", "riscv64", "arm64", "arm64-uboot") and variant not in ("debian", "debian-parent-efi"):
         raise ValueError("unknown profile")
     return bad, good
 
@@ -138,6 +138,8 @@ def check_stage(stage, lines, profile):
             raise ValueError(stage + ": inconsistent missing UUID or mount point")
     if profile.startswith("arm64"):
         expected.insert(0, "SYST-ARM64")
+    elif profile == "riscv64":
+        expected.insert(0, "SYST-RISCV64")
     if [s for s in lines if s.startswith("SYST-")] != ["SYST-INIT", *expected]:
         raise ValueError(stage + ": inconsistent guest markers")
     if not lines or not lines[-1].endswith("reboot: Power down"):

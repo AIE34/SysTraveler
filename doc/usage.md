@@ -978,3 +978,28 @@ syst cards test my-card.json --report example.json --against control.json --syst
 | unsupported_code | 内置规则不允许这个证据码用于当前场景或平台 |
 
 发行版由用户提供。离线报告不证明版本和架构，因此限定这些字段的卡不会自动命中。试验只核对证据与范围，不评估文案、排序或已安装卡片的编号冲突。退出码 0 表示完成试验。决定导入时，另行执行 `syst cards import my-card.json` 预览并核对摘要。
+
+### GPT 单分区演练
+
+在上文 FAT32 实验卷基础上，用 util-linux 2.41.5 建立带保护 MBR、主备 GPT 和一个 EFI 分区的实验盘。只在新建的私有临时目录中运行。将 DIR 设为上文脚本输出的绝对路径，不能是设备路径。
+
+```sh
+(
+set -eu
+umask 077
+cd "$DIR"
+work=$(mktemp -d)
+mkdir "$work/broken" "$work/reference"
+cp reference/BCD "$work/reference/BCD"
+disk="$work/broken/disk.img"
+truncate -s 66M "$disk"
+printf 'label: gpt\nstart=2048, size=131072, type=U, name="SYSTLAB"\n' |
+    sfdisk --no-reread --no-tell-kernel "$disk"
+dd if=broken/esp.img of="$disk" bs=1M seek=1 conv=notrunc status=none
+sfdisk --verify "$disk"
+printf 'LAB=%s\n' "$work"
+sha256sum "$work/reference/BCD"
+)
+```
+
+使用 `syst boot-lab bcd-gpt LAB --reference-sha256 SHA256 --json`，将 LAB 和 SHA256 换成输出值。核对整盘摘要、参考摘要和变更范围后追加 `--confirm` 及预览确认码。实验只接受上述固定布局，核对两份头和分区表的 CRC、表项一致性、保留区与 FAT32 目录。仅在内存修正 BCD 校验字段并还原，复核整个 66 MiB 镜像。不能用于原盘、一般多分区磁盘或恢复启动项，不代表 Windows 已可启动。

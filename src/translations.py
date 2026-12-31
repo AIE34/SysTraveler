@@ -5,6 +5,8 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "GPT 实验盘，仅核对单个 EFI 分区内的 BCD 校验字段": "GPT lab image. Only the BCD checksum in a single EFI partition is tested.",
+    "需要符合实验布局且主备一致的 GPT 镜像": "Use a GPT lab image with consistent primary and backup tables.",
     "用历史报告试验个人卡，不导入": "Test drafts against historical reports without importing",
     "离线日志报告": "Offline log report",
     "可选的反例报告": "Optional negative control report",

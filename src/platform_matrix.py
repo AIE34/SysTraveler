@@ -679,6 +679,8 @@ def make_dir_accessor(root_path, *, max_bytes=131072, max_entries=MAX_LIST_ENTRI
     def read_boot_sample(relative):
         if relative == "broken/version.hfs":
             return read_bytes(relative, 20481, whole=True)
+        if relative == "broken/disk.img":
+            return read_bytes(relative, 66 * 1024 * 1024 + 1, whole=True)
         if relative == "broken/esp.img":
             return read_bytes(relative, 64 * 1024 * 1024 + 1, whole=True)
         if relative not in ("broken/BCD", "reference/BCD",

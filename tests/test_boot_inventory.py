@@ -115,6 +115,22 @@ class HostedBootFiles(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), before)
                 self.assertFalse(result["authorized"])
                 print("Hosted standalone BCD in synthetic FAT32 rollback passed")
+                from test_boot_lab import gpt_fixture
+                disk = gpt_fixture(image.read_bytes())
+                gpt = bad.parent / "disk.img"
+                gpt.write_bytes(disk)
+                before = hashlib.sha256(disk).hexdigest()
+                disk[2100224 + 508] ^= 1
+                expected = hashlib.sha256(disk).hexdigest()
+                del disk
+                args_gpt = ["bcd-gpt" if arg == "bcd" else arg for arg in args]
+                plan = json.loads(subprocess.check_output(args_gpt, timeout=30))
+                result = json.loads(subprocess.check_output(args_gpt + ["--confirm", plan["confirmation"]], timeout=30))
+                self.assertEqual(result["after_image_sha256"], expected)
+                self.assertEqual(result["restored_sha256"], before)
+                self.assertEqual(hashlib.sha256(gpt.read_bytes()).hexdigest(), before)
+                self.assertFalse(result["authorized"])
+                print("Hosted standalone BCD in synthetic GPT rollback passed")
             elif kind == "macos-version" and len(reference) <= 2048:
                 from test_boot_lab import hfs_fixture
                 image = bad.parent / "version.hfs"

@@ -11,9 +11,9 @@ from i18n import tr
 from platform_matrix import make_dir_accessor
 
 
-FILES = {"bcd": "BCD", "bcd-esp": "esp.img", "macos-version": "SystemVersion.plist",
+FILES = {"bcd": "BCD", "bcd-esp": "esp.img", "bcd-gpt": "disk.img", "macos-version": "SystemVersion.plist",
          "macos-hfs": "version.hfs"}
-VOLUMES = {"bcd-esp": "bcd", "macos-hfs": "macos-version"}
+VOLUMES = {"bcd-esp": "bcd", "bcd-gpt": "bcd", "macos-hfs": "macos-version"}
 
 
 def sha(data):
@@ -115,7 +115,9 @@ def rehearse(folder, kind, expected_sha, confirm=None):
     if broken is None:
         raise ValueError("需要两个独立、大小合规、无链接的普通样本文件")
     if volume:
-        if kind == "bcd-esp":
+        if kind == "bcd-gpt":
+            import gpt_lab as layout
+        elif kind == "bcd-esp":
             import esp_lab as layout
         else:
             import hfs_lab as layout
@@ -136,7 +138,7 @@ def rehearse(folder, kind, expected_sha, confirm=None):
     if before not in ("empty", "zeroed") and not (sample == "bcd" and broken.startswith(b"regf")
                                   and before in ("truncated", "checksum_mismatch")):
         raise ValueError("缺少适合本演练的明确异常，请保留原始副本和日志")
-    if kind == "bcd-esp" and before != "checksum_mismatch":
+    if kind in ("bcd-esp", "bcd-gpt") and before != "checksum_mismatch":
         raise ValueError("只接受 BCD 校验字段损坏的实验卷")
     source_sha = sha(image if volume else broken)
     token = "memory-" + sha(f"syst.boot_lab/1|{kind}|{source_sha}|{expected_sha}".encode())
@@ -145,7 +147,9 @@ def rehearse(folder, kind, expected_sha, confirm=None):
                   reference_sha256=expected_sha, simulated=False)
     if kind == "macos-hfs":
         result.update(filesystem="HFS+", change="zeroed_version_only", image_bytes=len(image))
-    elif kind == "bcd-esp":
+    elif kind in ("bcd-esp", "bcd-gpt"):
+        if kind == "bcd-gpt":
+            result.update(partition_table="GPT", esp_start_lba=2048, esp_sectors=131072)
         result.update(filesystem="FAT32", change="regf_checksum_only", image_bytes=len(image))
     if confirm is None:
         return dict(result, confirmation=token)
@@ -176,6 +180,8 @@ def main(argv):
     print(tr("仅内存演练，未写入文件，不能证明系统可启动。"))
     if args.kind == "macos-hfs":
         print(tr("HFS+ 实验分区，仅核对清零的版本声明"))
+    if args.kind == "bcd-gpt":
+        print(tr("GPT 实验盘，仅核对单个 EFI 分区内的 BCD 校验字段"))
     if args.kind == "bcd-esp":
         print(tr("FAT32 实验卷，仅核对 BCD 校验字段"))
     print(FILES[args.kind], result["before"], result["source_sha256"])

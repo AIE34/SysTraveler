@@ -358,3 +358,48 @@ class HfsVolumeTests(unittest.TestCase):
             image[pos] ^= 1
         with self.assertRaises(ValueError):
             hfs_lab.locate(image, 201)
+
+
+def gpt_fixture(esp, *, count=1, type_id=None, backup_id=None, start=2048):
+    import zlib
+    disk = bytearray(66 * 1024 * 1024)
+    disk[446:462] = bytes.fromhex("00000200eeffffff01000000ff0f0200")
+    disk[510:512] = bytes.fromhex("55aa")
+    disk[1048576:65 * 1048576] = esp
+    part = struct.pack("<16s16sQQQ72s", type_id or bytes.fromhex("28732ac11ff8d211ba4b00a0c93ec93b"),
+                       b"P" * 16, start, 133119, 0, "SYSTLAB".encode("utf-16le"))
+    rows = (part * count).ljust(16384, bytes(1))
+    for current, other, base in ((1, 135167, 2), (135167, 1, 135135)):
+        guid = backup_id if backup_id and current != 1 else b"D" * 16
+        header = bytearray(struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 65536, 92, 0, 0, current,
+                                       other, 2048, 135134, guid, base, 128, 128, zlib.crc32(rows)))
+        struct.pack_into("<I", header, 16, zlib.crc32(header))
+        disk[512 * current:512 * current + len(header)] = header
+        disk[512 * base:512 * base + len(rows)] = rows
+    return disk
+
+
+class GptLabTests(unittest.TestCase):
+    def test_primary_backup_and_reserved_space(self):
+        import gpt_lab
+        ref = BootLabTests.hive()
+        esp = lab_volume(ref)
+        disk = gpt_fixture(esp)
+        offset = gpt_lab.locate(disk, len(ref))
+        self.assertEqual(offset, 2100224)
+        expected = lab.sha(disk)
+        disk[offset + 508] ^= 1
+        before = lab.sha(disk)
+        result = gpt_lab.simulate(disk, ref, lab.state, lab.sha)
+        self.assertEqual(result["after_image_sha256"], expected)
+        self.assertEqual(result["restored_sha256"], before)
+        self.assertEqual(lab.sha(disk), before)
+        for i in (0, 450, 462, 510, 512 + 16, 1024 + 48, 40000, 1048576 + 510, -513, -512 + 16, -20000):
+            disk[i] ^= 1
+            with self.assertRaises(ValueError, msg=str(i)):
+                gpt_lab.locate(disk, len(ref))
+            disk[i] ^= 1
+        del disk
+        for kwargs in (dict(start=2047), dict(count=2), dict(type_id=b"T"*16), dict(backup_id=b"X"*16)):
+            with self.assertRaises(ValueError, msg=str(kwargs)):
+                gpt_lab.locate(gpt_fixture(esp, **kwargs), len(ref))

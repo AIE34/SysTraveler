@@ -42,7 +42,7 @@ def locate(image, length):
     ):
         require(END <= link(cluster) <= END + 7)
         pos = offset(cluster)
-        rows = [image[i:i + 32] for i in range(pos, pos + SECTOR, 32)]
+        rows = [bytes(image[i:i + 32]) for i in range(pos, pos + SECTOR, 32)]
         if cluster == 2:
             entry(rows.pop(0), b"SYSTLAB", 8, 0)
         else:
@@ -63,9 +63,10 @@ def locate(image, length):
     require(END <= link(last) <= END + 7 and not any(fat[4 * (last + 1):]))
     return offset(6)
 
-def simulate(image, reference, state, sha):
+
+def simulate(image, reference, state, sha, *, locator=locate):
     """限制变化为一个 REGF 校验字段，异常时也要复核整卷回滚。"""
-    pos = locate(image, len(reference))
+    pos = locator(image, len(reference))
     original = sha(image)
     work = bytearray(image)
     patch = slice(pos + 508, pos + 512)
@@ -73,7 +74,7 @@ def simulate(image, reference, state, sha):
     try:
         work[patch] = reference[508:512]
         after = work[pos:pos + len(reference)]
-        if locate(work, len(reference)) != pos or after != reference or state("bcd", after) != "consistent_header":
+        if locator(work, len(reference)) != pos or after != reference or state("bcd", after) != "consistent_header":
             raise ValueError("替换后校验失败")
         repaired = sha(work)
     finally:

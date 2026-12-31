@@ -115,6 +115,38 @@ class Compare(unittest.TestCase):
             self.assertEqual(compare(self.root)["status"], "inconclusive")
             path.write_bytes(raw)
 
+    def test_opensbi_requires_partition_menu_image_and_initrd(self):
+        fixture = lab.CycleEvidence()
+        fixture.root = self.root
+        profile = "riscv64-uboot"
+        row = "UUID=33333333-3333-4333-8333-333333333333 /boot ext4 ro 0 2\n"
+        fixture.evidence(custom=(row + f"# syst-case {self.case} {profile}\n").encode())
+        boot = ("OpenSBI v1.6\nU-Boot 2025.01-3+deb13u1 (demo)\nScanning virtio 0:2...\n"
+                "Found /extlinux/extlinux.conf\nRetrieving file: /extlinux/extlinux.conf\n"
+                "Retrieving file: /vmlinux-6.12.117+deb13-riscv64\n"
+                "Retrieving file: /initrd.img-6.12.117+deb13-riscv64\n"
+                "append: console=ttyS0 panic=-1 quiet stage=boot syst_extlinux\nStarting kernel ...\n")
+        for stage in STAGES:
+            path = self.root / (stage + ".log")
+            head = f"SYSTCASE {self.case} {profile} {stage}\n"
+            marker = "SYST-INIT\nSYST-RISCV64"
+            if stage not in ("fix", "back"):
+                head += boot
+                marker += "\nSYST-EXTLINUX"
+            path.write_bytes((head + path.read_text().replace("SYST-INIT", marker)).encode())
+        self.seal()
+        self.assertEqual(json.loads(self.cli("--json"))["architecture"], "riscv64")
+        self.assertIn("U-Boot / extlinux", self.cli())
+        path = self.root / "fixed.log"
+        raw = path.read_bytes()
+        for old, new in ((b"OpenSBI", b""), (b"0:2...", b"0:1..."), (b"vmlinux", b"vmlinuz"),
+                         (b"initrd.img-6.12", b"initrd.img-6.11"), (b"ttyS0", b"ttyAMA0"),
+                         (b"Found /extlinux", b"Found /other"), (b"append:", b"Retrieving file: extra\nappend:"),
+                         (b"SYST-RISCV64", b"SYST-ARM64")):
+            path.write_bytes(raw.replace(old, new))
+            self.seal()
+            self.assertEqual(compare(self.root)["status"], "inconclusive")
+
     def test_uboot_profile_needs_ordered_disk_loading_and_matching_versions(self):
         fixture = lab.CycleEvidence()
         fixture.root = self.root

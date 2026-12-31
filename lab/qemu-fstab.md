@@ -206,3 +206,12 @@ bash lab/qemu-fstab.sh --run "$T" riscv64 "$G"
 ```
 
 virt 机型、rv64 CPU 和 OpenSBI，QEMU 直接加载 Image 及救援 initramfs。根与 /boot 各为 64 MiB 的 ext4。目标的最小 init 执行真实挂载，救援阶段保留两次整盘 SHA-256 核对，单次救援上限 420 秒。启动与救援的五份日志均需出现来自 uname 的 SYST-RISCV64。仅覆盖该虚拟平台上的挂载修复，不涉及板卡固件、盘内引导程序、systemd 或登录。
+
+## RISC-V OpenSBI 和 U-Boot
+
+在上述 RISC-V 客机工具目录再解包 u-boot-qemu 2025.01-3+deb13u1，使用 qemu-riscv64_smode/u-boot.bin。
+
+```sh
+bash lab/qemu-fstab.sh --run "$T" riscv64-uboot "$G"
+```
+目标启动时，QEMU 提供 OpenSBI 和 S 模式 U-Boot。后者从第 2 个分区读取 extlinux.conf、vmlinux 和 initrd.img。此分区为 128 MiB，设置 GPT LegacyBIOSBootable 属性。两次救援仍由 QEMU 直接加载内核与救援 initramfs。证据对比核对三次目标启动中的 OpenSBI、U-Boot、virtio 0:2、菜单、同版本内核与 initrd、串口参数、内核进入点和客机标记。仅覆盖此 QEMU virt 配置和最小 init。

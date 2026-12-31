@@ -51,7 +51,7 @@ def expected_uuids(profile):
     variant = profile.removeprefix("arm64-")
     if variant in ("efi", "debian-efi", "debian-split-efi"):
         bad, good = b"C707-7421", b"C707-7420"
-    elif profile not in ("ext4", "riscv64", "arm64", "arm64-uboot") and variant not in ("debian", "debian-parent-efi"):
+    elif profile not in ("ext4", "riscv64", "riscv64-uboot", "arm64", "arm64-uboot") and variant not in ("debian", "debian-parent-efi"):
         raise ValueError("unknown profile")
     return bad, good
 
@@ -89,15 +89,23 @@ def check_config(files, profile):
         raise ValueError("inconsistent audit")
 
 
-def _check_uboot(lines):
+def _check_uboot(lines, profile):
     """仅确认实验配置下 U-Boot 从第二分区取到同版本内核和 initrd。"""
-    patterns = (
-        r"U-Boot [0-9]{4}\.[0-9]{2}.*",
-        r"\s*[0-9a-f]+\s+extlinux\s+ready\s+virtio\s+2\s+[^ ]+\s+/extlinux/extlinux\.conf",
-        r"\*\* Booting bootflow 'virtio-blk#\d+\.bootdev\.part_2' with extlinux",
-        r"Retrieving file: /vmlinuz-([A-Za-z0-9_.+-]+-arm64)",
-        r"Retrieving file: /initrd\.img-([A-Za-z0-9_.+-]+-arm64)",
-        r"append: console=ttyAMA0 panic=-1 quiet stage=boot syst_extlinux",
+    riscv = profile == "riscv64-uboot"
+    if riscv:
+        boot = (r"OpenSBI v[0-9]+\.[0-9]+.*", r"U-Boot [0-9]{4}\.[0-9]{2}.*",
+                r"Scanning virtio 0:2\.\.\.", r"Found /extlinux/extlinux\.conf",
+                r"Retrieving file: /extlinux/extlinux\.conf")
+        prefix, arch, serial = "vmlinux", "riscv64", "ttyS0"
+    else:
+        boot = (r"U-Boot [0-9]{4}\.[0-9]{2}.*",
+                r"\s*[0-9a-f]+\s+extlinux\s+ready\s+virtio\s+2\s+[^ ]+\s+/extlinux/extlinux\.conf",
+                r"\*\* Booting bootflow 'virtio-blk#\d+\.bootdev\.part_2' with extlinux")
+        prefix, arch, serial = "vmlinuz", "arm64", "ttyAMA0"
+    patterns = boot + (
+        rf"Retrieving file: /{prefix}-([A-Za-z0-9_.+-]+-{arch})",
+        rf"Retrieving file: /initrd\.img-([A-Za-z0-9_.+-]+-{arch})",
+        rf"append: console={serial} panic=-1 quiet stage=boot syst_extlinux",
         r"Starting kernel \.\.\.",
         r"SYST-INIT",
     )
@@ -107,7 +115,9 @@ def _check_uboot(lines):
         if len(found) != 1 or (matches and found[0][0] <= matches[-1][0]):
             raise ValueError("incomplete or conflicting U-Boot evidence")
         matches.append(found[0])
-    if matches[3][1][1] != matches[4][1][1] or sum(s.startswith("Retrieving file:") for s in lines) != 2:
+    kernel, initrd = matches[len(boot):len(boot) + 2]
+    if (kernel[1][1] != initrd[1][1]
+            or sum(s.startswith("Retrieving file:") for s in lines) != (3 if riscv else 2)):
         raise ValueError("unexpected U-Boot kernel or initrd")
 
 
@@ -127,8 +137,8 @@ def check_stage(stage, lines, profile):
     else:
         mounted = stage == "fixed"
         expected = ["SYST-TARGET-INIT", "SYST-TARGET-MOUNTED" if mounted else "SYST-TARGET-FAILED"]
-        if profile == "arm64-uboot":
-            _check_uboot(lines)
+        if profile.endswith("-uboot"):
+            _check_uboot(lines, profile)
             expected.insert(0, "SYST-EXTLINUX")
         if profile in ("efi", "arm64-efi"):
             expected.insert(1, "SYST-UEFI")
@@ -138,7 +148,7 @@ def check_stage(stage, lines, profile):
             raise ValueError(stage + ": inconsistent missing UUID or mount point")
     if profile.startswith("arm64"):
         expected.insert(0, "SYST-ARM64")
-    elif profile == "riscv64":
+    elif profile.startswith("riscv64"):
         expected.insert(0, "SYST-RISCV64")
     if [s for s in lines if s.startswith("SYST-")] != ["SYST-INIT", *expected]:
         raise ValueError(stage + ": inconsistent guest markers")

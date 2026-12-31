@@ -6,12 +6,12 @@ case "$profile" in
     ext4|efi) expected=amd64; count=3 ;;
     debian|debian-efi|debian-split-efi|debian-parent-efi) expected=amd64; count=4 ;;
     arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi) expected=arm64; count=5 ;;
-    riscv64) expected=riscv64; count=4 ;;
+    riscv64|riscv64-uboot) expected=riscv64; count=4 ;;
     arm64|arm64-efi|arm64-uboot) expected=arm64; count=4 ;;
     *) exit 2 ;;
 esac
 if [[ $EUID == 0 || $# -lt 2 || $# -gt $count || ( $count -ge 4 && $# != "$count" ) || $1 != --run || ! -d $2 ]]; then
-    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|riscv64 RISCV64_ROOT|{arm64|arm64-efi|arm64-uboot} ARM64_ROOT|{debian|debian-efi|debian-split-efi|debian-parent-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi} ARM64_ROOT DEB_DIR]' >&2
+    echo 'usage (unprivileged): bash lab/qemu-fstab.sh --run EXTRACTED_DEBIAN_ROOT [ext4|efi|{riscv64|riscv64-uboot} RISCV64_ROOT|{arm64|arm64-efi|arm64-uboot} ARM64_ROOT|{debian|debian-efi|debian-split-efi|debian-parent-efi} DEB_DIR|{arm64-debian|arm64-debian-efi|arm64-debian-split-efi|arm64-debian-parent-efi} ARM64_ROOT DEB_DIR]' >&2
     exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -248,7 +248,7 @@ GRUB
 else
     boot_size=32
     if [[ $expected != amd64 ]]; then boot_size=64; fi
-    if [[ $profile == arm64-uboot ]]; then
+    if [[ $profile == *-uboot ]]; then
         boot_size=128
         mkdir kernel/extlinux
         gzip -1c initrd > "kernel/initrd.img-$k"
@@ -256,16 +256,16 @@ else
 default lab
 timeout 1
 label lab
-    menu label SysTraveler ARM64 lab
-    linux /vmlinuz-$k
+    menu label SysTraveler $expected lab
+    linux /$prefix-$k
     initrd /initrd.img-$k
-    append console=ttyAMA0 panic=-1 quiet stage=boot syst_extlinux
+    append console=$serial panic=-1 quiet stage=boot syst_extlinux
 MENU
     fi
     mke2fs -q -t ext4 -d kernel -U 22222222-2222-4222-8222-222222222222 boot.img "${boot_size}M"
     partition="size=$((boot_size * 2048))"
     # U-Boot scans only the first partition if no GPT boot flag is present.
-    if [[ $profile == arm64-uboot ]]; then partition+=',attrs="LegacyBIOSBootable"'; fi
+    if [[ $profile == *-uboot ]]; then partition+=',attrs="LegacyBIOSBootable"'; fi
 fi
 truncate -s "$((root_size + 4 + boot_size + extra_size))M" outer/demo/disk.raw
 {
@@ -283,7 +283,7 @@ dd if=boot.img of=outer/demo/disk.raw bs=1M seek="$boot_start" conv=notrunc,spar
 mke2fs -q -t ext4 -d outer -L SYSTLAB state.img "$((root_size + 64 + boot_size + extra_size))M"
 guest() {
     local mode=on before limit=180
-    if [[ $profile == riscv64 && $1 != boot ]]; then limit=420; fi
+    if [[ $expected == riscv64 && $1 != boot ]]; then limit=420; fi
     if [[ $profile == arm64-debian-split-efi && $1 == boot ]]; then limit=300; fi
     [[ -f $2 && ! -L $2 ]]
     if [[ $1 != boot ]]; then
@@ -295,7 +295,9 @@ guest() {
         before=$(sha256sum "$2")
     fi
     local -a loader
-    if [[ $profile == arm64-uboot && $1 == boot ]]; then
+    if [[ $profile == riscv64-uboot && $1 == boot ]]; then
+        loader=(-kernel "$G/usr/lib/u-boot/qemu-riscv64_smode/u-boot.bin")
+    elif [[ $profile == arm64-uboot && $1 == boot ]]; then
         loader=(-bios "$T/usr/lib/u-boot/qemu_arm64/u-boot.bin")
     elif [[ $profile == *efi && $1 == boot ]]; then
         cp "$variables" "$3.fd"

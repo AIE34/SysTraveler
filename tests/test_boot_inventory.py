@@ -267,15 +267,18 @@ class BootInventory(unittest.TestCase):
             self.assertEqual(has_kernel(self.root / "boot"), valid)
             result = diagnose_boot_health(make_dir_accessor(self.root), {"id": "debian"})
             self.assertEqual([k["key"] for k in result["kernels"]], [key] if valid else [])
+            self.assertEqual(result["extlinux"]["status"], "same_version" if valid else "unconfirmed")
 
         self.put(name, data)
-        check(True)
         from script_checks import _check_kernel_pairs
         (self.root / "usr/lib/modules" / key).mkdir(parents=True)
         self.put("boot/grub/grub.cfg", f"linux /vmlinux-{key}\ninitrd /initrd.img-{key}\n".encode())
         boot_report = diagnose_boot_health(make_dir_accessor(self.root), {"id": "debian"})
         self.assertIn(boot_report["status"], ("clear", "clue"))
         _check_kernel_pairs(boot_report)
+        self.put("boot/extlinux/extlinux.conf",
+                 f"default lab\nlabel lab\n linux /vmlinux-{key}\n initrd /initrd.img-{key}\n".encode())
+        check(True)
         for offset in (17, 24, 32, 48, 56, 132, 220):
             bad = data.copy()
             bad[offset] ^= 1

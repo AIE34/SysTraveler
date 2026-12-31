@@ -620,6 +620,8 @@ def _scan_extlinux(accessor):
             length = _safe_file_size(accessor, "boot/" + name)
             row[field] = "unconfirmed" if length is None else "empty" if length == 0 else "present"
             patterns = (VERSIONED_KERNEL_RE,) if field == "kernel" else VERSIONED_INITRD_PATTERNS
+            if field == "kernel" and riscv_image(accessor, "boot/" + name, length):
+                patterns = (RISCV_KERNEL,)
             for pattern in patterns:
                 version = pattern.fullmatch(name)
                 if version and length and not version[1].startswith("0-rescue-"):

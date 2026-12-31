@@ -4,6 +4,12 @@
 
 [VMware 环境与镜像测试](../lab/README.md) · [实测与对比](../doc/evaluation.md)
 
+## v3.14.3 RISC-V 启动分区实测
+
+QEMU 10.0.13 TCG virt、OpenSBI 1.6、U-Boot 2025.01-3+deb13u1、Linux 6.12.117+deb13-riscv64。三次从 virtio 0:2 读 extlinux.conf、vmlinux 和 initrd.img，/boot 先因错误 UUID 失败，修复后只读挂载，回滚后重现。两次救援的预览未改变盘摘要，确认后执行。原 fstab、备份和回滚文件 SHA-256 均为 2598374c69ae00416632ef194d5696c36a818f87648c04ca488be56332c9c753。十项摘要通过，打包版与客机内程序逐字节一致，repair-report compare 返回 verified。仅最小 init，未验证硬件、登录或盘内固件。
+
+870 项中 868 通过、2 项托管跳过。实际菜单和内核目录经 capabilities --target 配对为 same_version，整体仍为 unknown，截断内核后配对未确认。初测发现 extlinux 样本和原 GRUB 检查混用，已分开验证。打包校验通过。
+
 ## v3.14.2 混合镜像的双目录核对
 
 Linux x86_64，869 项中 867 通过、2 项托管跳过，打包校验通过。xorriso 1.5.6 生成 393216 字节的混合镜像，合成的版本文件 295 字节，位于 ISO 第 39 块。7-Zip 分别读取 ISO 与提取的 HFS+ 分区，在原始和独立构造的替换镜像中各自得到相同内容。打包版内存替换摘要 52d3500a8d80fe76950b02c6b06b00e2851533befe5136d920d72a1e1c3ee1bf 与独立镜像一致，恢复摘要 a7fb2ac2b459763d9b9ea0e8030e97edba019b3eb84b6fad17924b0e45661c92 与原件一致。未验证原生恢复、APFS 或实体机。

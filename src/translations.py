@@ -5,6 +5,15 @@
 
 # 精确匹配的界面文案（键为原始中文，值为纯 ASCII 英文）
 EXACT = {
+    "服务启动路径或环境文件异常": "Service path or environment file issue",
+    "服务启动路径或环境文件需要检查": "Check service paths and environment files.",
+    "程序也能返回相同退出码。核对同次启动的 Failed at step、文件访问或解释器错误，不能仅凭退出码断定文件缺失": "Applications can return the same codes. Check Failed at step, file access and interpreter errors before assuming a missing file.",
+    "核对生效的单元和覆盖配置、工作目录、程序及脚本解释器、依赖挂载。不要复制环境文件内容": "Check units, overrides, working directory, executable, interpreter and mounts. Do not copy environment file contents.",
+    "最近移动了程序、工作目录或单元引用的配置文件吗？": "Did the program, working directory or referenced configuration move?",
+    "按错误类型分别检查 WorkingDirectory、ExecStart 或 EnvironmentFile，保留最小权限": "Check WorkingDirectory for 200/CHDIR, ExecStart for 203/EXEC or EnvironmentFile for load errors. Keep least privilege.",
+    "保留首次失败记录并备份单元及覆盖配置，确认原路径和挂载关系，避免泄露环境变量": "Preserve the first error and back up units and overrides. Verify paths and mounts without exposing environment values.",
+    "经授权后在隔离副本恢复已知正确的路径、解释器或挂载顺序，不创建空凭据文件或扩大权限": "With approval, restore known good paths, interpreter or mount order on an isolated copy. Do not create empty credential files or broaden access.",
+    "核对启动日志、进程身份和服务就绪状态。异常时回滚单元及覆盖配置": "Check startup logs, process identity and readiness. Roll back units and overrides on failure.",
     "使用离线日志或 boot-files JSON 本地查卡": "Look up cards locally from offline logs or boot-files JSON",
     "请核对报告格式、系统和证据，仅接受完整的离线日志或 boot-files JSON": "Check system and evidence. Use complete offline log or boot-files JSON.",
     "启动文件快照": "Boot file snapshot",

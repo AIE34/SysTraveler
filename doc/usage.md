@@ -696,7 +696,7 @@ syst scripts check scripts.json --id user.boot --report report.json
 | --- | --- |
 | 存储 | block_medium、block_transport、block_alloc、io_error、reset、fs_error |
 | 启动挂载 | boot_dependency、boot_uuid |
-| 服务 | unit_identity、unit_namespace、unit_stdio |
+| 服务 | unit_identity、unit_namespace、unit_stdio、env_missing |
 | 软件包 | apk_signature、pacman_lock、zypp_lock、dpkg、dnf |
 
 只比较已导出的历史汇总，不回读源路径。缺少可读日志、明细截断、来源或计数矛盾时拒绝比较。`not_observed` 仅表示已读取的日志未出现该码。多项命中不代表它们在同一时刻或同一设备发生。报告不能证明故障仍然存在，匹配也不授权操作。
@@ -947,3 +947,11 @@ syst search --report mac.json --json
 | macOS 内核、内核集合或 launchd 为空，或内核与 launchd 没有共同架构 | mac.kernel |
 
 同卷架构冲突按逐文件记录重新计算。未确认、未扫描、单独的版本声明或一致的文件头不触发推荐。空列表不表示可启动。报告归属不明或证据冲突时，重新采集同一时间点的副本。报告内容无法证明副本来源，执行任何恢复操作前仍须验证备份和取得批准。
+
+### 服务无法进入工作目录或执行程序
+
+- `syst search --system debian status=200/CHDIR` 查 WorkingDirectory、目录访问权限与依赖挂载。
+- `syst search --system debian status=203/EXEC` 查对应的启动命令、程序文件、脚本解释器与执行权限。
+- 对明确的环境文件读取错误，核对 EnvironmentFile 路径、访问权限和挂载。不要粘贴变量值。用 `syst search --plan service.env` 查看备份、隔离复测和回滚指引。
+
+离线探针只按完整服务主进程或控制进程退出行，或带明确原因的环境文件读取失败行生成历史码 `env_missing`。单独的退出码可用来查卡。旧报告保留采集时的匹配结果，需用新版重新探测才能应用更严格的规则。退出码不能单独证明文件缺失。

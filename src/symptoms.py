@@ -56,7 +56,12 @@ SIGNALS = {
         r"(?:^|\s)[^\s:]{1,240}\.service: (?:Main|Control) process exited, "
         r"code=exited,\s*status=(?:217/USER|216/GROUP)\s*$"
     ),
-    "服务环境或程序缺失": r"status=203/exec|status=200/chdir|failed to load environment files",
+    "服务环境或程序缺失": (
+        r"(?:^|\s)[^\s:]{1,240}\.service: (?:"
+        r"(?:Main|Control) process exited, code=exited,\s*status=(?:203/EXEC|200/CHDIR)"
+        r"|Failed to load environment files: (?:No such file or directory|Permission denied|Not a directory)"
+        r")\s*$"
+    ),
     # 只认 cron 单元/守护进程失败与 crontab 语法错误，不把 pam_unix(cron:session) 等会话行算进来。
     "定时任务执行异常": r"(?:cron\.service|anacron|crond)[^\n]{0,60}(?:failed|error)|bad minute|bad hour|bad day|error in crontab|systemd-timer[^\n]{0,40}(?:failed|error)",
     # 只认显卡驱动自身的加载/探测错误；模块 taint、未签名提示和显示管理器普通报错不算显卡驱动故障。

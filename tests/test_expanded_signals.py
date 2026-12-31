@@ -390,6 +390,26 @@ class BlockRequestTests(unittest.TestCase):
             self.assertFalse(signals(line), line)
 
 
+class ServiceEnvironmentTests(unittest.TestCase):
+    def test_service_exit_or_specific_environment_read_error(self):
+        prefix = "systemd[1]: private-app.service: "
+        event = prefix + "Main process exited, code=exited, status="
+        load = prefix + "Failed to load environment files: "
+        for line in (event + "200/CHDIR", event + "203/EXEC", event.replace("Main", "Control") + "203/EXEC",
+                     load + "No such file or directory", load + "Not a directory", load + "Permission denied"):
+            self.assertIn("服务环境或程序缺失", signals(line))
+            result = explain_report(history_report(line))
+            self.assertIn("service.env", option_ids(result))
+            self.assertFalse(any(item["current"] for item in result["options"]))
+            self.assertNotIn("private-app", str(result))
+            for system in ("windows", "macos"):
+                self.assertNotIn("service.env", option_ids(explain_report(history_report(line, system=system))))
+        for line in ("status=203/EXEC", event + "200/EXEC", event + "203/EXECUTOR", event + "200/CHDIR fixed",
+                     event.replace("exited", "killed") + "200/CHDIR", event.replace(".service", ".timer") + "203/EXEC",
+                     "Failed to load environment files: Permission denied", load + "No such file or directory resolved"):
+            self.assertNotIn("服务环境或程序缺失", signals(line))
+
+
 class ServiceStreamTests(unittest.TestCase):
     def test_shutdown_and_plain_start_failure_are_not_disk_or_dependency_evidence(self):
         line = "[\x1b[0;1;31mFAILED\x1b[0m] Failed to start lab-out.service - lab out."

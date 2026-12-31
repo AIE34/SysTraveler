@@ -17,6 +17,8 @@ CASES = (
     ("Dependency failed for boot-efi.mount - /boot/efi.", {"system": "ubuntu"}, "boot.mount"),
     ("启动分区挂载依赖失败", {"mode": "simulation"}, "boot.mount"),
     ("Timed out waiting for device", {"mode": "offline"}, "boot.emergency"),
+    ("status=200/CHDIR", {"system": "debian"}, "service.env"),
+    ("status=203/EXEC", {"system": "fedora"}, "service.env"),
     ("status=208/STDIN", {"system": "debian"}, "service.stdio"),
     ("status=209/STDOUT", {"system": "fedora"}, "service.stdio"),
     ("status=222/STDERR", {"system": "ubuntu"}, "service.stdio"),
@@ -98,6 +100,7 @@ EXCLUSIONS = (
 HISTORY = (
     ("debian", "boot_uuid", "boot.mount"),
     ("debian", "boot_dependency", "boot.mount"),
+    ("debian", "env_missing", "service.env"),
     ("debian", "unit_stdio", "service.stdio"),
     ("fedora", "unit_namespace", "service.namespace"),
     ("debian", "dpkg", "deb.dpkg"),

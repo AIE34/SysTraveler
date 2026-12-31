@@ -46,6 +46,7 @@ def _service_status(query):
         r"code=exited,[ \t]*)?status=(\d{3}/[A-Z]+)", text, re.I | re.ASCII)
     if match:
         return {
+            "200/CHDIR": "service.env", "203/EXEC": "service.env",
             "208/STDIN": "service.stdio", "209/STDOUT": "service.stdio", "222/STDERR": "service.stdio",
             "216/GROUP": "service.identity", "217/USER": "service.identity",
             "226/NAMESPACE": "service.namespace",

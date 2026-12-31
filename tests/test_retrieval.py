@@ -18,7 +18,8 @@ from skills import REGISTRY
 class RetrievalTests(unittest.TestCase):
     @patch("library.changes", return_value={})
     def test_exact_service_exit_does_not_recommend_other_failure_types(self, _):
-        for status, key in (("208/STDIN", "stdio"), ("209/STDOUT", "stdio"), ("222/STDERR", "stdio"),
+        for status, key in (("200/CHDIR", "env"), ("203/EXEC", "env"),
+                            ("208/STDIN", "stdio"), ("209/STDOUT", "stdio"), ("222/STDERR", "stdio"),
                             ("216/GROUP", "identity"), ("217/USER", "identity"), ("226/NAMESPACE", "namespace")):
             event = f"\x1b[1mlab-out.service: Main process exited, code=exited, status={status}\x1b[0m"
             with patch("embedding.similarity", side_effect=lambda q, docs: [1.0] * len(docs)) as scorer:
